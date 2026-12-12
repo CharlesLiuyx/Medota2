@@ -100,24 +100,19 @@ describe("Environment Contract endpoint policy", () => {
     ).toBe("medota2");
   });
 
-  it.each([
-    [
-      "duplicate TLS options",
-      "postgresql://medota2_web:secret@db.example/medota2?sslmode=verify-full&sslmode=disable",
-    ],
-    [
-      "a fragment",
-      "postgresql://medota2_web:secret@db.example/medota2?sslmode=verify-full#ignored",
-    ],
-    [
-      "malformed encoding",
-      "postgresql://medota2_web:secret@db.example/medota2%ZZ?sslmode=verify-full",
-    ],
-  ])("rejects %s instead of accepting an ambiguous URL", (_label, url) => {
-    expectContractError(
-      () => parseDatabaseEndpoint(url, "production"),
-      "ENV_URL_POLICY_VIOLATION",
-    );
+  it("rejects ambiguous production URLs even when verify-full is present", () => {
+    const endpoint = "postgresql://medota2_web:secret@db.example/medota2";
+    const invalid = {
+      duplicate: "?sslmode=verify-full&sslmode=disable",
+      fragment: "?sslmode=verify-full#ignored",
+      encoding: "%ZZ?sslmode=verify-full",
+    };
+    for (const [reason, suffix] of Object.entries(invalid))
+      expectContractError(
+        () => parseDatabaseEndpoint(endpoint + suffix, "production"),
+        "ENV_URL_POLICY_VIOLATION",
+        reason,
+      );
   });
 });
 
@@ -135,151 +130,100 @@ describe("Environment Contract database attestation", () => {
     expect(JSON.stringify(identity)).not.toContain("postgresql://");
   });
 
-  it.each([
-    ["URL username", { endpointUsername: "medota2_worker" }],
-    ["current role", { currentUser: "medota2_owner" }],
-    ["session role", { sessionUser: "medota2_owner" }],
-    ["marker role", { markerRoleName: "medota2_owner" }],
-  ] as const)("rejects a mismatched %s", (_label, override) => {
-    expectContractError(
-      () => attestEnvironment(scenario(override)),
-      "ENV_ROLE_MISMATCH",
-    );
-  });
-
-  it("rejects drift in a role declaration not held by the current process", () => {
+  it("binds the current and declared roles to the verified identity", () => {
+    rejectEachChange("ENV_ROLE_MISMATCH", {
+      endpointUsername: "medota2_worker",
+      currentUser: "medota2_owner",
+      sessionUser: "medota2_owner",
+      markerRoleName: "medota2_owner",
+    });
     const input = scenario();
     input.probe.marker.workerRole = "unexpected_worker";
-    expectContractError(() => attestEnvironment(input), "ENV_ROLE_MISMATCH");
-  });
-
-  it.each([
-    ["runtime environment", { markerEnvironment: "test" }],
-    ["data class", { markerDataClass: "production-snapshot" }],
-    ["URL database", { endpointDatabaseName: "medota2_test" }],
-    ["marker database", { markerDatabaseName: "medota2_local" }],
-    ["expected instance", { expectedInstanceId: "9".repeat(36) }],
-    ["expected database", { expectedDatabaseId: "8".repeat(36) }],
-    [
-      "expected PostgreSQL instance",
-      { expectedPostgresSystemIdentifier: "9999999999999999999" },
-    ],
-  ] as const)("rejects a mismatched %s", (_label, override) => {
     expectContractError(
-      () => attestEnvironment(scenario(override)),
-      "ENV_TARGET_MISMATCH",
+      () => attestEnvironment(input),
+      "ENV_ROLE_MISMATCH",
+      "workerRole",
     );
   });
 
-  it("rejects a missing read-only attestation boundary", () => {
-    expectContractError(
-      () => attestEnvironment(scenario({ transactionReadOnly: false })),
-      "ENV_MARKER_INVALID",
-    );
+  it("binds the requested target to the marker, database and server identity", () => {
+    rejectEachChange("ENV_TARGET_MISMATCH", {
+      markerEnvironment: "test",
+      markerDataClass: "production-snapshot",
+      endpointDatabaseName: "medota2_test",
+      markerDatabaseName: "medota2_local",
+      expectedInstanceId: "9".repeat(36),
+      expectedDatabaseId: "8".repeat(36),
+      expectedPostgresSystemIdentifier: "9999999999999999999",
+      serverAddress: null,
+      serverPort: null,
+    });
   });
 
-  it.each([
-    ["server address", { serverAddress: null }],
-    ["server port", { serverPort: null }],
-  ] as const)("rejects a missing %s probe", (_label, override) => {
-    expectContractError(
-      () => attestEnvironment(scenario(override)),
-      "ENV_TARGET_MISMATCH",
-    );
+  it("requires a read-only attestation in a trusted session", () => {
+    rejectEachChange("ENV_MARKER_INVALID", {
+      transactionReadOnly: false,
+      searchPath: "pg_temp, public",
+      rowSecurity: "off",
+      sessionReplicationRole: "replica",
+    });
   });
 
-  it.each([
-    ["superuser", { roleSuperuser: true }],
-    ["createdb", { roleCreateDatabase: true }],
-    ["createrole", { roleCreateRole: true }],
-    ["inherit", { roleInherit: true }],
-    ["login disabled", { roleLogin: false }],
-    ["replication", { roleReplication: true }],
-    ["bypass RLS", { roleBypassRls: true }],
-    ["role membership", { roleMembershipCount: 1 }],
-    [
-      "peer role membership",
-      {
-        expectedRoleMatrix: [
-          "medota2_owner:false:false:false:false:true:false:false:1",
-          "medota2_web:false:false:false:false:true:false:false:0",
-          "medota2_worker:false:false:false:false:true:false:false:1",
-        ],
-      },
-    ],
-    ["control-marker write access", { roleHasControlWrite: true }],
-    ["application DDL access", { roleHasApplicationDdl: true }],
-    ["application grant option", { roleHasApplicationGrantOptions: true }],
-    [
-      "parameter SET access",
-      { parameterPrivileges: ["session_replication_role:SET"] },
-    ],
-  ] as const)("rejects Worker/Web %s privilege drift", (_label, override) => {
-    expectContractError(
-      () => attestEnvironment(scenario(override)),
-      "ENV_ROLE_PRIVILEGE_DRIFT",
-    );
+  it("rejects privilege drift in the active role or any peer", () => {
+    rejectEachChange("ENV_ROLE_PRIVILEGE_DRIFT", {
+      roleSuperuser: true,
+      roleCreateDatabase: true,
+      roleCreateRole: true,
+      roleInherit: true,
+      roleLogin: false,
+      roleReplication: true,
+      roleBypassRls: true,
+      roleMembershipCount: 1,
+      expectedRoleMatrix: [
+        "medota2_owner:false:false:false:false:true:false:false:1",
+        "medota2_web:false:false:false:false:true:false:false:0",
+        "medota2_worker:false:false:false:false:true:false:false:1",
+      ],
+      roleHasControlWrite: true,
+      roleHasApplicationDdl: true,
+      roleHasApplicationGrantOptions: true,
+      parameterPrivileges: ["session_replication_role:SET"],
+    });
   });
 
   it("rejects cross-database reachability and database grant options", () => {
-    expectContractError(
-      () =>
-        attestEnvironment(
-          scenario({ accessibleOtherDatabases: ["medota2_test:CONNECT"] }),
-        ),
-      "ENV_MARKER_INVALID",
-    );
-    expectContractError(
-      () =>
-        attestEnvironment(
-          scenario({
-            databaseAccessPrivileges: [
-              "medota2_owner:CONNECT:true",
-              "medota2_owner:CREATE:false",
-              "medota2_owner:TEMPORARY:false",
-              "medota2_web:CONNECT:false",
-              "medota2_worker:CONNECT:false",
-            ].sort(),
-          }),
-        ),
-      "ENV_MARKER_INVALID",
+    rejectEachChange("ENV_MARKER_INVALID", {
+      accessibleOtherDatabases: ["medota2_test:CONNECT"],
+      databaseAccessPrivileges: [
+        "medota2_owner:CONNECT:true",
+        "medota2_owner:CREATE:false",
+        "medota2_owner:TEMPORARY:false",
+        "medota2_web:CONNECT:false",
+        "medota2_worker:CONNECT:false",
+      ].sort(),
+    });
+  });
+
+  it("allows only the reviewed pgcrypto extension identity and members", () => {
+    const pgcrypto = {
+      applicationExtensions: ["pgcrypto|1.4|public|medota2_owner"],
+      applicationExtensionMembers: PGCRYPTO_EXTENSION_MEMBER_SIGNATURES,
+    };
+    attestEnvironment(scenario(pgcrypto));
+    rejectEachChange(
+      "ENV_ROLE_PRIVILEGE_DRIFT",
+      {
+        applicationExtensions: ["pgcrypto|1.5|public|medota2_owner"],
+        applicationExtensionMembers: [
+          ...PGCRYPTO_EXTENSION_MEMBER_SIGNATURES,
+          "pg_class|table public.disguised_asset",
+        ].sort(),
+      },
+      pgcrypto,
     );
   });
 
-  it("allows only the reviewed pgcrypto extension identity", () => {
-    expect(() =>
-      attestEnvironment(
-        scenario({
-          applicationExtensions: ["pgcrypto|1.4|public|medota2_owner"],
-          applicationExtensionMembers: PGCRYPTO_EXTENSION_MEMBER_SIGNATURES,
-        }),
-      ),
-    ).not.toThrow();
-    expectContractError(
-      () =>
-        attestEnvironment(
-          scenario({
-            applicationExtensions: ["pgcrypto|1.5|public|medota2_owner"],
-          }),
-        ),
-      "ENV_ROLE_PRIVILEGE_DRIFT",
-    );
-    expectContractError(
-      () =>
-        attestEnvironment(
-          scenario({
-            applicationExtensions: ["pgcrypto|1.4|public|medota2_owner"],
-            applicationExtensionMembers: [
-              ...PGCRYPTO_EXTENSION_MEMBER_SIGNATURES,
-              "pg_class|table public.disguised_asset",
-            ].sort(),
-          }),
-        ),
-      "ENV_ROLE_PRIVILEGE_DRIFT",
-    );
-  });
-
-  it("rejects default privileges that could grant future objects to a runtime role", () => {
+  it("rejects default privileges that grant future writes", () => {
     expectContractError(
       () =>
         attestEnvironment(
@@ -296,113 +240,48 @@ describe("Environment Contract database attestation", () => {
   });
 
   it("rejects external data links and prepared transactions", () => {
-    expectContractError(
-      () => attestEnvironment(scenario({ externalDataLinkCount: 1 })),
-      "ENV_ROLE_PRIVILEGE_DRIFT",
-    );
-    expectContractError(
-      () => attestEnvironment(scenario({ preparedTransactionCount: 1 })),
-      "ENV_ROLE_PRIVILEGE_DRIFT",
-    );
+    rejectEachChange("ENV_ROLE_PRIVILEGE_DRIFT", {
+      externalDataLinkCount: 1,
+      preparedTransactionCount: 1,
+    });
   });
 
-  it("rejects Web business-data write access", () => {
-    expectContractError(
-      () =>
-        attestEnvironment(
-          scenario({
-            applicationTableDmlPrivileges: ["public.import_runs:INSERT"],
-          }),
-        ),
+  it("keeps Web read-only and limits Worker writes to the import allowlist", () => {
+    const applicationTableDmlPrivileges = ["public.import_runs:INSERT"];
+    rejectEachChange("ENV_ROLE_PRIVILEGE_DRIFT", {
+      applicationTableDmlPrivileges,
+      defaultTransactionReadOnly: "off",
+    });
+    const worker = {
+      role: "worker",
+      operation: "import",
+    } as const;
+    attestEnvironment(scenario({ ...worker, applicationTableDmlPrivileges }));
+    rejectEachChange(
       "ENV_ROLE_PRIVILEGE_DRIFT",
-    );
-    expect(() =>
-      attestEnvironment(
-        scenario({
-          role: "worker",
-          operation: "import",
-          expectedRoleName: "medota2_worker",
-          endpointUsername: "medota2_worker",
-          currentUser: "medota2_worker",
-          sessionUser: "medota2_worker",
-          markerRoleName: "medota2_worker",
-          applicationTableDmlPrivileges: ["public.import_runs:INSERT"],
-        }),
-      ),
-    ).not.toThrow();
-  });
-
-  it.each([
-    [
-      "direct head DML",
-      { applicationTableDmlPrivileges: ["public.dataset_heads:UPDATE"] },
-    ],
-    [
-      "column-only DML",
-      { applicationColumnDmlPrivileges: ["public.import_runs.stage:UPDATE"] },
-    ],
-    [
-      "rogue sequence",
-      { applicationSequenceWritePrivileges: ["rogue.counter:USAGE"] },
-    ],
-    [
-      "rogue security-definer routine",
-      { applicationSecurityDefinerFunctions: ["rogue.mutate()"] },
-    ],
-  ] as const)("rejects Worker %s outside the allowlist", (_label, drift) => {
-    expectContractError(
-      () =>
-        attestEnvironment(
-          scenario({
-            role: "worker",
-            operation: "import",
-            expectedRoleName: "medota2_worker",
-            endpointUsername: "medota2_worker",
-            currentUser: "medota2_worker",
-            sessionUser: "medota2_worker",
-            markerRoleName: "medota2_worker",
-            ...drift,
-          }),
-        ),
-      "ENV_ROLE_PRIVILEGE_DRIFT",
-    );
-  });
-
-  it.each([
-    [
-      "a changed security-definer body",
       {
-        applicationSecurityDefinerInventory: [
-          'public.promote_asset_dataset_version(uuid)|medota2_owner|f|{"search_path=pg_catalog, public"}|' +
-            "0".repeat(64),
-        ],
+        applicationTableDmlPrivileges: ["public.dataset_heads:UPDATE"],
+        applicationColumnDmlPrivileges: ["public.import_runs.stage:UPDATE"],
+        applicationSequenceWritePrivileges: ["rogue.counter:USAGE"],
+        applicationSecurityDefinerFunctions: ["rogue.mutate()"],
       },
-    ],
-    [
-      "an application trigger",
-      { applicationAutomationObjects: ["trigger:public.import_runs:rogue"] },
-    ],
-    [
-      "an unreviewed invoker routine",
-      { applicationInvokerRoutines: ["public.rogue()|c|f"] },
-    ],
-    [
-      "an FK cascade write path",
-      {
-        applicationReferentialWritePaths: [
-          "delete-cascade:hero_import_staging->dataset_heads:rogue_fk",
-        ],
-      },
-    ],
-  ] as const)(
-    "rejects %s outside reviewed schema semantics",
-    (_label, drift) => {
-      expectContractError(
-        () => attestEnvironment(scenario(drift)),
-        "ENV_ROLE_PRIVILEGE_DRIFT",
-      );
-    },
-  );
+      worker,
+    );
+  });
+
+  it("rejects schema changes that introduce unreviewed write paths", () => {
+    rejectEachChange("ENV_ROLE_PRIVILEGE_DRIFT", {
+      applicationSecurityDefinerInventory: [
+        'public.promote_asset_dataset_version(uuid)|medota2_owner|f|{"search_path=pg_catalog, public"}|' +
+          "0".repeat(64),
+      ],
+      applicationAutomationObjects: ["trigger:public.import_runs:rogue"],
+      applicationInvokerRoutines: ["public.rogue()|c|f"],
+      applicationReferentialWritePaths: [
+        "delete-cascade:hero_import_staging->dataset_heads:rogue_fk",
+      ],
+    });
+  });
 
   it("requires reset policy convergence across all three roles", () => {
     const base = attestEnvironment(scenario());
@@ -417,24 +296,6 @@ describe("Environment Contract database attestation", () => {
     );
   });
 
-  it.each([
-    ["search_path", { searchPath: "pg_temp, public" }],
-    ["row security", { rowSecurity: "off" }],
-    ["replication role", { sessionReplicationRole: "replica" }],
-  ] as const)("rejects a poisoned %s baseline", (_label, override) => {
-    expectContractError(
-      () => attestEnvironment(scenario(override)),
-      "ENV_MARKER_INVALID",
-    );
-  });
-
-  it("rejects a poisoned Web default read-only policy", () => {
-    expectContractError(
-      () => attestEnvironment(scenario({ defaultTransactionReadOnly: "off" })),
-      "ENV_ROLE_PRIVILEGE_DRIFT",
-    );
-  });
-
   it("rejects writes on a recovery target", () => {
     expectContractError(
       () =>
@@ -442,11 +303,6 @@ describe("Environment Contract database attestation", () => {
           scenario({
             role: "worker",
             operation: "import",
-            expectedRoleName: "medota2_worker",
-            endpointUsername: "medota2_worker",
-            currentUser: "medota2_worker",
-            sessionUser: "medota2_worker",
-            markerRoleName: "medota2_worker",
             inRecovery: true,
           }),
         ),
@@ -463,13 +319,6 @@ describe("Environment Contract destructive-operation policy", () => {
       resetPolicy: "run-scoped" as const,
       endpointDatabaseName: "medota2_test",
       markerDatabaseName: "medota2_test",
-      markerEnvironment: "test" as const,
-      markerDataClass: "synthetic-fixture" as const,
-      expectedRoleName: "medota2_worker",
-      endpointUsername: "medota2_worker",
-      currentUser: "medota2_worker",
-      sessionUser: "medota2_worker",
-      markerRoleName: "medota2_worker",
       applicationTableDmlPrivileges: ["public.import_runs:INSERT"],
     };
     expectContractError(
@@ -482,44 +331,20 @@ describe("Environment Contract destructive-operation policy", () => {
   });
 
   it("requires a run identity for synthetic test seeding", () => {
-    expect(() =>
+    const seed = (runId: string | null) =>
       attestEnvironment(
         scenario({
-          declaration: declaration("test", "run-42"),
+          declaration: declaration("test", runId),
           role: "migration",
           operation: "seed",
           resetPolicy: "run-scoped",
           endpointDatabaseName: "medota2_test",
           markerDatabaseName: "medota2_test",
-          markerEnvironment: "test",
-          markerDataClass: "synthetic-fixture",
-          expectedRoleName: "medota2_owner",
-          endpointUsername: "medota2_owner",
-          currentUser: "medota2_owner",
-          sessionUser: "medota2_owner",
-          markerRoleName: "medota2_owner",
         }),
-      ),
-    ).not.toThrow();
+      );
+    seed("run-42");
     expectContractError(
-      () =>
-        attestEnvironment(
-          scenario({
-            declaration: declaration("test", null),
-            role: "migration",
-            operation: "seed",
-            resetPolicy: "run-scoped",
-            endpointDatabaseName: "medota2_test",
-            markerDatabaseName: "medota2_test",
-            markerEnvironment: "test",
-            markerDataClass: "synthetic-fixture",
-            expectedRoleName: "medota2_owner",
-            endpointUsername: "medota2_owner",
-            currentUser: "medota2_owner",
-            sessionUser: "medota2_owner",
-            markerRoleName: "medota2_owner",
-          }),
-        ),
+      () => seed(null),
       "ENV_DESTRUCTIVE_CONFIRMATION_REQUIRED",
     );
   });
@@ -529,11 +354,6 @@ describe("Environment Contract destructive-operation policy", () => {
       role: "migration",
       operation: "seed",
       resetPolicy: "manual",
-      expectedRoleName: "medota2_owner",
-      endpointUsername: "medota2_owner",
-      currentUser: "medota2_owner",
-      sessionUser: "medota2_owner",
-      markerRoleName: "medota2_owner",
     });
     expectContractError(
       () => attestEnvironment(input),
@@ -552,13 +372,6 @@ describe("Environment Contract destructive-operation policy", () => {
       resetPolicy: "explicit-rebuild",
       endpointDatabaseName: "medota2_local",
       markerDatabaseName: "medota2_local",
-      markerEnvironment: "local-review",
-      markerDataClass: "production-snapshot",
-      expectedRoleName: "medota2_owner",
-      endpointUsername: "medota2_owner",
-      currentUser: "medota2_owner",
-      sessionUser: "medota2_owner",
-      markerRoleName: "medota2_owner",
     });
     expectContractError(
       () => attestEnvironment(localReset),
@@ -581,50 +394,27 @@ describe("Environment Contract destructive-operation policy", () => {
     );
   });
 
-  it("denies every production capability except Web read", () => {
-    const productionWrite = scenario({
-      declaration: declaration("production", null, {
-        expectedInstanceId: INSTANCE_ID,
-        expectedDatabaseId: DATABASE_ID,
-        expectedPostgresSystemIdentifier: POSTGRES_SYSTEM_IDENTIFIER,
-      }),
+  it("allows production reads and denies promotion even with confirmation", () => {
+    const production = {
+      declaration: declaration("production"),
+      expectedInstanceId: INSTANCE_ID,
+      expectedDatabaseId: DATABASE_ID,
+      expectedPostgresSystemIdentifier: POSTGRES_SYSTEM_IDENTIFIER,
+      resetPolicy: "never",
+    } as const;
+    attestEnvironment(scenario(production));
+    const write = scenario({
+      ...production,
       role: "worker",
       operation: "promote",
-      resetPolicy: "never",
-      markerEnvironment: "production",
-      markerDataClass: "live-production",
-      expectedRoleName: "medota2_worker",
-      endpointUsername: "medota2_worker",
-      currentUser: "medota2_worker",
-      sessionUser: "medota2_worker",
-      markerRoleName: "medota2_worker",
     });
-    expectContractError(
-      () => attestEnvironment(productionWrite),
-      "ENV_OPERATION_NOT_ALLOWED",
-    );
-    expectContractError(
-      () =>
-        attestEnvironment({
-          ...productionWrite,
-          confirmation: DATABASE_ID,
-        }),
-      "ENV_OPERATION_NOT_ALLOWED",
-    );
-    expect(() =>
-      attestEnvironment(
-        scenario({
-          declaration: declaration("production", null, {
-            expectedInstanceId: INSTANCE_ID,
-            expectedDatabaseId: DATABASE_ID,
-            expectedPostgresSystemIdentifier: POSTGRES_SYSTEM_IDENTIFIER,
-          }),
-          resetPolicy: "never",
-          markerEnvironment: "production",
-          markerDataClass: "live-production",
-        }),
-      ),
-    ).not.toThrow();
+    for (const confirmation of [null, DATABASE_ID]) {
+      expectContractError(
+        () => attestEnvironment({ ...write, confirmation }),
+        "ENV_OPERATION_NOT_ALLOWED",
+        confirmation ? "confirmed" : "unconfirmed",
+      );
+    }
   });
 
   it.each([
@@ -646,11 +436,6 @@ const POSTGRES_SYSTEM_IDENTIFIER = "7679822317268934693";
 function declaration(
   environment: RuntimeEnvironment,
   runId: string | null = null,
-  expected: {
-    expectedInstanceId?: string;
-    expectedDatabaseId?: string;
-    expectedPostgresSystemIdentifier?: string;
-  } = {},
 ): EnvironmentDeclaration {
   const dataClasses: Record<RuntimeEnvironment, DataClass> = {
     development: "sandbox",
@@ -663,244 +448,194 @@ function declaration(
     environment,
     dataClass: dataClasses[environment],
     runId,
-    expectedInstanceId: expected.expectedInstanceId ?? null,
-    expectedDatabaseId: expected.expectedDatabaseId ?? null,
-    expectedPostgresSystemIdentifier:
-      expected.expectedPostgresSystemIdentifier ?? null,
+    expectedInstanceId: null,
+    expectedDatabaseId: null,
+    expectedPostgresSystemIdentifier: null,
   };
 }
 
-function scenario(
-  override: {
-    declaration?: EnvironmentDeclaration;
-    role?: DatabaseRole;
-    operation?: DatabaseOperation;
-    resetPolicy?: ResetPolicy;
-    expectedRoleName?: string;
-    endpointUsername?: string;
-    endpointDatabaseName?: string;
-    currentUser?: string;
-    sessionUser?: string;
-    markerRoleName?: string;
-    markerEnvironment?: RuntimeEnvironment;
-    markerDataClass?: DataClass;
-    markerDatabaseName?: string;
-    transactionReadOnly?: boolean;
-    roleSuperuser?: boolean;
-    roleCreateDatabase?: boolean;
-    roleCreateRole?: boolean;
-    roleInherit?: boolean;
-    roleLogin?: boolean;
-    roleReplication?: boolean;
-    roleBypassRls?: boolean;
-    roleMembershipCount?: number;
-    expectedRoleMatrix?: readonly string[];
-    roleHasControlWrite?: boolean;
-    databaseOwner?: string;
-    databaseAccessPrivileges?: readonly string[];
-    accessibleOtherDatabases?: readonly string[];
-    controlSchemaOwner?: string | null;
-    controlRelationOwner?: string | null;
-    controlRelationKind?: string | null;
-    controlTableShape?: readonly string[];
-    controlConstraintShape?: readonly string[];
-    controlOwnerIsIsolated?: boolean;
-    roleHasApplicationDdl?: boolean;
-    roleHasApplicationGrantOptions?: boolean;
-    applicationDefaultPrivileges?: readonly string[];
-    applicationExtensions?: readonly string[];
-    applicationExtensionMembers?: readonly string[];
-    externalDataLinkCount?: number;
-    preparedTransactionCount?: number;
-    unexpectedApplicationObjectOwners?: readonly string[];
-    applicationTableDmlPrivileges?: readonly string[];
-    applicationColumnDmlPrivileges?: readonly string[];
-    applicationSequenceWritePrivileges?: readonly string[];
-    applicationSecurityDefinerFunctions?: readonly string[];
-    applicationSecurityDefinerInventory?: readonly string[];
-    applicationInvokerRoutines?: readonly string[];
-    applicationAutomationObjects?: readonly string[];
-    applicationReferentialWritePaths?: readonly string[];
-    parameterPrivileges?: readonly string[];
-    dangerousBuiltinFunctions?: readonly string[];
-    largeObjectPrivileges?: readonly string[];
-    roleOwnsLargeObjects?: boolean;
-    inRecovery?: boolean;
-    expectedInstanceId?: string;
-    expectedDatabaseId?: string;
-    expectedPostgresSystemIdentifier?: string;
-    postgresSystemIdentifier?: string;
-    searchPath?: string;
-    rowSecurity?: string;
-    sessionReplicationRole?: string;
-    defaultTransactionReadOnly?: string;
-    serverAddress?: string | null;
-    serverPort?: number | null;
-  } = {},
-): Parameters<typeof attestEnvironment>[0] {
-  const role = override.role ?? "web";
-  const expectedRoleName = override.expectedRoleName ?? "medota2_web";
-  const baseDeclaration = override.declaration ?? declaration("development");
-  const selectedDeclaration: EnvironmentDeclaration = {
-    ...baseDeclaration,
-    expectedInstanceId:
-      override.expectedInstanceId ?? baseDeclaration.expectedInstanceId,
-    expectedDatabaseId:
-      override.expectedDatabaseId ?? baseDeclaration.expectedDatabaseId,
-    expectedPostgresSystemIdentifier:
-      override.expectedPostgresSystemIdentifier ??
-      baseDeclaration.expectedPostgresSystemIdentifier,
-  };
-  const markerRoleName = override.markerRoleName ?? expectedRoleName;
-  const actualDatabaseName = override.markerDatabaseName ?? "medota2";
-  const expectedRoleNames = {
-    migration: "medota2_owner",
-    worker: "medota2_worker",
-    web: "medota2_web",
-    [role]: expectedRoleName,
-  };
+const expectedRoleNames = {
+  migration: "medota2_owner",
+  worker: "medota2_worker",
+  web: "medota2_web",
+};
+
+type Scenario = Partial<
+  Omit<DatabaseProbeSnapshot, "marker" | "databaseName">
+> & {
+  declaration?: EnvironmentDeclaration;
+  role?: DatabaseRole;
+  operation?: DatabaseOperation;
+  resetPolicy?: ResetPolicy;
+  endpointUsername?: string;
+  endpointDatabaseName?: string;
+  markerRoleName?: string;
+  markerEnvironment?: RuntimeEnvironment;
+  markerDataClass?: DataClass;
+  markerDatabaseName?: string;
+} & Partial<
+    Pick<
+      EnvironmentDeclaration,
+      | "expectedInstanceId"
+      | "expectedDatabaseId"
+      | "expectedPostgresSystemIdentifier"
+    >
+  >;
+
+function scenario({
+  declaration: base = declaration("development"),
+  role = "web",
+  operation = "read",
+  resetPolicy = "manual",
+  endpointUsername = expectedRoleNames[role],
+  endpointDatabaseName = "medota2",
+  markerRoleName = expectedRoleNames[role],
+  markerEnvironment = base.environment,
+  markerDataClass = base.dataClass,
+  markerDatabaseName = "medota2",
+  expectedInstanceId = base.expectedInstanceId,
+  expectedDatabaseId = base.expectedDatabaseId,
+  expectedPostgresSystemIdentifier = base.expectedPostgresSystemIdentifier,
+  ...probe
+}: Scenario = {}): Parameters<typeof attestEnvironment>[0] {
   return {
-    declaration: selectedDeclaration,
+    declaration: {
+      ...base,
+      expectedInstanceId,
+      expectedDatabaseId,
+      expectedPostgresSystemIdentifier,
+    },
     role,
-    operation: override.operation ?? "read",
+    operation,
     expectedRoleNames,
     expectedControlOwnerName: "medota2_control_owner",
     confirmation: null,
     endpoint: {
       hostname: "127.0.0.1",
       port: 54321,
-      databaseName: override.endpointDatabaseName ?? "medota2",
-      username: override.endpointUsername ?? expectedRoleName,
+      databaseName: endpointDatabaseName,
+      username: endpointUsername,
     },
     probe: {
-      databaseName: actualDatabaseName,
-      currentUser: override.currentUser ?? expectedRoleName,
-      sessionUser: override.sessionUser ?? expectedRoleName,
-      serverAddress:
-        override.serverAddress === undefined
-          ? "172.18.0.2"
-          : override.serverAddress,
-      serverPort:
-        override.serverPort === undefined ? 5432 : override.serverPort,
-      inRecovery: override.inRecovery ?? false,
-      transactionReadOnly: override.transactionReadOnly ?? true,
-      roleSuperuser: override.roleSuperuser ?? false,
-      roleCreateDatabase: override.roleCreateDatabase ?? false,
-      roleCreateRole: override.roleCreateRole ?? false,
-      roleInherit: override.roleInherit ?? false,
-      roleLogin: override.roleLogin ?? true,
-      roleReplication: override.roleReplication ?? false,
-      roleBypassRls: override.roleBypassRls ?? false,
-      roleMembershipCount: override.roleMembershipCount ?? 0,
-      expectedRoleMatrix:
-        override.expectedRoleMatrix ??
-        Object.values(expectedRoleNames)
-          .map(
-            (roleName) =>
-              roleName + ":false:false:false:false:true:false:false:0",
-          )
-          .sort(),
-      roleHasControlWrite: override.roleHasControlWrite ?? false,
-      databaseOwner: override.databaseOwner ?? expectedRoleNames.migration,
-      databaseAccessPrivileges:
-        override.databaseAccessPrivileges ??
-        [
-          expectedRoleNames.migration + ":CONNECT:false",
-          expectedRoleNames.migration + ":CREATE:false",
-          expectedRoleNames.migration + ":TEMPORARY:false",
-          expectedRoleNames.web + ":CONNECT:false",
-          expectedRoleNames.worker + ":CONNECT:false",
-        ].sort(),
-      accessibleOtherDatabases: override.accessibleOtherDatabases ?? [],
-      controlSchemaOwner:
-        override.controlSchemaOwner === undefined
-          ? "medota2_control_owner"
-          : override.controlSchemaOwner,
-      controlRelationOwner:
-        override.controlRelationOwner === undefined
-          ? "medota2_control_owner"
-          : override.controlRelationOwner,
-      controlRelationKind: override.controlRelationKind ?? "r",
-      controlTableShape: override.controlTableShape ?? CONTROL_TABLE_SHAPE,
-      controlConstraintShape:
-        override.controlConstraintShape ?? CONTROL_CONSTRAINT_SHAPE,
-      controlOwnerIsIsolated: override.controlOwnerIsIsolated ?? true,
-      roleHasApplicationDdl: override.roleHasApplicationDdl ?? false,
-      roleHasApplicationGrantOptions:
-        override.roleHasApplicationGrantOptions ?? false,
-      applicationDefaultPrivileges:
-        override.applicationDefaultPrivileges ??
-        [
+      databaseName: markerDatabaseName,
+      currentUser: expectedRoleNames[role],
+      sessionUser: expectedRoleNames[role],
+      serverAddress: "172.18.0.2",
+      serverPort: 5432,
+      inRecovery: false,
+      transactionReadOnly: true,
+      roleSuperuser: false,
+      roleCreateDatabase: false,
+      roleCreateRole: false,
+      roleInherit: false,
+      roleLogin: true,
+      roleReplication: false,
+      roleBypassRls: false,
+      roleMembershipCount: 0,
+      expectedRoleMatrix: Object.values(expectedRoleNames)
+        .map(
+          (roleName) =>
+            roleName + ":false:false:false:false:true:false:false:0",
+        )
+        .sort(),
+      roleHasControlWrite: false,
+      databaseOwner: expectedRoleNames.migration,
+      databaseAccessPrivileges: [
+        expectedRoleNames.migration + ":CONNECT:false",
+        expectedRoleNames.migration + ":CREATE:false",
+        expectedRoleNames.migration + ":TEMPORARY:false",
+        expectedRoleNames.web + ":CONNECT:false",
+        expectedRoleNames.worker + ":CONNECT:false",
+      ].sort(),
+      accessibleOtherDatabases: [],
+      controlSchemaOwner: "medota2_control_owner",
+      controlRelationOwner: "medota2_control_owner",
+      controlRelationKind: "r",
+      controlTableShape: CONTROL_TABLE_SHAPE,
+      controlConstraintShape: CONTROL_CONSTRAINT_SHAPE,
+      controlOwnerIsIsolated: true,
+      roleHasApplicationDdl: false,
+      roleHasApplicationGrantOptions: false,
+      applicationDefaultPrivileges: [
+        expectedRoleNames.migration +
+          "|<global>|T|" +
           expectedRoleNames.migration +
-            "|<global>|T|" +
-            expectedRoleNames.migration +
-            ":USAGE:false",
+          ":USAGE:false",
+        expectedRoleNames.migration +
+          "|<global>|f|" +
           expectedRoleNames.migration +
-            "|<global>|f|" +
-            expectedRoleNames.migration +
-            ":EXECUTE:false",
-        ].sort(),
-      applicationExtensions: override.applicationExtensions ?? [],
-      applicationExtensionMembers: override.applicationExtensionMembers ?? [],
-      externalDataLinkCount: override.externalDataLinkCount ?? 0,
-      preparedTransactionCount: override.preparedTransactionCount ?? 0,
-      unexpectedApplicationObjectOwners:
-        override.unexpectedApplicationObjectOwners ?? [],
-      applicationTableDmlPrivileges:
-        override.applicationTableDmlPrivileges ?? [],
-      applicationColumnDmlPrivileges:
-        override.applicationColumnDmlPrivileges ?? [],
-      applicationSequenceWritePrivileges:
-        override.applicationSequenceWritePrivileges ?? [],
-      applicationSecurityDefinerFunctions:
-        override.applicationSecurityDefinerFunctions ?? [],
-      applicationSecurityDefinerInventory:
-        override.applicationSecurityDefinerInventory ?? [],
-      applicationInvokerRoutines: override.applicationInvokerRoutines ?? [],
-      applicationAutomationObjects: override.applicationAutomationObjects ?? [],
-      applicationReferentialWritePaths:
-        override.applicationReferentialWritePaths ?? [],
-      parameterPrivileges: override.parameterPrivileges ?? [],
-      dangerousBuiltinFunctions: override.dangerousBuiltinFunctions ?? [],
-      largeObjectPrivileges: override.largeObjectPrivileges ?? [],
-      roleOwnsLargeObjects: override.roleOwnsLargeObjects ?? false,
-      postgresSystemIdentifier:
-        override.postgresSystemIdentifier ?? POSTGRES_SYSTEM_IDENTIFIER,
-      searchPath: override.searchPath ?? "pg_catalog, public, pg_temp",
-      rowSecurity: override.rowSecurity ?? "on",
-      sessionReplicationRole: override.sessionReplicationRole ?? "origin",
-      defaultTransactionReadOnly:
-        override.defaultTransactionReadOnly ?? (role === "web" ? "on" : "off"),
+          ":EXECUTE:false",
+      ].sort(),
+      applicationExtensions: [],
+      applicationExtensionMembers: [],
+      externalDataLinkCount: 0,
+      preparedTransactionCount: 0,
+      unexpectedApplicationObjectOwners: [],
+      applicationTableDmlPrivileges: [],
+      applicationColumnDmlPrivileges: [],
+      applicationSequenceWritePrivileges: [],
+      applicationSecurityDefinerFunctions: [],
+      applicationSecurityDefinerInventory: [],
+      applicationInvokerRoutines: [],
+      applicationAutomationObjects: [],
+      applicationReferentialWritePaths: [],
+      parameterPrivileges: [],
+      dangerousBuiltinFunctions: [],
+      largeObjectPrivileges: [],
+      roleOwnsLargeObjects: false,
+      postgresSystemIdentifier: POSTGRES_SYSTEM_IDENTIFIER,
+      searchPath: "pg_catalog, public, pg_temp",
+      rowSecurity: "on",
+      sessionReplicationRole: "origin",
+      defaultTransactionReadOnly: role === "web" ? "on" : "off",
+      ...probe,
       marker: {
         contractVersion: 1,
         instanceId: INSTANCE_ID,
         databaseId: DATABASE_ID,
-        environment:
-          override.markerEnvironment ?? selectedDeclaration.environment,
-        dataClass: override.markerDataClass ?? selectedDeclaration.dataClass,
-        databaseName: actualDatabaseName,
+        environment: markerEnvironment,
+        dataClass: markerDataClass,
+        databaseName: markerDatabaseName,
         state: "active",
-        resetPolicy: override.resetPolicy ?? "manual",
+        resetPolicy,
         migrationRole: role === "migration" ? markerRoleName : "medota2_owner",
         workerRole: role === "worker" ? markerRoleName : "medota2_worker",
         webRole: role === "web" ? markerRoleName : "medota2_web",
       },
-    } satisfies DatabaseProbeSnapshot,
+    },
   };
+}
+
+// Isolate one change at a time so an earlier rejection cannot mask a later check.
+function rejectEachChange(
+  code: EnvironmentContractError["code"],
+  changes: Scenario,
+  base: Scenario = {},
+) {
+  for (const [field, value] of Object.entries(changes)) {
+    expectContractError(
+      () => attestEnvironment(scenario({ ...base, [field]: value })),
+      code,
+      field,
+    );
+  }
 }
 
 function expectContractError(
   action: () => unknown,
   code: EnvironmentContractError["code"],
-): void {
+  context?: string,
+) {
+  let error: unknown;
   try {
     action();
-    throw new Error("Expected EnvironmentContractError");
-  } catch (error) {
-    expect(error).toBeInstanceOf(EnvironmentContractError);
-    expect((error as EnvironmentContractError).code).toBe(code);
-    expect((error as Error).message).not.toContain("postgresql://");
-    expect((error as Error).message).not.toContain("secret");
-    expect((error as Error).cause).toBeUndefined();
+  } catch (cause) {
+    error = cause;
+  }
+  expect.soft(error, context).toBeInstanceOf(EnvironmentContractError);
+  if (error instanceof EnvironmentContractError) {
+    expect.soft(error.code, context).toBe(code);
+    expect.soft(error.message, context).not.toMatch(/postgresql:\/\/|secret/);
+    expect.soft(error.cause, context).toBeUndefined();
   }
 }

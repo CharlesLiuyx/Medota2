@@ -6,125 +6,74 @@ import {
   encodeListCursor,
   type AbilityListCursor,
   type HeroListCursor,
+  type ListCursorExpectation,
 } from "@/server/services/catalog-cursor";
 
-const catalogDatasetVersionId = "11111111-1111-4111-8111-111111111111";
-const assetDatasetVersionId = "22222222-2222-4222-8222-222222222222";
-const filterIdentity = createListFilterIdentity("lang=zh-CN&q=%E9%9B%B7");
+const identity = {
+  catalogDatasetVersionId: "11111111-1111-4111-8111-111111111111",
+  assetDatasetVersionId: "22222222-2222-4222-8222-222222222222",
+  filterIdentity: createListFilterIdentity("lang=zh-CN&q=%E9%9B%B7"),
+};
+const ability: AbilityListCursor = {
+  ...identity,
+  version: 1,
+  entityKind: "abilities",
+  locale: "zh-CN",
+  sort: ["雷神之怒 ⚡", "zuus_thundergods_wrath"],
+};
+const hero: HeroListCursor = {
+  ...identity,
+  version: 1,
+  entityKind: "heroes",
+  locale: "en",
+  sort: [3, 145],
+};
 
 describe("list cursor codec", () => {
-  it("round-trips an Ability Unicode sort tuple", () => {
-    const cursor: AbilityListCursor = {
-      version: 1,
-      entityKind: "abilities",
-      catalogDatasetVersionId,
-      assetDatasetVersionId,
-      locale: "zh-CN",
-      filterIdentity,
-      sort: ["雷神之怒 ⚡", "zuus_thundergods_wrath"],
-    };
-
-    const decoded = decodeListCursor(encodeListCursor(cursor));
-
-    expect(decoded).toEqual(cursor);
-    expect(() =>
-      assertListCursorMatches(decoded, {
-        entityKind: "abilities",
-        locale: "zh-CN",
-        filterIdentity,
-        catalogDatasetVersionId,
-        assetDatasetVersionId,
-      }),
-    ).not.toThrow();
+  it("preserves numeric and localized sort tuples", () => {
+    expect(decodeListCursor(encodeListCursor(hero))).toEqual(hero);
+    expect(decodeListCursor(encodeListCursor(ability))).toEqual(ability);
   });
 
-  it("round-trips the Hero attribute-rank and ID tuple", () => {
-    const cursor: HeroListCursor = {
-      version: 1,
+  it("binds continuation to every stream key", () => {
+    const stream: ListCursorExpectation = {
+      ...identity,
+      entityKind: "abilities",
+      locale: "zh-CN",
+    };
+    assertListCursorMatches(ability, stream);
+
+    const changes = {
       entityKind: "heroes",
-      catalogDatasetVersionId,
-      assetDatasetVersionId,
       locale: "en",
-      filterIdentity,
-      sort: [3, 145],
-    };
-
-    expect(decodeListCursor(encodeListCursor(cursor))).toEqual(cursor);
+      filterIdentity: "0".repeat(64),
+      catalogDatasetVersionId: "33333333-3333-4333-8333-333333333333",
+      assetDatasetVersionId: "44444444-4444-4444-8444-444444444444",
+    } satisfies Required<ListCursorExpectation>;
+    for (const [key, value] of Object.entries(changes)) {
+      expect
+        .soft(
+          () => assertListCursorMatches(ability, { ...stream, [key]: value }),
+          key,
+        )
+        .toThrowError(expect.objectContaining({ code: "stream_mismatch" }));
+    }
   });
 
-  it.each([
-    ["entity kind", { entityKind: "heroes" as const }],
-    ["locale", { locale: "en" as const }],
-    ["filter", { filterIdentity: "0".repeat(64) }],
-    [
-      "catalog dataset",
-      {
-        catalogDatasetVersionId: "33333333-3333-4333-8333-333333333333",
-      },
-    ],
-    [
-      "asset dataset",
-      {
-        assetDatasetVersionId: "44444444-4444-4444-8444-444444444444",
-      },
-    ],
-  ])("rejects a mismatched %s identity", (_label, override) => {
-    const cursor: AbilityListCursor = {
-      version: 1,
-      entityKind: "abilities",
-      catalogDatasetVersionId,
-      assetDatasetVersionId,
-      locale: "zh-CN",
-      filterIdentity,
-      sort: ["Blink", "antimage_blink"],
+  it("rejects corrupt encoding and non-strict payloads as invalid cursors", () => {
+    const raw = (value: string) => Buffer.from(value).toString("base64url");
+    const invalid = {
+      empty: "",
+      alphabet: "not+base64url",
+      oversized: "a".repeat(4097),
+      json: raw("{"),
+      rank: raw(JSON.stringify({ ...hero, sort: [4, 1] })),
+      extra: raw(JSON.stringify({ ...ability, extra: true })),
     };
-    const expected = {
-      entityKind: "abilities" as const,
-      locale: "zh-CN" as const,
-      filterIdentity,
-      catalogDatasetVersionId,
-      assetDatasetVersionId,
-      ...override,
-    };
-
-    expect(() => assertListCursorMatches(cursor, expected)).toThrowError(
-      expect.objectContaining({ code: "stream_mismatch" }),
-    );
-  });
-
-  it.each([
-    "",
-    "not+base64url",
-    "a".repeat(4_097),
-    Buffer.from("{", "utf8").toString("base64url"),
-    Buffer.from(
-      JSON.stringify({
-        version: 1,
-        entityKind: "heroes",
-        catalogDatasetVersionId,
-        assetDatasetVersionId,
-        locale: "en",
-        filterIdentity,
-        sort: [4, 1],
-      }),
-      "utf8",
-    ).toString("base64url"),
-    Buffer.from(
-      JSON.stringify({
-        version: 1,
-        entityKind: "abilities",
-        catalogDatasetVersionId,
-        assetDatasetVersionId,
-        locale: "en",
-        filterIdentity,
-        sort: ["Blink", "antimage_blink"],
-        extra: true,
-      }),
-      "utf8",
-    ).toString("base64url"),
-  ])("rejects malformed or non-strict cursor input", (encoded) => {
-    expect(() => decodeListCursor(encoded)).toThrowError(
-      expect.objectContaining({ code: "invalid_cursor" }),
-    );
+    for (const [reason, encoded] of Object.entries(invalid)) {
+      expect
+        .soft(() => decodeListCursor(encoded), reason)
+        .toThrowError(expect.objectContaining({ code: "invalid_cursor" }));
+    }
   });
 });

@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID, createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { hasPassed, selectUnits, unitKeys } from "@/development/check-units";
+import { normalizeTestRunnerArgs } from "@/development/test-runner-args";
 import { checkStages } from "@/development/check-scheduling";
 import { checkPhaseTimer } from "@/development/check-timing";
 import { withBrowserBatch } from "@/development/browser-batch";
@@ -15,6 +17,7 @@ import {
   publicationPlan,
   executionPlan,
   parseArguments,
+  unitSpec,
   type CheckTask,
 } from "../../scripts/development/check-plan.mjs";
 import {
@@ -34,7 +37,42 @@ import {
 
 const exec = promisify(execFile);
 let retryReceipt: FailedCheck | undefined;
-const options = parseArguments(process.argv.slice(2));
+const unitEntry = process.argv[2] === "--unit";
+const args = unitEntry
+  ? normalizeTestRunnerArgs(process.argv.slice(3))
+  : process.argv.slice(2);
+// Keep exact test files incremental too. Vitest-only filters (such as -t)
+// still go to the original runner and never create evidence for a whole file.
+const plannerFlags = new Set(["--plan", "--json", "--force", "--watch"]);
+const paths = args.filter((arg) => !plannerFlags.has(arg));
+const exact =
+  unitEntry &&
+  paths.length > 0 &&
+  paths.every(
+    (path) =>
+      unitSpec.test(path.replaceAll("\\", "/").replace(/^\.\//, "")) &&
+      existsSync(path),
+  );
+const direct =
+  unitEntry &&
+  !exact &&
+  args.length > 0 &&
+  !plannerFlags.has(args[0]) &&
+  !["--files", "--base"].includes(args[0]);
+const options = parseArguments(
+  direct
+    ? []
+    : exact
+      ? [...args.filter((arg) => plannerFlags.has(arg)), "--files", ...paths]
+      : args,
+);
+if (unitEntry) {
+  if (options.lane || options.publication || options.retryFailed)
+    throw new Error(
+      "Use pnpm check for lanes, publication or failure diagnosis.",
+    );
+  options.lane = "unit";
+}
 function selectedPlan() {
   const plan = createPlan(
     retryReceipt?.paths ?? options.files ?? changedFiles(options.base),
@@ -61,7 +99,7 @@ process.once("SIGTERM", () => {
 });
 
 let pnpmVersion: Promise<{ stdout: string }> | undefined;
-async function taskKey(task: CheckTask): Promise<string> {
+async function environmentKey(): Promise<string> {
   const pnpm = nativeCommand("pnpm", ["--version"], process.env);
   // Tool versions are fixed for this process; source/config content is still
   // re-hashed before every batch and at completion.
@@ -84,8 +122,6 @@ async function taskKey(task: CheckTask): Promise<string> {
   return createHash("sha256")
     .update(
       JSON.stringify({
-        task,
-        input: await fingerprint(task.inputs),
         node: process.version,
         pnpm: versions[0].stdout.trim(),
         newline: versions[1].stdout.trim(),
@@ -97,10 +133,44 @@ async function taskKey(task: CheckTask): Promise<string> {
     .digest("hex");
 }
 
+async function taskKey(task: CheckTask, files?: Map<string, Buffer>) {
+  const [environment, input] = await Promise.all([
+    environmentKey(),
+    fingerprint(
+      task.inputs,
+      files ? (path, bytes) => files.set(path, bytes) : undefined,
+    ),
+  ]);
+  const key = createHash("sha256")
+    .update(JSON.stringify({ task, input, environment }))
+    .digest("hex");
+  return { key, environment };
+}
+
+async function selection(task: CheckTask, paths: string[]) {
+  const files = task.id === "unit" ? new Map<string, Buffer>() : undefined;
+  const { key, environment } = await taskKey(task, files);
+  const force = options.force || Boolean(retryReceipt);
+  const units = files
+    ? await selectUnits(await unitKeys(task, files, environment, paths), force)
+    : undefined;
+  const cachePath = resolve(".medota2/check-cache", `${key}.json`);
+  const reused = units
+    ? units.run.length === 0
+    : task.kind === "static" && !force && (await hasPassed(cachePath, key));
+  return { key, cachePath, units, reused };
+}
+
 async function check(): Promise<boolean> {
   let plan = selectedPlan();
   if (options.plan || options.json) {
-    console.log(JSON.stringify(plan, null, 2));
+    const task = plan.tasks.find((candidate) => candidate.id === "unit");
+    const units = task ? (await selection(task, plan.paths)).units : undefined;
+    console.log(JSON.stringify({ ...plan, units }, null, 2));
+    return true;
+  }
+  if (!plan.tasks.length) {
+    console.log("[skip] 所选范围没有需要执行的检查。");
     return true;
   }
   // Static tasks only read shared inputs and write independent/atomic evidence.
@@ -133,6 +203,7 @@ async function check(): Promise<boolean> {
       args: string[];
       error?: string;
       failedCases?: FailedCase[];
+      units?: { run: string[]; reused: string[] };
     }>,
   };
   // Check receipts are small. One synchronous atomic writer prevents an older
@@ -166,7 +237,7 @@ async function check(): Promise<boolean> {
   const validateCompleted = async () => {
     for (const entry of manifest.tasks) {
       const task = plan.tasks.find((task) => task.id === entry.id)!;
-      if (entry.key !== (await taskKey(task))) {
+      if (entry.key !== (await taskKey(task)).key) {
         entry.status = "stale";
         stale = true;
       }
@@ -181,11 +252,13 @@ async function check(): Promise<boolean> {
     belowNormal = false,
   ) => {
     signal.throwIfAborted();
-    const key = await taskKey(task);
-    const cachePath = resolve(".medota2/check-cache", `${key}.json`);
-    const cached = options.force
-      ? null
-      : await readJson<{ status: string }>(cachePath);
+    const { key, cachePath, units, reused } = await selection(task, plan.paths);
+    if (units) {
+      console.log(
+        `[unit] 执行 ${units.run.length} 个文件，复用 ${units.reused.length} 个文件。`,
+      );
+      if (!reused) commandArgs = ["test:all", ...units.run];
+    }
     const entry: (typeof manifest.tasks)[number] = {
       id: task.id,
       reason: task.reason,
@@ -195,14 +268,14 @@ async function check(): Promise<boolean> {
       startedAt: new Date().toISOString(),
       command: task.command,
       args: commandArgs,
+      units: units && { run: units.run, reused: units.reused },
     };
     manifest.tasks.push(entry);
     await save();
     const started = Date.now();
     // Live browser/database state is verified on every invocation. Static
     // evidence can be reused; release manages its own artifact identity.
-    const reusable = task.kind === "static";
-    if (reusable && !retryReceipt && cached?.status === "passed") {
+    if (reused) {
       entry.status = "reused";
       console.log(`[reuse] ${task.id}: ${task.reason}`);
     } else {
@@ -234,6 +307,7 @@ async function check(): Promise<boolean> {
         );
       } catch (error) {
         entry.status = signal.aborted ? "cancelled" : "failed";
+        if (units) await units.record("failed");
         entry.error = error instanceof Error ? error.message : String(error);
         entry.failedCases =
           (await readJson<FailedCase[]>(
@@ -250,7 +324,7 @@ async function check(): Promise<boolean> {
         entry.durationMs = Date.now() - started;
         await save();
       }
-      if ((await taskKey(task)) !== key) {
+      if ((await taskKey(task)).key !== key) {
         entry.status = "stale";
         stale = true;
         console.log(
@@ -261,7 +335,8 @@ async function check(): Promise<boolean> {
         );
       } else {
         entry.status = "passed";
-        if (reusable)
+        if (units) await units.record("passed");
+        else if (task.kind === "static")
           await writeJson(cachePath, {
             schemaVersion: 1,
             status: "passed",
@@ -333,9 +408,10 @@ async function check(): Promise<boolean> {
         const outcomes = await Promise.allSettled(
           chains.map(async (chain) => {
             try {
-              for (const task of chain) {
+              for (const [index, task] of chain.entries()) {
                 signal.throwIfAborted();
-                await validateCompleted();
+                // The enclosing stage just validated the first task in each chain.
+                if (index > 0) await validateCompleted();
                 if (stale)
                   throw new Error("Check inputs changed during a task chain.");
                 signal.throwIfAborted();
@@ -383,6 +459,16 @@ async function check(): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
+  if (direct) {
+    await run(
+      "pnpm",
+      ["test:all", ...args],
+      process.env,
+      undefined,
+      cancellation.signal,
+    );
+    return;
+  }
   if (options.retryFailed)
     retryReceipt = validateFailedCheck(await readJson(options.retryFailed));
   for (;;) {

@@ -265,14 +265,23 @@ export async function run(
 }
 
 /** Content identity, including paths/deletions, independent of modification timestamps. */
-export async function fingerprint(inputs: readonly string[]): Promise<string> {
+export async function fingerprint(
+  inputs: readonly string[],
+  onFile?: (path: string, bytes: Buffer) => void,
+): Promise<string> {
   const files = new Set<string>();
+  const directories = new Set<string>();
   async function visit(path: string): Promise<void> {
+    if (directories.has(path) || files.has(path)) return;
     try {
       const info = await stat(path);
       if (info.isDirectory()) {
-        for (const name of (await readdir(path)).sort())
-          await visit(resolve(path, name));
+        directories.add(path);
+        for (const entry of await readdir(path, { withFileTypes: true })) {
+          const child = resolve(path, entry.name);
+          if (entry.isFile()) files.add(child);
+          else await visit(child);
+        }
       } else if (info.isFile()) files.add(path);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
@@ -281,19 +290,30 @@ export async function fingerprint(inputs: readonly string[]): Promise<string> {
   }
   for (const input of inputs) await visit(resolve(workspace, input));
   const hash = createHash("sha256");
-  for (const path of [...files].sort()) {
-    hash.update(relative(workspace, path)).update("\0");
-    const content = await readFile(path).catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
-        return Buffer.from("<missing>");
-      },
+  // Read in bounded batches, preserving the original sorted byte stream.
+  const sorted = [...files].sort();
+  for (let offset = 0; offset < sorted.length; offset += 16) {
+    const batch = sorted.slice(offset, offset + 16);
+    const bytes = await Promise.all(
+      batch.map((path) =>
+        readFile(path).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+          return Buffer.from("<missing>");
+        }),
+      ),
     );
-    hash
-      .update(String(content.length))
-      .update("\0")
-      .update(content)
-      .update("\0");
+    for (const [index, path] of batch.entries()) {
+      const name = relative(workspace, path);
+      const content = bytes[index];
+      hash
+        .update(name)
+        .update("\0")
+        .update(String(content.length))
+        .update("\0")
+        .update(content)
+        .update("\0");
+      onFile?.(name.replaceAll("\\", "/"), content);
+    }
   }
   return hash.digest("hex");
 }

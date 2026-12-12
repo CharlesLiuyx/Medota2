@@ -29,14 +29,17 @@ beforeEach(() => {
   mocks.getActiveEntityIcon.mockResolvedValue(asset);
 });
 
+function requestIcon(entity: string, key: string, query = "", etag?: string) {
+  const url = new URL(`http://localhost/valve-assets/${entity}/${key}`);
+  url.search = query;
+  const request = new Request(url);
+  if (etag) request.headers.set("If-None-Match", etag);
+  return GET(request, { params: Promise.resolve({ entity, key }) });
+}
+
 describe("database asset route", () => {
   it("returns the persisted LoD selected for the requested width", async () => {
-    const response = await GET(
-      new Request(
-        "http://localhost/valve-assets/ability/antimage_blink?width=96",
-      ),
-      routeParams("ability", "antimage_blink"),
-    );
+    const response = await requestIcon("ability", "antimage_blink", "width=96");
 
     expect(mocks.getActiveEntityIcon).toHaveBeenCalledWith(
       "ability",
@@ -54,113 +57,65 @@ describe("database asset route", () => {
     );
   });
 
-  it.each(["ability", "unit", "item"])(
-    "selects the immutable %s asset dataset requested by v",
-    async (entity) => {
-      const response = await GET(
-        new Request(
-          `http://localhost/valve-assets/${entity}/antimage_blink?v=${assetDatasetVersionId}&width=96`,
-        ),
-        routeParams(entity, "antimage_blink"),
-      );
-
-      expect(mocks.getActiveEntityIcon).toHaveBeenCalledWith(
-        entity,
-        "antimage_blink",
-        96,
-        assetDatasetVersionId,
-      );
-      expect(response.status).toBe(200);
-      expect(response.headers.get("cache-control")).toBe(
-        "private, max-age=31536000, immutable",
-      );
-    },
-  );
-
-  it("accepts the same UUIDv7 dataset identity as catalog cursors", async () => {
-    const versionId = "01890f47-6e7a-7cc0-98f1-7c3a2bc91e13";
-    const response = await GET(
-      new Request(
-        `http://localhost/valve-assets/ability/antimage_blink?v=${versionId}`,
-      ),
-      routeParams("ability", "antimage_blink"),
-    );
-
-    expect(response.status).toBe(200);
-    expect(mocks.getActiveEntityIcon).toHaveBeenCalledWith(
-      "ability",
-      "antimage_blink",
-      null,
-      versionId,
-    );
-  });
-
-  it("keeps unversioned requests on the current asset head", async () => {
-    const response = await GET(
-      new Request("http://localhost/valve-assets/hero/npc_dota_hero_antimage"),
-      routeParams("hero", "npc_dota_hero_antimage"),
-    );
-
-    expect(mocks.getActiveEntityIcon).toHaveBeenCalledWith(
-      "hero",
-      "npc_dota_hero_antimage",
-      null,
-    );
-    expect(response.status).toBe(200);
-  });
-
-  it("honors strong and weak conditional ETags", async () => {
-    for (const value of [
-      `"${asset.contentSha256}"`,
-      `W/"${asset.contentSha256}"`,
-    ]) {
-      const response = await GET(
-        new Request(
-          "http://localhost/valve-assets/hero/npc_dota_hero_antimage",
-          {
-            headers: { "If-None-Match": value },
-          },
-        ),
-        routeParams("hero", "npc_dota_hero_antimage"),
-      );
-      expect(response.status).toBe(304);
-      expect(response.headers.get("etag")).toBe(`"${asset.contentSha256}"`);
+  it("pins immutable assets to the requested dataset, with or without a width", async () => {
+    const v7 = "01890f47-6e7a-7cc0-98f1-7c3a2bc91e13";
+    for (const [entity, key, version, width] of [
+      ["ability", "antimage_blink", assetDatasetVersionId, 96],
+      ["unit", "npc_dota_creep_goodguys_melee", assetDatasetVersionId, 96],
+      ["item", "item_blink", assetDatasetVersionId, 96],
+      ["ability", "antimage_blink", v7, null],
+    ] as const) {
+      const query =
+        width === null ? `v=${version}` : `v=${version}&width=${width}`;
+      const response = await requestIcon(entity, key, query);
+      expect
+        .soft(mocks.getActiveEntityIcon, query)
+        .toHaveBeenLastCalledWith(entity, key, width, version);
+      expect.soft(response.status, entity).toBe(200);
+      expect
+        .soft(response.headers.get("cache-control"), entity)
+        .toBe("private, max-age=31536000, immutable");
     }
   });
 
-  it("rejects invalid widths before querying PostgreSQL", async () => {
-    const response = await GET(
-      new Request(
-        "http://localhost/valve-assets/ability/antimage_blink?width=64.5",
-      ),
-      routeParams("ability", "antimage_blink"),
-    );
-
-    expect(response.status).toBe(400);
-    expect(mocks.getActiveEntityIcon).not.toHaveBeenCalled();
+  it("revalidates the current asset head with its strong or weak ETag", async () => {
+    const key = "npc_dota_hero_antimage";
+    const first = await requestIcon("hero", key);
+    expect(mocks.getActiveEntityIcon).toHaveBeenCalledWith("hero", key, null);
+    expect(first.status).toBe(200);
+    const etag = first.headers.get("etag");
+    expect(etag).toBe(`"${asset.contentSha256}"`);
+    for (const prefix of ["", "W/"]) {
+      const response = await requestIcon("hero", key, "", prefix + etag);
+      expect(response.status).toBe(304);
+      expect(response.headers.get("etag")).toBe(etag);
+      expect(response.headers.get("cache-control")).toBe("private, no-cache");
+    }
   });
 
-  it.each([
-    "",
-    "asset-dataset-2",
-    "11111111111141118111111111111111",
-    "11111111-1111-0111-8111-111111111111",
-    "11111111-1111-4111-7111-111111111111",
-    `${assetDatasetVersionId}extra`,
-  ])("rejects invalid asset dataset version %j before querying", async (v) => {
-    const response = await GET(
-      new Request(
-        `http://localhost/valve-assets/ability/antimage_blink?v=${encodeURIComponent(v)}`,
-      ),
-      routeParams("ability", "antimage_blink"),
-    );
-
-    expect(response.status).toBe(400);
-    expect(await response.text()).toBe("Invalid asset dataset version.");
+  it("rejects invalid widths and dataset IDs before database access", async () => {
+    const invalid = [
+      "",
+      "asset-dataset-2",
+      "11111111111141118111111111111111",
+      "11111111-1111-0111-8111-111111111111",
+      "11111111-1111-4111-7111-111111111111",
+      `${assetDatasetVersionId}extra`,
+    ];
+    for (const query of [
+      "width=64.5",
+      ...invalid.map((id) => `v=${encodeURIComponent(id)}`),
+    ]) {
+      const response = await requestIcon("ability", "antimage_blink", query);
+      expect.soft(response.status, query).toBe(400);
+      expect
+        .soft(await response.text(), query)
+        .toBe(
+          query.startsWith("v=")
+            ? "Invalid asset dataset version."
+            : "Invalid asset width.",
+        );
+    }
     expect(mocks.getActiveEntityIcon).not.toHaveBeenCalled();
   });
 });
-
-function routeParams(entity: string, key: string) {
-  return { params: Promise.resolve({ entity, key }) };
-}

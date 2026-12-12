@@ -14,6 +14,7 @@ export interface CheckPlan {
   database: boolean;
   summary: string;
 }
+export const unitSpec: RegExp;
 export function changedFiles(base?: string): string[];
 export function createPlan(paths: string[]): CheckPlan;
 export function publicationPlan(

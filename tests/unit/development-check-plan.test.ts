@@ -1,6 +1,10 @@
+import { unitKeys } from "@/development/check-units";
+import { readdirSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createPlan,
+  executionPlan,
+  parseArguments,
   warmRoutesForScopes,
 } from "../../scripts/development/check-plan.mjs";
 
@@ -15,162 +19,339 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 afterEach(() => hiddenFiles.clear());
 
-function selectedJourneys(paths: string[]) {
-  const task = createPlan(paths).tasks.find((task) => task.id === "journeys");
-  if (!task) return () => false;
-  const index = task.args.indexOf("--grep");
-  const pattern = index < 0 ? null : new RegExp(task.args[index + 1]);
-  return (title: string) =>
-    !pattern ||
-    pattern.test(`desktop-chromium tests/journeys/example.spec.ts ${title}`);
+// Plan once per change set. Missing tasks must fail even for negative assertions.
+function scope(...paths: string[]) {
+  const plan = createPlan(paths);
+  const context = paths.join(", ");
+  function task(id: string) {
+    const found = plan.tasks.find((task) => task.id === id);
+    if (!found) throw new Error(`${context}: missing ${id} task`);
+    return found;
+  }
+  function journeys(included: string[], excluded: string[] = []) {
+    const { args } = task("journeys");
+    const index = args.indexOf("--grep");
+    const pattern = index < 0 ? null : new RegExp(args[index + 1]);
+    const selected = (title: string) =>
+      expect(
+        !pattern ||
+          pattern.test(
+            `desktop-chromium tests/journeys/example.spec.ts ${title}`,
+          ),
+        `${context} → ${title}`,
+      );
+    for (const title of included) selected(title).toBe(true);
+    for (const title of excluded) selected(title).toBe(false);
+  }
+  function coversUnit(file: string) {
+    const { args } = task("unit");
+    if (args.length === 1) expect(args, context).toEqual(["test"]);
+    else expect(args, context).toContain(file);
+  }
+  return {
+    browser: plan.browser,
+    database: plan.database,
+    ids: plan.tasks.map((task) => task.id),
+    task,
+    journeys,
+    coversUnit,
+  };
 }
 
-describe("development check scope", () => {
-  it("selects build calculations and their consumers without unrelated parser or database work", () => {
-    const plan = createPlan(["src/domain/hero-build.ts"]);
-    expect(plan.tasks.find((task) => task.id === "unit")?.args).toContain(
-      "tests/unit/hero-levels.test.tsx",
-    );
-    expect(
-      plan.tasks.some((task) =>
-        ["database", "database-contract", "benchmark", "build"].includes(
-          task.id,
-        ),
-      ),
-    ).toBe(false);
-    const selected = selectedJourneys(["src/domain/hero-build.ts"]);
-    for (const title of [
-      "heroes: build",
-      "abilities: levels",
-      "heroes and abilities: tooltips",
-    ])
-      expect(selected(title)).toBe(true);
-    expect(selected("map: route")).toBe(false);
-    expect(selected("heroes releases: version")).toBe(false);
-    expect(
-      createPlan(["src/presentation/hero-stats.ts"]).tasks.some(
-        (task) => task.id === "database",
-      ),
-    ).toBe(true);
+describe("static checks and fallback when a dependency disappears", () => {
+  it("checks docs, atlas and skills without product setup", () => {
+    for (const paths of [
+      ["README.md", "docs/current.md"],
+      [
+        "docs/architecture/project-atlas.html",
+        ".agents/skills/medota2-handoff/SKILL.md",
+      ],
+    ]) {
+      const plan = scope(...paths);
+      expect(plan, paths.join(", ")).toMatchObject({
+        browser: false,
+        database: false,
+        ids: ["format", "docs"],
+      });
+      expect(plan.task("format").args).toEqual(expect.arrayContaining(paths));
+      expect(plan.task("docs").inputs).toEqual(
+        expect.arrayContaining([
+          ".agents/skills",
+          "dev-data.lock.json",
+          "tests/unit",
+        ]),
+      );
+    }
   });
-  it("includes inventory and attributes consumers of item changes, and widens mixed or missing ownership", () => {
-    const paths = ["src/domain/items.ts"];
-    const selected = selectedJourneys(paths);
-    for (const title of [
+
+  it("checks the documentation tooling with its own tests", () => {
+    expect(scope("scripts/documentation/check.mjs")).toMatchObject({
+      browser: false,
+      database: false,
+      ids: ["format", "lint", "docs", "docs-tests"],
+    });
+  });
+
+  it("keeps the planner local only while its boundary tests exist", () => {
+    const source = "scripts/development/check-plan.mjs";
+    const test = "tests/unit/development-check-plan.test.ts";
+    const plan = scope(source, test);
+    expect(plan).toMatchObject({ browser: false, database: false });
+    for (const input of [source, "scripts/documentation/inputs.mjs"]) {
+      const unit = scope(input).task("unit");
+      expect(unit.args).toEqual(
+        expect.arrayContaining([
+          test,
+          "tests/unit/check-retry.test.ts",
+          "tests/unit/ci-promotion.test.ts",
+          "tests/unit/development-cancellation.test.ts",
+          "tests/unit/publication.test.ts",
+          "tests/unit/development-check-runner.test.ts",
+        ]),
+      );
+    }
+    expect(scope("tsconfig.check.json").ids).toEqual([
+      "format",
+      "docs",
+      "types",
+    ]);
+    expect(plan.ids).not.toContain("build");
+    hiddenFiles.add(test);
+    expect(scope(source).ids).toContain("build");
+  });
+
+  it("exercises Git handoff separately from database application", () => {
+    const path = "scripts/development/sync.mjs";
+    const test = "tests/unit/development-sync.test.ts";
+    const plan = scope(path);
+    expect(plan.task("unit").args).toEqual(["test", test]);
+    expect(plan).toMatchObject({ browser: false, database: false });
+    expect(scope(path, "src/development/data-sync/restore.ts").database).toBe(
+      true,
+    );
+    hiddenFiles.add(test);
+    expect(scope(path).browser).toBe(true);
+  });
+
+  it("limits publication orchestration to fault tests, widening for exporter and unknown code", () => {
+    const push = "src/workers/push.ts";
+    const test = "tests/unit/publication.test.ts";
+    const plan = scope(push, "src/development/publication/candidate.ts");
+    expect(plan.ids).toEqual(["format", "lint", "docs", "types", "unit"]);
+    expect(plan.task("unit").args).toContain(test);
+    for (const path of [
+      "src/development/data-sync/publish.ts",
+      "src/development/publication/future.ts",
+    ])
+      expect(scope(path).browser, path).toBe(true);
+    hiddenFiles.add(test);
+    expect(scope(push).browser).toBe(true);
+  });
+
+  const label = "src/components/ui/dataset-badge.tsx";
+  const test = "tests/unit/dataset-badge.test.tsx";
+  const translation = "src/i18n/en.json";
+  it("checks reviewed labels and translations locally until shared code changes", () => {
+    const plan = scope(
+      label,
+      translation,
+      test,
+      "docs/specs/semantic-game-ui.md",
+    );
+    expect(plan).toMatchObject({
+      browser: false,
+      database: false,
+      ids: ["format", "lint", "docs", "types", "unit"],
+    });
+    expect(plan.task("unit").args).toEqual([
+      "test",
+      test,
+      "tests/unit/i18n.test.ts",
+      "tests/unit/i18n-resources.test.ts",
+    ]);
+    for (const path of [
+      "src/components/ui/new-widget.tsx",
+      "src/app/layout.tsx",
+      "src/i18n/new-runtime.ts",
+    ])
+      expect(scope(label, translation, path).browser, path).toBe(true);
+  });
+
+  it("widens a label edit if the component or its test is missing", () => {
+    for (const path of [label, test]) {
+      hiddenFiles.add(path);
+      expect(scope(label).browser, path).toBe(true);
+      hiddenFiles.delete(path);
+    }
+  });
+
+  it("distinguishes translation resources from language routing and rendering", () => {
+    expect(scope(translation).browser).toBe(false);
+    for (const path of [
+      "src/i18n/provider.tsx",
+      "src/i18n/locale.ts",
+      "src/proxy.ts",
+    ])
+      scope(path).journeys([
+        "heroes global language persists across catalogs, details, history and reload",
+        "heroes global locale covers deep pages and preserves map state",
+      ]);
+  });
+});
+
+describe("catalog pages and their consumers", () => {
+  it("checks hero build calculations and adds persistence checks for stats", () => {
+    const plan = scope("src/domain/hero-build.ts");
+    expect(plan.task("unit").args).toContain("tests/unit/hero-levels.test.tsx");
+    for (const id of ["database", "database-contract", "benchmark", "build"])
+      expect(plan.ids).not.toContain(id);
+    plan.journeys(
+      ["heroes: build", "abilities: levels", "heroes and abilities: tooltips"],
+      ["map: route", "heroes releases: version"],
+    );
+    expect(scope("src/presentation/hero-stats.ts").ids).toContain("database");
+  });
+
+  it("keeps a hero card edit on hero and tooltip journeys with one retry", () => {
+    const plan = scope("src/components/hero-card.tsx");
+    plan.journeys(
+      [
+        "heroes: query, filter and open a detail",
+        "heroes and abilities: readable tooltips and mobile layout",
+      ],
+      [
+        "heroes global locale covers deep pages and preserves map state",
+        "heroes changes: shared dropdowns submit and restore comparison filters",
+        "abilities: query, filter and open a detail",
+      ],
+    );
+    expect(plan.task("journeys").args).toContain("--retries=1");
+    for (const id of ["build", "database", "benchmark"])
+      expect(plan.ids).not.toContain(id);
+  });
+
+  it("checks all callers when a shared component is removed or renamed", () => {
+    const plan = scope(
+      "src/components/ui/deleted-panel.tsx",
+      "src/components/panel.tsx",
+    );
+    plan.journeys([
+      "heroes: query",
+      "abilities: query",
+      "units: search",
+      "items: search",
+      "heroes releases: version navigation",
+      "heroes global language persists across catalogs",
+    ]);
+    expect(plan.task("unit").args).toContain("tests/unit/map-viewer.test.tsx");
+  });
+
+  it("checks item consumers and widens mixed or missing ownership", () => {
+    const source = "src/domain/items.ts";
+    const plan = scope(source);
+    plan.journeys([
       "items: browse",
       "heroes: inventory",
       "attributes: values",
       "abilities, units, items names: translation",
       "heroes changes: recipe price",
       "map: ward vision",
-    ])
-      expect(selected(title)).toBe(true);
-    expect(createPlan(paths).tasks.some((task) => task.id === "database")).toBe(
-      true,
+    ]);
+    expect(plan.ids).toContain("database");
+    expect(scope(source, "src/domain/new-module.ts").task("unit").args).toEqual(
+      ["test"],
     );
-    expect(
-      createPlan([...paths, "src/domain/new-module.ts"]).tasks.find(
-        (task) => task.id === "unit",
-      )?.args,
-    ).toEqual(["test"]);
-    hiddenFiles.add("tests/unit/item-adapter.test.ts");
-    expect(
-      createPlan(paths).tasks.find((task) => task.id === "unit")?.args,
-    ).toEqual(["test"]);
-    hiddenFiles.clear();
-    hiddenFiles.add("src/domain/items.ts");
-    expect(
-      createPlan(paths).tasks.find((task) => task.id === "unit")?.args,
-    ).toEqual(["test"]);
-  });
-  it("checks both browser projects and full database contracts when execution or sharding changes", () => {
-    for (const path of [
-      ".github/workflows/verify.yml",
-      "scripts/development/ci-plan.mjs",
-      "src/workers/run-check.ts",
-      "src/development/check-scheduling.ts",
-      "src/development/browser-shards.ts",
-      "scripts/development/browser-durations.json",
-    ]) {
-      const plan = createPlan([path]);
-      expect(plan.tasks.find((task) => task.id === "e2e")?.args).toEqual(
-        expect.arrayContaining([
-          "--project=desktop-chromium",
-          "--project=mobile-chromium",
-          "tests/e2e/heroes.spec.ts",
-          "tests/e2e/local-catalog.spec.ts",
-          "tests/e2e/visual.spec.ts",
-        ]),
-      );
-      expect(plan.tasks.some((task) => task.id === "visual")).toBe(false);
-      expect(
-        plan.tasks.find((task) => task.id === "journeys")?.args,
-      ).not.toContain("--grep");
-      expect(plan.tasks.some((task) => task.id === "database-contract")).toBe(
-        true,
-      );
-    }
-  });
-  it("checks retry behavior and the changes journey for availability UI", () => {
-    const paths = ["src/components/data-unavailable.tsx"];
-    const plan = createPlan(paths);
-    expect(plan.tasks.find((task) => task.id === "unit")?.args).toContain(
-      "tests/unit/changes-availability.test.tsx",
-    );
-    expect(selectedJourneys(paths)("heroes changes: recovery")).toBe(true);
-  });
-  it("checks nested cards when shared entity or tooltip behavior changes", () => {
-    for (const path of [
-      "src/components/ui/hover-tooltip.tsx",
-      "src/components/attribute-link.tsx",
-      "src/presentation/entity-preview.ts",
-    ]) {
-      const args = createPlan([path]).tasks.find(
-        (task) => task.id === "unit",
-      )?.args;
-      expect(
-        args?.length === 1 ||
-          args?.includes("tests/unit/hover-tooltip.test.tsx"),
-      ).toBe(true);
+    for (const path of ["tests/unit/item-adapter.test.ts", source]) {
+      hiddenFiles.add(path);
+      expect(scope(source).task("unit").args, path).toEqual(["test"]);
+      hiddenFiles.delete(path);
     }
   });
 
-  it("checks change tables when contextual ranking or shared entity references change", () => {
+  it("checks reviewed item images with item and release consumers", () => {
     for (const path of [
-      "src/components/entity-reference.tsx",
-      "src/presentation/change-impact.ts",
-      "src/presentation/change-notes.ts",
-      "src/presentation/entity-preview.ts",
+      "src/importers/valve-assets/item-supplements.ts",
+      "src/importers/valve-assets/item-assets.ts",
+      "src/workers/import-item-assets.ts",
     ]) {
-      expect(
-        selectedJourneys([path])("heroes changes: compact entity tables"),
-      ).toBe(true);
+      const plan = scope(path);
+      expect(plan.task("unit").args, path).toContain(
+        "tests/unit/item-assets.test.ts",
+      );
+      expect(plan.ids, path).toContain("database");
+      plan.journeys([
+        "items: image binding",
+        "heroes releases: change version",
+      ]);
     }
-    const plan = createPlan(["src/components/changes-table.tsx"]);
-    expect(plan.tasks.find((task) => task.id === "unit")?.args).toContain(
-      "tests/unit/infinite-list.test.tsx",
-    );
   });
-  it("maps inventory adapters and upgrade projections to hero build journeys and numeric regressions", () => {
+
+  it("checks the unit repository with its source, assets and browser journey", () => {
+    const plan = scope("src/server/repositories/units.ts");
+    expect(plan.task("unit").args).toEqual(
+      expect.arrayContaining([
+        "tests/unit/unit-source.test.ts",
+        "tests/unit/unit-assets.test.ts",
+      ]),
+    );
+    plan.journeys(
+      ["units: search, clear, filter, open detail and follow ability"],
+      ["heroes: query, filter and open a detail"],
+    );
+    expect(plan.ids).toContain("database");
+  });
+
+  it("covers the inventory adapter and upgrade projections with numeric and browser tests", () => {
     for (const path of [
       "src/components/hero-inventory.tsx",
       "src/importers/dota-vpk/inventory-adapter.ts",
       "src/presentation/ability-upgrades.ts",
     ]) {
-      const plan = createPlan([path]);
-      expect(
-        selectedJourneys([path])(
-          "heroes: inventory equipment and consumed states",
-        ),
-      ).toBe(true);
-      const args = plan.tasks.find((task) => task.id === "unit")?.args;
-      expect(
-        args?.length === 1 ||
-          args?.includes("tests/unit/hero-inventory.test.ts"),
-      ).toBe(true);
+      const plan = scope(path);
+      plan.coversUnit("tests/unit/hero-inventory.test.ts");
+      plan.journeys(["heroes: inventory equipment and consumed states"]);
     }
   });
-  it("checks attribute navigation and unit coverage when attribute label or unresolved evidence resources change", () => {
+
+  it("checks hero status calculations and navigation from provider to API and picker", () => {
+    for (const path of [
+      "src/domain/hero-status-catalog.ts",
+      "src/importers/dota-vpk/hero-status-adapter.ts",
+      "src/server/services/hero-status-catalog.ts",
+      "src/app/api/catalog/hero-statuses/route.ts",
+      "src/components/hero-status-picker.tsx",
+    ]) {
+      const plan = scope(path);
+      plan.coversUnit("tests/unit/hero-status-catalog.test.ts");
+      expect(plan.task("journeys").args.join(" "), path).toContain("heroes");
+    }
+  });
+
+  it("checks research, hero projections and shared geometry", () => {
+    for (const path of [
+      "src/domain/research/timeline.ts",
+      "src/domain/attribute-rules.ts",
+      "src/data/patch-notes/7.42.manifest.json",
+      "src/data/patch-notes/7.42a.manifest.json",
+      "src/app/research/page.tsx",
+      "src/app/research/research.tsx",
+      "src/domain/hero-stats.ts",
+      "src/domain/map/routing.ts",
+    ]) {
+      const plan = scope(path);
+      expect(plan.task("unit").args, path).toContain(
+        "tests/unit/strategy-research.test.ts",
+      );
+      if (path.startsWith("src/app/research/"))
+        expect(plan.task("unit").args, path).toContain(
+          "tests/unit/i18n-resources.test.ts",
+        );
+      if (!path.includes("/map/"))
+        plan.journeys(["heroes: compare study branches"]);
+    }
+  });
+
+  it("routes label evidence and item parameters to their attribute consumers", () => {
     for (const path of [
       "src/data/attribute-parameters/supplement.v1.json",
       "src/data/attribute-parameters/unresolved.v1.json",
@@ -179,120 +360,230 @@ describe("development check scope", () => {
       "src/data/attribute-parameters/field-bindings.v1.json",
       "src/data/attribute-parameters/field-labels.tsv",
     ]) {
-      expect(
-        selectedJourneys([path])("attributes: pinned parameter names"),
-      ).toBe(true);
-      expect(createPlan([path]).tasks.map((task) => task.id)).toContain("unit");
+      const plan = scope(path);
+      plan.journeys(["attributes: pinned parameter names"]);
+      expect(plan.ids, path).toContain("unit");
+    }
+    scope("src/data/item-parameters/supplement.v1.json").journeys([
+      "items: reviewed parameter labels",
+      "attributes: item parameter details",
+    ]);
+  });
+
+  it("checks attribute navigation for routes and value mappings", () => {
+    for (const path of [
+      "src/app/attributes/page.tsx",
+      "src/importers/dota-vpk/item-adapter.ts",
+      "src/domain/attributes.ts",
+    ])
+      scope(path).journeys(["attributes: links and versioned mechanics"]);
+  });
+});
+
+describe("shared UI and browser resources", () => {
+  it("checks retry behavior and the recovery journey for availability UI", () => {
+    const plan = scope("src/components/data-unavailable.tsx");
+    expect(plan.task("unit").args).toContain(
+      "tests/unit/changes-availability.test.tsx",
+    );
+    plan.journeys(["heroes changes: recovery"]);
+  });
+
+  it("checks workbench visibility and refresh behavior", () => {
+    expect(
+      scope("src/components/development-workbench.tsx").task("unit").args,
+    ).toContain("tests/unit/development-workbench.test.tsx");
+  });
+
+  it("checks nested cards for shared entities and tooltips", () => {
+    for (const path of [
+      "src/components/ui/hover-tooltip.tsx",
+      "src/components/attribute-link.tsx",
+      "src/presentation/entity-preview.ts",
+    ])
+      scope(path).coversUnit("tests/unit/hover-tooltip.test.tsx");
+  });
+
+  it("checks change tables when ranking or references change", () => {
+    for (const path of [
+      "src/components/entity-reference.tsx",
+      "src/presentation/change-impact.ts",
+      "src/presentation/change-notes.ts",
+      "src/presentation/entity-preview.ts",
+    ])
+      scope(path).journeys(["heroes changes: compact entity tables"]);
+    expect(
+      scope("src/components/changes-table.tsx").task("unit").args,
+    ).toContain("tests/unit/infinite-list.test.tsx");
+  });
+
+  it("checks merged rows and frozen headings for shared table edits", () => {
+    for (const path of [
+      "src/components/ui/data-table.tsx",
+      "src/components/ui/grouped-table.tsx",
+      "src/components/ui/table-sticky-cells.ts",
+      "src/components/ui/table-cell-spans.ts",
+    ]) {
+      const plan = scope(path);
+      expect(plan.task("unit").args, path).toContain(
+        "tests/unit/grouped-table.test.tsx",
+      );
+      plan.journeys(["heroes changes: sticky merged items"]);
+    }
+    for (const path of [
+      "src/components/ui/grouped-table.tsx",
+      "src/components/ui/table-frozen-columns.ts",
+    ])
+      scope(path).journeys([
+        "heroes: role subcolumns expand saved preferences, fill zeros and sort numerically",
+      ]);
+  });
+
+  it("covers every catalog for column menus and compiles their styles", () => {
+    for (const path of [
+      "src/components/catalog-table-header.tsx",
+      "src/components/catalog-table-header.module.css",
+    ]) {
+      const plan = scope(path);
+      expect(plan.task("unit").args, path).toContain(
+        "tests/unit/grouped-table.test.tsx",
+      );
+      plan.journeys(
+        ["heroes", "abilities", "units", "items"].map(
+          (kind) =>
+            `${kind}: sorting and frozen headers stay aligned on mobile`,
+        ),
+      );
+      expect(plan.ids.includes("build"), path).toBe(path.endsWith(".css"));
     }
   });
-  it("checks both item and attribute navigation when parameter label resources change", () => {
-    const selected = selectedJourneys([
-      "src/data/item-parameters/supplement.v1.json",
-    ]);
-    expect(selected("items: reviewed parameter labels")).toBe(true);
-    expect(selected("attributes: item parameter details")).toBe(true);
-  });
-  it("checks publication orchestration with its fault tests, while exporter and unknown modules retain dynamic checks", () => {
-    const plan = createPlan([
-      "src/workers/push.ts",
-      "src/development/publication/candidate.ts",
-    ]);
-    expect(plan.tasks.map((task) => task.id)).toEqual([
-      "format",
-      "lint",
-      "docs",
-      "types",
-      "unit",
-    ]);
-    expect(plan.tasks.find((task) => task.id === "unit")?.args).toContain(
-      "tests/unit/publication.test.ts",
-    );
-    expect(createPlan(["src/development/data-sync/publish.ts"]).browser).toBe(
-      true,
-    );
-    expect(createPlan(["src/development/publication/future.ts"]).browser).toBe(
-      true,
-    );
-    hiddenFiles.add("tests/unit/publication.test.ts");
-    expect(createPlan(["src/workers/push.ts"]).browser).toBe(true);
-  });
-  it("checks visibility and refresh behavior when the workbench UI changes", () => {
-    const plan = createPlan(["src/components/development-workbench.tsx"]);
-    expect(plan.tasks.find((task) => task.id === "unit")?.args).toContain(
-      "tests/unit/development-workbench.test.tsx",
-    );
-  });
-  it("keeps documentation changes out of product setup and checks", () => {
-    const plan = createPlan(["README.md", "docs/current.md"]);
-    expect(plan.browser).toBe(false);
-    expect(plan.database).toBe(false);
-    expect(plan.tasks.map((task) => task.id)).toEqual(["format", "docs"]);
-  });
-  it("runs only the hero journey for an individual hero component", () => {
-    const plan = createPlan(["src/components/hero-card.tsx"]);
-    const selected = selectedJourneys(["src/components/hero-card.tsx"]);
-    expect(selected("heroes: query, filter and open a detail")).toBe(true);
-    expect(
-      selected("heroes and abilities: readable tooltips and mobile layout"),
-    ).toBe(true);
-    expect(
-      selected(
-        "heroes global locale covers deep pages and preserves map state",
-      ),
-    ).toBe(false);
-    expect(
-      selected(
-        "heroes changes: shared dropdowns submit and restore comparison filters",
-      ),
-    ).toBe(false);
-    expect(selected("abilities: query, filter and open a detail")).toBe(false);
-    expect(
-      plan.tasks.some((task) =>
-        ["build", "database", "benchmark"].includes(task.id),
-      ),
-    ).toBe(false);
-  });
-  it("checks both callers when a shared component is removed or renamed", () => {
-    const plan = createPlan([
-      "src/components/ui/deleted-panel.tsx",
-      "src/components/panel.tsx",
-    ]);
-    const selected = selectedJourneys(plan.paths);
-    for (const title of [
-      "heroes: query",
-      "abilities: query",
-      "units: search",
-      "items: search",
-      "heroes releases: version navigation",
-      "heroes global language persists across catalogs",
+
+  it("compiles global style changes and removed CSS modules", () => {
+    for (const path of [
+      "src/app/globals.css",
+      "src/components/deleted.module.css",
     ])
-      expect(selected(title)).toBe(true);
-    expect(plan.tasks.find((task) => task.id === "unit")?.args).toContain(
-      "tests/unit/map-viewer.test.tsx",
-    );
+      expect(scope(path).ids, path).toContain("build");
   });
-  it("includes known parser answers, persistence and measurement for engine changes", () => {
-    const plan = createPlan(["src/importers/dota-vpk/hero-adapter.ts"]);
-    expect(plan.tasks.map((task) => task.id)).toEqual(
+
+  it("covers every resource consumer for shared cache and scheduling changes", () => {
+    for (const path of [
+      "src/browser/resources.ts",
+      "src/browser/persistent-resources.ts",
+      "src/lib/resource-cache.ts",
+      "src/server/services/resource-scope.ts",
+    ]) {
+      const plan = scope(path);
+      plan.journeys([
+        "heroes: columns",
+        "abilities: views",
+        "units: views",
+        "items: views",
+        "attributes: query",
+        "map: deferred scene",
+        "heroes changes: evidence",
+      ]);
+      if (path === "src/browser/resources.ts")
+        expect(plan.task("e2e").args).toContain(
+          "tests/e2e/local-catalog.spec.ts",
+        );
+    }
+    scope("src/app/api/map/vision/route.ts").journeys(["map: deferred scene"]);
+  });
+});
+
+describe("map and catalog boundaries", () => {
+  it("checks map algorithms without catalog work and opens a browser only for UI", () => {
+    for (const path of [
+      "src/domain/map/routing.ts",
+      "src/components/map/map-viewer.tsx",
+      "src/server/map/packages.ts",
+      "src/importers/dota-map/native.ts",
+    ]) {
+      const plan = scope(path);
+      const unit = plan.task("unit").args;
+      expect(unit, path).toContain("tests/unit/map-routing.test.ts");
+      expect(unit, path).toContain("tests/unit/map-viewer.test.tsx");
+      expect(unit, path).not.toContain("tests/unit/hero-adapter.test.ts");
+      expect(plan.browser, path).toBe(
+        path === "src/components/map/map-viewer.tsx",
+      );
+      expect(plan.ids, path).not.toContain("database");
+      expect(plan.ids, path).not.toContain("benchmark");
+    }
+  });
+
+  it("widens map checks for metadata reads or unrecognized shared code", () => {
+    for (const paths of [
+      ["src/server/map/store.ts"],
+      ["src/domain/map/routing.ts", "src/lib/renamed-helper.ts"],
+    ]) {
+      const plan = scope(...paths);
+      expect(plan.ids, paths.join(", ")).toContain("database");
+      expect(plan.task("unit").args, paths.join(", ")).toEqual(["test"]);
+    }
+    expect(
+      scope("src/domain/map/removed.ts", "src/domain/map/new.ts").task("unit")
+        .args,
+    ).toContain("tests/unit/map-routing.test.ts");
+  });
+
+  it("warms the map and checks vision lifecycle without database tests", () => {
+    for (const path of [
+      "src/components/map/vision-panel.tsx",
+      "src/components/map/vision.worker.ts",
+      "src/server/map/vision.ts",
+    ]) {
+      const plan = scope(path);
+      expect(plan.task("unit").args, path).toEqual(
+        expect.arrayContaining([
+          "tests/unit/map-vision-client.test.ts",
+          "tests/unit/map-vision-panel.test.tsx",
+        ]),
+      );
+      expect(plan.task("journeys").args.join(" "), path).toContain("map:");
+      expect(plan.ids, path).not.toContain("database");
+    }
+    expect(warmRoutesForScopes(["map"])).toContain("map");
+  });
+
+  it("checks map presets and minimap assets with their import tests", () => {
+    for (const path of [
+      "src/server/map/vision-presets.ts",
+      "src/importers/valve-assets/hero-minimap-assets.ts",
+      "src/app/map/hero-icons/[key]/route.ts",
+    ]) {
+      const plan = scope(path);
+      plan.coversUnit("tests/unit/hero-minimap-assets.test.ts");
+      expect(plan.task("journeys").args.join(" "), path).toContain("map:");
+    }
+  });
+});
+
+const projects = ["--project=desktop-chromium", "--project=mobile-chromium"];
+const visualSpec = "tests/e2e/visual.spec.ts";
+
+describe("runtime, database and browser selection", () => {
+  it("checks parser answers, persistence and measurements for engine changes", () => {
+    const { ids } = scope("src/importers/dota-vpk/hero-adapter.ts");
+    expect(ids).toEqual(
       expect.arrayContaining(["unit", "journeys", "database", "benchmark"]),
     );
-    expect(plan.tasks.some((task) => task.id === "build")).toBe(false);
+    expect(ids).not.toContain("build");
   });
-  it("widens checks for migration and toolchain changes", () => {
-    expect(
-      createPlan(["drizzle/new.sql"]).tasks.some(
-        (task) => task.id === "database-contract",
-      ),
-    ).toBe(true);
-    expect(createPlan(["pnpm-lock.yaml"]).tasks.map((task) => task.id)).toEqual(
-      expect.arrayContaining(["types", "unit", "journeys", "build"]),
-    );
-    expect(
-      createPlan(["pnpm-workspace.yaml"]).tasks.map((task) => task.id),
-    ).toContain("build");
-  });
-  it("keeps resource lifecycle changes on full runtime and database validation", () => {
+
+  it("checks full contracts for migrations and database lifecycle changes", () => {
     for (const path of [
+      "drizzle/new.sql",
+      "src/server/environment/data-stack-lifecycle.ts",
+    ])
+      expect(scope(path).ids, path).toContain("database-contract");
+  });
+
+  it("builds and tests the runtime when resource management or dependencies change", () => {
+    const runtime = ["types", "unit", "journeys", "build"];
+    for (const path of [
+      "pnpm-lock.yaml",
       "src/development/docker-resources.ts",
       "src/development/workbench-clients.ts",
       "src/development/test-environment.ts",
@@ -303,33 +594,38 @@ describe("development check scope", () => {
       "src/development/storage-audit.ts",
       "src/development/data-sync/storage.ts",
       "src/development/data-sync/restore.ts",
+    ])
+      expect(scope(path).ids, path).toEqual(expect.arrayContaining(runtime));
+    expect(scope("pnpm-workspace.yaml").ids).toContain("build");
+  });
+
+  it("runs both browser projects and full database contracts for execution and sharding changes", () => {
+    for (const path of [
+      ".github/workflows/verify.yml",
+      "scripts/development/ci-plan.mjs",
+      "src/workers/run-check.ts",
+      "src/development/check-scheduling.ts",
+      "src/development/check-units.ts",
+      "src/development/browser-shards.ts",
+      "scripts/development/browser-durations.json",
     ]) {
-      expect(createPlan([path]).tasks.map((task) => task.id)).toEqual(
-        expect.arrayContaining(["types", "unit", "journeys", "build"]),
+      const plan = scope(path);
+      expect(plan.task("e2e").args, path).toEqual(
+        expect.arrayContaining([
+          ...projects,
+          "tests/e2e/heroes.spec.ts",
+          "tests/e2e/local-catalog.spec.ts",
+          visualSpec,
+        ]),
       );
+      expect(plan.ids, path).not.toContain("visual");
+      expect(plan.task("journeys").args, path).not.toContain("--grep");
+      expect(plan.ids, path).toContain("database-contract");
+      expect(plan.ids, path).toContain("build");
     }
-    expect(
-      createPlan(["src/server/environment/data-stack-lifecycle.ts"]).tasks.map(
-        (task) => task.id,
-      ),
-    ).toContain("database-contract");
   });
-  it("executes changed integration and browser tests themselves", () => {
-    const integration = createPlan(["tests/integration/deleted.test.ts"]);
-    expect(
-      integration.tasks.find((task) => task.id === "database")?.args,
-    ).toEqual(["test:integration"]);
-    const e2e = createPlan(["tests/e2e/heroes.spec.ts"]);
-    expect(e2e.tasks.find((task) => task.id === "e2e")?.args).toEqual([
-      "test:e2e",
-      "--retries=1",
-      "--project=desktop-chromium",
-      "--project=mobile-chromium",
-      "tests/e2e/heroes.spec.ts",
-      "--max-failures=1",
-    ]);
-  });
-  it("checks both visual projects for page dependencies and brand assets, including deletions", () => {
+
+  it("runs both visual projects only for page dependencies and brand assets", () => {
     for (const path of [
       "src/app/globals.css",
       "src/components/catalog-header.tsx",
@@ -337,389 +633,156 @@ describe("development check scope", () => {
       "public/brand/medota2-flowing-m.png",
       "public/brand/deleted-logo.png",
     ]) {
-      const task = createPlan([path]).tasks.find(
-        (task) => task.id === "visual",
-      );
-      expect(task?.args, path).toEqual([
+      const visual = scope(path).task("visual");
+      expect(visual.args, path).toEqual([
         "test:e2e",
-        "tests/e2e/visual.spec.ts",
-        "--project=desktop-chromium",
-        "--project=mobile-chromium",
+        visualSpec,
+        ...projects,
         "--retries=1",
         "--max-failures=1",
       ]);
-      expect(task?.inputs).toContain("public");
+      expect(visual.inputs, path).toContain("public");
     }
     for (const path of [
       "src/components/map/map-viewer.tsx",
       "src/components/unit-catalog.tsx",
       "src/server/repositories/items.ts",
       "docs/current.md",
-    ]) {
-      expect(
-        createPlan([path]).tasks.some((task) => task.id === "visual"),
-        path,
-      ).toBe(false);
-    }
+    ])
+      expect(scope(path).ids, path).not.toContain("visual");
   });
-  it("routes snapshot changes to their owning spec and avoids duplicate visual runs", () => {
+
+  it("routes snapshots to their owning spec and avoids duplicate visual runs", () => {
     const snapshot =
       "tests/e2e/visual.spec.ts-snapshots/heroes-catalog-desktop-chromium-darwin.png";
-    const plan = createPlan(["src/components/catalog-header.tsx", snapshot]);
-    expect(plan.tasks.some((task) => task.id === "visual")).toBe(false);
-    expect(plan.tasks.find((task) => task.id === "e2e")?.args).toContain(
-      "tests/e2e/visual.spec.ts",
-    );
-    expect(plan.tasks.find((task) => task.id === "e2e")?.args).not.toContain(
-      snapshot,
-    );
-    expect(
-      createPlan([
-        "src/components/catalog-header.tsx",
-        "tests/e2e/heroes.spec.ts",
-      ]).tasks.some((task) => task.id === "visual"),
-    ).toBe(true);
+    const header = "src/components/catalog-header.tsx";
+    const plan = scope(header, snapshot);
+    expect(plan.ids).not.toContain("visual");
+    expect(plan.task("e2e").args).toContain(visualSpec);
+    expect(plan.task("e2e").args).not.toContain(snapshot);
+    expect(scope(header, "tests/e2e/heroes.spec.ts").ids).toContain("visual");
   });
-  it("checks map algorithms without Catalog work and maps interactive UI to its browser flow", () => {
-    for (const file of [
-      "src/domain/map/routing.ts",
-      "src/components/map/map-viewer.tsx",
-      "src/server/map/packages.ts",
-      "src/importers/dota-map/native.ts",
-    ]) {
-      const plan = createPlan([file]);
-      const args = plan.tasks.find((task) => task.id === "unit")?.args;
-      expect(args).toContain("tests/unit/map-routing.test.ts");
-      expect(args).toContain("tests/unit/map-viewer.test.tsx");
-      expect(args).not.toContain("tests/unit/hero-adapter.test.ts");
-      expect(plan.browser).toBe(file === "src/components/map/map-viewer.tsx");
-      expect(plan.tasks.some((task) => task.id === "database")).toBe(false);
-      expect(plan.tasks.some((task) => task.id === "benchmark")).toBe(false);
+});
+
+describe("changed tests and distributed execution", () => {
+  it("runs each unit file alone even when its name matches a product rule", () => {
+    const files = readdirSync("tests/unit", {
+      recursive: true,
+      encoding: "utf8",
+    }).filter((file) => /\.test\.tsx?$/.test(file));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const path = "tests/unit/" + file.replaceAll("\\", "/");
+      const plan = scope("./" + path);
+      expect(plan.task("unit").args, path).toEqual(["test", path]);
+      expect(plan, path).toMatchObject({ browser: false, database: false });
+      expect(plan.ids, path).not.toContain("benchmark");
     }
   });
-  it("retains persistence checks when map code reads Catalog metadata", () => {
-    const plan = createPlan(["src/server/map/store.ts"]);
-    expect(plan.tasks.map((task) => task.id)).toContain("database");
-    expect(plan.tasks.find((task) => task.id === "unit")?.args).toEqual([
-      "test",
+
+  it("reuses overlapping selections and invalidates imported and declared dependencies", async () => {
+    const source = "src/components/infinite-list.tsx";
+    const consumer = "tests/unit/catalog-table-source.test.ts";
+    const mapped = "tests/unit/infinite-list.test.tsx";
+    const independent = "tests/unit/ability-filters.test.ts";
+    const files = new Map([
+      [source, Buffer.from("export const rows = 1")],
+      [
+        "src/components/wrapper.ts",
+        Buffer.from('export * from "./infinite-list"'),
+      ],
+      [consumer, Buffer.from('import { rows } from "@/components/wrapper"')],
+      [mapped, Buffer.from("/* behavioral mapping */")],
+      [independent, Buffer.from("/* independent */")],
+      ["vitest.config.ts", Buffer.from("config")],
     ]);
-  });
-  it("selects unit source and asset checks and the unit journey", () => {
-    const plan = createPlan(["src/server/repositories/units.ts"]);
-    expect(plan.tasks.find((task) => task.id === "unit")?.args).toEqual(
-      expect.arrayContaining([
-        "tests/unit/unit-source.test.ts",
-        "tests/unit/unit-assets.test.ts",
-      ]),
+    async function keys(paths: string[]) {
+      const task = scope(...paths).task("unit");
+      const result = await unitKeys(task, files, "local", paths);
+      return Object.fromEntries(result.map(({ file, key }) => [file, key]));
+    }
+    const all = ["vitest.config.ts"];
+    const before = await keys(all);
+    expect(await keys([consumer])).toEqual({ [consumer]: before[consumer] });
+    const expanded = await unitKeys(
+      scope(mapped).task("unit"),
+      files,
+      "local",
+      [source],
     );
-    const selected = selectedJourneys(plan.paths);
-    expect(
-      selected("units: search, clear, filter, open detail and follow ability"),
-    ).toBe(true);
-    expect(selected("heroes: query, filter and open a detail")).toBe(false);
-    expect(plan.tasks.map((task) => task.id)).toContain("database");
+    expect(expanded.map(({ file }) => file)).toEqual([consumer, mapped]);
+    files.set(source, Buffer.from("export const rows = 2"));
+    const after = await keys(all);
+    expect(after[consumer]).not.toBe(before[consumer]);
+    expect(after[mapped]).not.toBe(before[mapped]);
+    expect(after[independent]).toBe(before[independent]);
+    files.set("vitest.config.ts", Buffer.from("new config"));
+    expect((await keys(all))[independent]).not.toBe(after[independent]);
   });
-  it("widens mixed, unknown and removed dependencies instead of hiding them", () => {
-    const mixed = createPlan([
-      "src/domain/map/routing.ts",
-      "src/lib/renamed-helper.ts",
-    ]);
-    expect(mixed.tasks.find((task) => task.id === "unit")?.args).toEqual([
-      "test",
-    ]);
-    expect(mixed.tasks.map((task) => task.id)).toContain("database");
-    expect(
-      createPlan(["tests/unit/removed.test.ts"]).tasks.find(
-        (task) => task.id === "unit",
-      )?.args,
-    ).toEqual(["test"]);
-    expect(
-      createPlan([
-        "src/domain/map/removed.ts",
-        "src/domain/map/new.ts",
-      ]).tasks.find((task) => task.id === "unit")?.args,
-    ).toContain("tests/unit/map-routing.test.ts");
-  });
-  it("keeps documentation tooling independent of product services", () => {
-    const plan = createPlan(["scripts/documentation/check.mjs"]);
-    expect(plan.tasks.map((task) => task.id)).toEqual([
-      "format",
-      "lint",
-      "docs",
-      "docs-tests",
-    ]);
-    expect(plan.browser).toBe(false);
-    expect(plan.database).toBe(false);
-  });
-  it("keeps a reviewed label and translation change on existing component/resource tests", () => {
-    const plan = createPlan([
-      "src/components/ui/dataset-badge.tsx",
-      "src/i18n/en.json",
-      "tests/unit/dataset-badge.test.tsx",
-      "docs/specs/semantic-game-ui.md",
-    ]);
-    expect(plan.browser).toBe(false);
-    expect(plan.database).toBe(false);
-    expect(plan.tasks.map((task) => task.id)).toEqual([
-      "format",
-      "lint",
-      "docs",
-      "types",
-      "unit",
-    ]);
-    expect(plan.tasks.find((task) => task.id === "unit")?.args).toEqual([
-      "test",
-      "tests/unit/dataset-badge.test.tsx",
-      "tests/unit/i18n.test.ts",
-      "tests/unit/i18n-resources.test.ts",
-    ]);
-  });
-  it("distinguishes translation resources from language routing and rendering", () => {
-    expect(createPlan(["src/i18n/en.json"]).browser).toBe(false);
+
+  it("widens a deletion or shared test input to all unit candidates", () => {
     for (const path of [
-      "src/i18n/provider.tsx",
-      "src/i18n/locale.ts",
-      "src/proxy.ts",
-    ]) {
-      const selected = selectedJourneys([path]);
-      expect(
-        selected(
-          "heroes global language persists across catalogs, details, history and reload",
-        ),
-      ).toBe(true);
-      expect(
-        selected(
-          "heroes global locale covers deep pages and preserves map state",
-        ),
-      ).toBe(true);
-    }
-  });
-  it("widens mixed label changes for unknown/shared code and includes newly named journeys", () => {
-    for (const path of [
-      "src/components/ui/new-widget.tsx",
-      "src/app/layout.tsx",
-      "src/i18n/new-runtime.ts",
-    ]) {
-      const plan = createPlan([
-        "src/components/ui/dataset-badge.tsx",
-        "src/i18n/en.json",
-        path,
-      ]);
-      expect(plan.browser).toBe(true);
-    }
-    const plan = createPlan(["tests/journeys/new-flow.spec.ts"]);
-    expect(
-      plan.tasks.find((task) => task.id === "journeys")?.args,
-    ).not.toContain("--grep");
-    expect(
-      selectedJourneys(plan.paths)("a completely new workflow title"),
-    ).toBe(true);
-  });
-  it("checks the planner with its boundary tests without starting the product", () => {
-    const plan = createPlan([
-      "scripts/development/check-plan.mjs",
-      "tests/unit/development-check-plan.test.ts",
-    ]);
-    expect(plan.browser).toBe(false);
-    expect(plan.database).toBe(false);
-    expect(plan.tasks.find((task) => task.id === "unit")?.args).toEqual([
-      "test",
-      "tests/unit/development-check-plan.test.ts",
-    ]);
-    expect(plan.tasks.some((task) => task.id === "build")).toBe(false);
-    // Runner/build changes retain the broad toolchain checks.
-    expect(
-      createPlan(["src/workers/run-check.ts"]).tasks.some(
-        (task) => task.id === "build",
-      ),
-    ).toBe(true);
-  });
-  it("retries only failed browser cases once within the same validated run", () => {
-    expect(
-      createPlan(["src/components/hero-card.tsx"]).tasks.find(
-        (task) => task.id === "journeys",
-      )?.args,
-    ).toContain("--retries=1");
-  });
-  it("falls back to broad validation when a registered source or its test is missing", () => {
-    for (const path of [
-      "src/components/ui/dataset-badge.tsx",
-      "tests/unit/dataset-badge.test.tsx",
-    ]) {
-      hiddenFiles.add(path);
-      expect(createPlan(["src/components/ui/dataset-badge.tsx"]).browser).toBe(
-        true,
-      );
-      hiddenFiles.clear();
-    }
-    hiddenFiles.add("tests/unit/development-check-plan.test.ts");
-    expect(
-      createPlan(["scripts/development/check-plan.mjs"]).tasks.some(
-        (task) => task.id === "build",
-      ),
-    ).toBe(true);
-  });
-});
-
-it("checks production CSS compilation without widening ordinary component edits", () => {
-  for (const path of [
-    "src/components/catalog-table-header.module.css",
-    "src/app/globals.css",
-    "src/components/deleted.module.css",
-  ])
-    expect(createPlan([path]).tasks.some((task) => task.id === "build")).toBe(
-      true,
-    );
-  expect(
-    createPlan(["src/components/catalog-table-header.tsx"]).tasks.some(
-      (task) => task.id === "build",
-    ),
-  ).toBe(false);
-});
-
-it("selects the attributes journey for attribute routes and item value mapping", () => {
-  for (const file of [
-    "src/app/attributes/page.tsx",
-    "src/importers/dota-vpk/item-adapter.ts",
-    "src/domain/attributes.ts",
-  ])
-    expect(
-      selectedJourneys([file])("attributes: links and versioned mechanics"),
-    ).toBe(true);
-});
-
-it("routes reusable table changes to grouped-table coverage and changes journeys", () => {
-  for (const path of [
-    "src/components/ui/data-table.tsx",
-    "src/components/ui/grouped-table.tsx",
-    "src/components/ui/table-sticky-cells.ts",
-    "src/components/ui/table-cell-spans.ts",
-  ]) {
-    const plan = createPlan([path]);
-    expect(plan.tasks.find((task) => task.id === "unit")?.args).toContain(
-      "tests/unit/grouped-table.test.tsx",
-    );
-    expect(
-      selectedJourneys([path])("heroes changes: sticky merged items"),
-    ).toBe(true);
-  }
-});
-
-it("covers all catalog consumers and table contracts for shared column menus", () => {
-  for (const path of [
-    "src/components/catalog-table-header.tsx",
-    "src/components/catalog-table-header.module.css",
-  ]) {
-    const plan = createPlan([path]);
-    expect(plan.tasks.find((task) => task.id === "unit")?.args).toContain(
-      "tests/unit/grouped-table.test.tsx",
-    );
-    for (const kind of ["heroes", "abilities", "units", "items"])
-      expect(
-        selectedJourneys([path])(
-          `${kind}: sorting and frozen headers stay aligned on mobile`,
-        ),
-      ).toBe(true);
-  }
-});
-
-it("routes grouped role headings and frozen offsets to catalog journeys", () => {
-  for (const path of [
-    "src/components/ui/grouped-table.tsx",
-    "src/components/ui/table-frozen-columns.ts",
-  ])
-    expect(
-      selectedJourneys([path])(
-        "heroes: role subcolumns expand saved preferences, fill zeros and sort numerically",
-      ),
-    ).toBe(true);
-});
-
-it("covers every resource consumer when changing shared cache or scheduling", () => {
-  for (const path of [
-    "src/browser/resources.ts",
-    "src/browser/persistent-resources.ts",
-    "src/lib/resource-cache.ts",
-    "src/server/services/resource-scope.ts",
-  ])
-    for (const title of [
-      "heroes: columns",
-      "abilities: views",
-      "units: views",
-      "items: views",
-      "attributes: query",
-      "map: deferred scene",
-      "heroes changes: evidence",
+      "tests/unit/removed.test.ts",
+      "tests/helpers/vpk-fixture.ts",
+      "tests/fixtures/map-vision-presets.ts",
     ])
-      expect(selectedJourneys([path])(title)).toBe(true);
-  expect(
-    selectedJourneys(["src/app/api/map/vision/route.ts"])(
-      "map: deferred scene",
-    ),
-  ).toBe(true);
-  expect(
-    createPlan(["src/browser/resources.ts"]).tasks.find(
-      (task) => task.id === "e2e",
-    )?.args,
-  ).toContain("tests/e2e/local-catalog.spec.ts");
-});
+      expect(scope(path).task("unit").args, path).toEqual(["test"]);
+  });
 
-it("includes vision lifecycle checks and the map browser flow for Web vision inputs", () => {
-  for (const path of [
-    "src/components/map/vision-panel.tsx",
-    "src/components/map/vision.worker.ts",
-    "src/server/map/vision.ts",
-  ]) {
-    const plan = createPlan([path]);
-    const unit = plan.tasks.find((task) => task.id === "unit")!;
-    expect(unit.args).toContain("tests/unit/map-vision-client.test.ts");
-    expect(unit.args).toContain("tests/unit/map-vision-panel.test.tsx");
-    const browser = plan.tasks.find((task) => task.id === "journeys")!;
-    expect(browser.args.join(" ")).toContain("map:");
-    expect(plan.tasks.some((task) => task.id === "database")).toBe(false);
-  }
-  expect(warmRoutesForScopes(["map"])).toContain("map");
-});
+  it("keeps the unit lane inside the shared plan for mixed changes", () => {
+    const lane = { lane: "unit" };
+    const test = "tests/unit/hero-inventory.test.ts";
+    const plan = createPlan(["src/components/hero-card.tsx", test]);
+    const unit = executionPlan(plan, lane);
+    expect(unit.tasks.map((task) => task.id)).toEqual(["unit"]);
+    expect(unit.tasks[0].args).toContain(test);
+    expect(unit.tasks[0].args).toContain("tests/unit/i18n.test.ts");
+    expect(unit.tasks[0].args).not.toContain("tests/unit/hero-levels.test.tsx");
+    expect(unit).toMatchObject({ browser: false, database: false });
+    expect(executionPlan(createPlan(["README.md"]), lane).tasks).toEqual([]);
+  });
 
-it("keeps map presets and minimap database assets within map journeys and their import checks", () => {
-  for (const path of [
-    "src/server/map/vision-presets.ts",
-    "src/importers/valve-assets/hero-minimap-assets.ts",
-    "src/app/map/hero-icons/[key]/route.ts",
-  ]) {
-    const plan = createPlan([path]);
-    const args = plan.tasks.find((t) => t.id === "unit")!.args;
-    expect(
-      args.length === 1 ||
-        args.includes("tests/unit/hero-minimap-assets.test.ts"),
-    ).toBe(true);
-    expect(
-      plan.tasks.find((t) => t.id === "journeys")?.args.join(" "),
-    ).toContain("map:");
-  }
-});
+  it("deduplicates equivalent test paths and rejects paths outside the checkout", () => {
+    const test = "tests/unit/hero-inventory.test.ts";
+    const plan = scope(test, "./" + test, test.replaceAll("/", "\\"));
+    expect(plan.task("unit").args).toEqual(["test", test]);
+    for (const path of [
+      "../" + test,
+      "/" + test,
+      "C:\\repo\\" + test,
+      "./--help",
+    ])
+      expect(() => createPlan([path]), path).toThrow(/workspace-relative/);
+  });
 
-describe("bounded journey and distributed execution", () => {
-  it("runs the full changed spec without title filtering, but widens deletions and mixed product changes", () => {
+  it("runs a changed browser test directly and widens deleted integration tests", () => {
+    const integration = scope("tests/integration/deleted.test.ts");
+    expect(integration.task("database").args).toEqual(["test:integration"]);
+    const file = "tests/e2e/heroes.spec.ts";
+    expect(scope(file).task("e2e").args).toEqual([
+      "test:e2e",
+      "--retries=1",
+      ...projects,
+      file,
+      "--max-failures=1",
+    ]);
+  });
+
+  it("runs new and changed journeys without title filters, widening deletions and mixed edits", () => {
     const spec = "tests/journeys/catalog-views.spec.ts";
-    const args = createPlan([spec]).tasks.find(
-      (task) => task.id === "journeys",
-    )!.args;
+    const args = scope(spec).task("journeys").args;
     expect(args).toContain(spec);
     expect(args).not.toContain("--grep");
-    expect(
-      createPlan([spec, "src/components/hero-card.tsx"]).tasks.find(
-        (task) => task.id === "journeys",
-      )!.args,
-    ).not.toContain(spec);
+    const mixed = scope(spec, "src/components/hero-card.tsx");
+    expect(mixed.task("journeys").args).not.toContain(spec);
     hiddenFiles.add(spec);
-    expect(
-      createPlan([spec]).tasks.find((task) => task.id === "journeys")!.args,
-    ).not.toContain(spec);
+    expect(scope(spec).task("journeys").args).not.toContain(spec);
+    const added = scope("tests/journeys/new-flow.spec.ts");
+    expect(added.task("journeys").args).not.toContain("--grep");
+    added.journeys(["a completely new workflow title"]);
   });
-  it("partitions every planned task exactly once and keeps retries with single-host case sharding", async () => {
-    const { executionPlan, parseArguments } =
-      await import("../../scripts/development/check-plan.mjs");
+
+  it("partitions every task exactly once and retains retry limits on browser shards", () => {
     const plan = createPlan(["pnpm-lock.yaml"]);
     const core = executionPlan(plan, { lane: "core" });
     const staticChecks = executionPlan(plan, { lane: "static" });
@@ -736,6 +799,7 @@ describe("bounded journey and distributed execution", () => {
     expect(
       [...core.tasks, ...browser.tasks].map((task) => task.id).sort(),
     ).toEqual(plan.tasks.map((task) => task.id).sort());
+    expect(browser.tasks.length).toBeGreaterThan(0);
     for (const task of browser.tasks) {
       expect(task.args).toContain("--shard=2/3");
       expect(task.args).toContain("--fully-parallel");
@@ -752,24 +816,4 @@ describe("bounded journey and distributed execution", () => {
       parseArguments(["--lane", "browser", "--shard", "1/3"]),
     ).toMatchObject({ lane: "browser", shard: "1/3" });
   });
-});
-
-it("routes provider status catalog and its API to status calculations and hero journeys", () => {
-  for (const path of [
-    "src/domain/hero-status-catalog.ts",
-    "src/importers/dota-vpk/hero-status-adapter.ts",
-    "src/server/services/hero-status-catalog.ts",
-    "src/app/api/catalog/hero-statuses/route.ts",
-    "src/components/hero-status-picker.tsx",
-  ]) {
-    const plan = createPlan([path]);
-    const unit = plan.tasks.find((t) => t.id === "unit")!;
-    expect(
-      unit.args.length === 1 ||
-        unit.args.includes("tests/unit/hero-status-catalog.test.ts"),
-    ).toBe(true);
-    expect(
-      plan.tasks.find((t) => t.id === "journeys")?.args.join(" "),
-    ).toContain("heroes");
-  }
 });

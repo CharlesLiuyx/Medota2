@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { atlas, roots, skillRoot } from "../documentation/inputs.mjs";
 
 export function changedFiles(base) {
   const git = (args) =>
@@ -16,8 +17,9 @@ export function changedFiles(base) {
   ].sort();
 }
 
+export const unitSpec = /^tests\/unit\/.*\.test\.tsx?$/;
 const toolchain =
-  /^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|.*config\.(?:ts|mjs|json)|\.github\/workflows\/|scripts\/development\/|src\/testing\/|src\/development\/|src\/workers\/(?:dev|data-sync|storage-clean|run-test|run-check|prepare-development|typecheck|run-shared|bench|release))/;
+  /^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|.*config\.(?:ts|mjs|json)|\.github\/workflows\/|scripts\/development\/|src\/testing\/|src\/development\/|src\/workers\/(?:dev|data-sync|storage-clean|run-test|run-check|prepare-stg|stg-data|typecheck|run-shared|bench|release))/;
 const foundation =
   /^(src\/(?:domain|lib|config)\/|tests\/(?:fixtures|helpers)\/)/;
 const data =
@@ -32,6 +34,7 @@ const visualScope =
 // Reviewed leaf components/resources have existing tests and no navigation or
 // product-service responsibility. Missing sources/tests fall back to broad rules.
 const focusedUnitScopes = new Map([
+  ["scripts/development/sync.mjs", ["tests/unit/development-sync.test.ts"]],
   [
     "src/components/ui/dataset-badge.tsx",
     [
@@ -52,15 +55,21 @@ const focusedUnitScopes = new Map([
     "src/i18n/official-terms.json",
     ["tests/unit/i18n.test.ts", "tests/unit/i18n-resources.test.ts"],
   ],
-  [
-    "scripts/development/check-plan.mjs",
-    ["tests/unit/development-check-plan.test.ts"],
-  ],
-  [
-    "scripts/development/check-plan.d.mts",
-    ["tests/unit/development-check-plan.test.ts"],
-  ],
 ]);
+// The dependency-free plan is also consumed before Vitest is installed.
+for (const path of [
+  "scripts/development/check-plan.mjs",
+  "scripts/development/check-plan.d.mts",
+  "scripts/documentation/inputs.mjs",
+])
+  focusedUnitScopes.set(path, [
+    "tests/unit/development-check-plan.test.ts",
+    "tests/unit/development-check-runner.test.ts",
+    "tests/unit/check-retry.test.ts",
+    "tests/unit/ci-promotion.test.ts",
+    "tests/unit/development-cancellation.test.ts",
+    "tests/unit/publication.test.ts",
+  ]);
 // These CLI orchestration modules do not run in the product or change the data protocol.
 // Fault-injection tests cover publication boundaries; unknown/new modules remain broad.
 for (const path of [
@@ -91,7 +100,7 @@ const journeyPatterns = {
 };
 const engine = /^src\/(?:importers|domain|lib)\/|^tests\/fixtures\/vpk\//;
 const environment =
-  /^src\/(?:server\/environment|config\/|testing\/)|^docker|^drizzle\//;
+  /^src\/(?:server\/(?:environment|catalog-visibility)|domain\/environment|config\/|testing\/)|^docker|^drizzle\//;
 const settings = [
   "package.json",
   "pnpm-lock.yaml",
@@ -105,6 +114,7 @@ const settings = [
   ".env.production",
   ".env.production.local",
   "scripts/development",
+  "scripts/documentation/inputs.mjs",
   "src/development",
   "src/workers/run-check.ts",
 ];
@@ -120,18 +130,44 @@ const allRuntime = [
   "next.config.ts",
   ...settings,
 ];
+// Unit results can move between selections only when measured over the same inputs.
+const unitInputs = [
+  ...allRuntime,
+  "tests/unit",
+  "vitest.config.ts",
+  "pnpm-workspace.yaml",
+];
+// These producers already have reviewed tests below. Keep the rest of the
+// product plan (journeys, integration and benchmarks) independent of this list.
+const catalogSearchPath =
+  /^src\/(?:domain\/search\/|app\/api\/catalog\/search\/|(?:components|server\/services)\/catalog-search\.)/;
+const catalogInputs = new Set([
+  "src/server/services/hero-filters.ts",
+  "src/server/services/ability-filters.ts",
+  "src/server/services/catalog-cursor.ts",
+  "src/domain/catalog-stream.ts",
+]);
 const parserTests = [
   "tests/unit/hero-adapter.test.ts",
   "tests/unit/ability-adapter.test.ts",
   "tests/unit/keyvalues-parser.test.ts",
 ];
-const rootsForDocs = () => [
-  "AGENTS.md",
-  "CONTEXT.md",
-  "README.md",
-  "CLAUDE.md",
+// The checker also follows links into code, tests, CI and the lock file.
+// Both the command and its repository test must invalidate on deleted targets.
+const documentationInputs = [
+  ...roots,
+  "docs",
+  skillRoot,
   "opencode.json",
-  "package.json",
+  "dev-data.lock.json",
+  ".github/workflows",
+  "scripts/documentation",
+  "scripts/analysis",
+  "tests/unit",
+  "tests/journeys",
+  "tests/e2e",
+  "playwright.shared.config.ts",
+  ...allRuntime,
 ];
 
 // File-backed map computation does not read the product database. store.ts and
@@ -177,6 +213,41 @@ const unitTests = ["unit-adapter", "unit-source", "unit-assets"].map(
 // Reviewed ownership includes downstream consumers, not just matching filenames.
 // Missing files/tests and new source paths retain the conservative fallback.
 const moduleChecks = [
+  {
+    paths: [
+      "src/importers/valve-assets/item-assets.ts",
+      "src/importers/valve-assets/item-supplements.ts",
+      "src/workers/import-item-assets.ts",
+    ],
+    tests: [
+      "item-assets.test.ts",
+      "item-source.test.ts",
+      "item-adapter.test.ts",
+    ],
+    journeys: ["items", "releases"],
+    database: true,
+  },
+  {
+    paths: [
+      "src/domain/attribute-rules.ts",
+      "src/data/patch-notes/7.42.manifest.json",
+      "src/data/patch-notes/7.42a.manifest.json",
+      "src/app/research/page.tsx",
+      "src/app/research/research.tsx",
+      "src/domain/research/studies.ts",
+      "src/domain/research/timeline.ts",
+      "src/domain/research/evidence.ts",
+    ],
+    tests: [
+      "strategy-research.test.ts",
+      "attributes.test.ts",
+      "hero-levels.test.tsx",
+      "hero-inventory.test.ts",
+      "catalog-table.test.ts",
+    ],
+    journeys: ["heroes", "abilities", "attributes"],
+    database: true,
+  },
   {
     paths: [
       "src/domain/hero-build.ts",
@@ -230,6 +301,8 @@ const moduleChecks = [
     paths: [
       // HERO_STATS_FIELDS is also consumed by the hero repository's SQL projection.
       "src/presentation/hero-stats.ts",
+      "src/domain/hero-stats.ts",
+      "src/domain/hero-stats-expression.ts",
       "src/importers/dota-vpk/inventory-adapter.ts",
       "src/importers/dota-vpk/hero-status-adapter.ts",
       "src/server/services/hero-inventory.ts",
@@ -251,12 +324,20 @@ const moduleChecks = [
 
 export function createPlan(inputPaths) {
   const paths = [
-    ...new Set(inputPaths.map((path) => path.replaceAll("\\", "/"))),
+    ...new Set(
+      inputPaths.map((path) =>
+        path
+          .replaceAll("\\", "/")
+          .replace(/^(?:\.\/)+/, "")
+          .replace(/\/+(?:\.\/+)*/g, "/"),
+      ),
+    ),
   ].sort();
   if (
     paths.some(
       (path) =>
-        path.startsWith("/") ||
+        !path ||
+        /^(?:[A-Za-z]:|\/)/.test(path) ||
         path.split("/").includes("..") ||
         path.startsWith("-"),
     )
@@ -276,7 +357,7 @@ export function createPlan(inputPaths) {
   const existing = paths.filter((path) => existsSync(path));
   const formatting = existing.filter(
     (path) =>
-      /\.(?:md|json|mjs|ts|tsx|css|ya?ml)$/.test(path) &&
+      (path === atlas || /\.(?:md|json|mjs|ts|tsx|css|ya?ml)$/.test(path)) &&
       !path.startsWith("docs/reviews/"),
   );
   if (formatting.length)
@@ -299,24 +380,19 @@ export function createPlan(inputPaths) {
       "docs",
       "文档索引、链接、命令和客户端入口；代码删除也可能使引用失效",
       ["docs:check"],
-      [
-        "docs",
-        ...rootsForDocs(),
-        ...allRuntime,
-        "public",
-        "scripts/documentation",
-      ],
+      documentationInputs,
     );
   if (paths.some((path) => path.startsWith("scripts/documentation/")))
     add(
       "docs-tests",
       "文档门禁的缺失引用、替代环和预算回归",
       ["exec", "node", "--test", "scripts/documentation/check.test.mjs"],
-      ["scripts/documentation", "docs", ...rootsForDocs(), ...allRuntime],
+      documentationInputs,
     );
   const runtimePaths = paths.filter(
     (path) =>
-      !path.startsWith("scripts/documentation/") &&
+      (!path.startsWith("scripts/documentation/") ||
+        focusedUnitScopes.has(path)) &&
       /^(src\/|public\/brand\/|tests\/|scripts\/|drizzle\/|docker|.*config\.|package\.json|pnpm-(?:lock|workspace)\.yaml|\.github\/)/.test(
         path,
       ),
@@ -330,7 +406,15 @@ export function createPlan(inputPaths) {
       database: false,
       summary: "文档或说明变更，无需产品数据库和浏览器",
     };
-  const focused = runtimePaths.filter(
+  // Test filenames are selectors, not product paths. A map or hero test
+  // alone must not trigger unrelated tests, pages, fixtures or benchmarks.
+  const explicitUnit = runtimePaths.filter(
+    (path) => unitSpec.test(path) && existsSync(path),
+  );
+  const productPaths = runtimePaths.filter(
+    (path) => !path.startsWith("tests/"),
+  );
+  const focused = productPaths.filter(
     (path) =>
       existsSync(path) &&
       focusedUnitScopes.get(path)?.every((test) => existsSync(test)),
@@ -347,11 +431,15 @@ export function createPlan(inputPaths) {
     ),
   );
   const flowPaths = runtimePaths.filter(
-    (path) => !focused.includes(path) && !modularPaths.has(path),
+    (path) =>
+      !path.startsWith("tests/unit/") &&
+      !focused.includes(path) &&
+      !modularPaths.has(path),
   );
+  const catalogSearch = flowPaths.some((path) => catalogSearchPath.test(path));
   const wide = flowPaths.some((path) => toolchain.test(path));
   const checkExecution = flowPaths.some((path) =>
-    /^(?:\.github\/workflows\/verify\.yml|scripts\/development\/ci-plan\.(?:mjs|d\.mts)|src\/workers\/(?:run-check|run-shared-tests)\.ts|src\/development\/(?:check-scheduling|browser-shards|browser-batch|runtime)\.ts|scripts\/development\/browser-durations\.json)$/.test(
+    /^(?:\.github\/workflows\/verify\.yml|scripts\/development\/ci-plan\.(?:mjs|d\.mts)|src\/workers\/(?:run-check|run-shared-tests)\.ts|src\/development\/(?:check-scheduling|check-units|browser-shards|browser-batch|runtime)\.ts|scripts\/development\/browser-durations\.json)$/.test(
       path,
     ),
   );
@@ -385,6 +473,7 @@ export function createPlan(inputPaths) {
   const dbContract =
     checkExecution || runtimePaths.some((path) => environment.test(path));
   if (
+    runtimePaths.includes("tsconfig.check.json") ||
     runtimePaths.some(
       (path) => /\.[cm]?[jt]sx?$/.test(path) || toolchain.test(path),
     )
@@ -395,8 +484,9 @@ export function createPlan(inputPaths) {
       ["typecheck"],
       [
         ...allRuntime,
-        "tests/unit",
-        "tests/journeys",
+        "tests",
+        "drizzle.config.ts",
+        "vitest.integration.config.ts",
         "playwright.config.ts",
         "playwright.shared.config.ts",
         "vitest.config.ts",
@@ -407,26 +497,28 @@ export function createPlan(inputPaths) {
       path,
     ),
   );
-  const explicitUnit = existing.filter((path) =>
-    /^tests\/unit\/.*\.test\.[jt]sx?$/.test(path),
-  );
   const unknownSource = nonMap.some(
     (path) =>
       path.startsWith("src/") &&
+      !(
+        existsSync(path) &&
+        (catalogInputs.has(path) || catalogSearchPath.test(path))
+      ) &&
       !ui.test(path) &&
       !unitScope.test(path) &&
       !/^src\/importers\/dota-vpk\//.test(path),
   );
-  const removedUnit = paths.some(
+  const sharedUnitInput = runtimePaths.some(
     (path) =>
-      /^tests\/unit\/.*\.test\.[jt]sx?$/.test(path) && !existsSync(path),
+      /^tests\/(?:helpers|fixtures)\//.test(path) ||
+      (path.startsWith("tests/unit/") && !explicitUnit.includes(path)),
   );
-  if (wide || unknownSource || removedUnit)
+  if (wide || unknownSource || sharedUnitInput)
     add(
       "unit",
-      "工具链、共享依赖、未知影响范围或删除用例，检查全部既有单元测试",
+      "工具链、共享依赖或未知影响范围，逐文件核对全部单测的通过记录",
       ["test"],
-      [...allRuntime, "tests/unit", "vitest.config.ts"],
+      unitInputs,
     );
   else {
     const unitFiles = new Set([
@@ -434,18 +526,43 @@ export function createPlan(inputPaths) {
       ...focused.flatMap((path) => focusedUnitScopes.get(path)),
       ...modules.flatMap((module) => module.tests),
     ]);
+    if (
+      productPaths.some((path) =>
+        /hero-stats|attribute-mechanics|map\/routing|hero-build/.test(path),
+      )
+    )
+      unitFiles.add("tests/unit/strategy-research.test.ts");
+    if (catalogSearch)
+      for (const test of [
+        "catalog-search",
+        "catalog-replica",
+        "attributes",
+        "hero-inventory",
+      ])
+        unitFiles.add("tests/unit/" + test + ".test.ts");
     if (viewportPreload) unitFiles.add("tests/unit/viewport-assets.test.ts");
     if (hasUi || hasMap || hasUnits) {
       unitFiles.add("tests/unit/i18n.test.ts");
       unitFiles.add("tests/unit/i18n-resources.test.ts");
     }
+    // The vocabulary check also reads source text outside the import graph.
+    if (
+      productPaths.some(
+        (path) =>
+          !path.includes("/api/") &&
+          /^src\/(?:(?:app|components|presentation|domain\/map)\/.*\.tsx?$|domain\/(?:items|units)\.ts$)/.test(
+            path,
+          ),
+      )
+    )
+      unitFiles.add("tests/unit/i18n-resources.test.ts");
     if (hasMap || flowPaths.some((path) => sharedUi.test(path)))
       mapTests.forEach((path) => unitFiles.add(path));
     if (hasUnits) unitTests.forEach((path) => unitFiles.add(path));
-    if (paths.includes("src/components/development-workbench.tsx"))
+    if (productPaths.includes("src/components/development-workbench.tsx"))
       unitFiles.add("tests/unit/development-workbench.test.tsx");
     if (
-      paths.some((path) =>
+      productPaths.some((path) =>
         /app\/(?:changes\/page|layout)\.tsx$|components\/data-unavailable\.tsx$/.test(
           path,
         ),
@@ -454,13 +571,15 @@ export function createPlan(inputPaths) {
       unitFiles.add("tests/unit/changes-availability.test.tsx");
     if (hasEngine) parserTests.forEach((path) => unitFiles.add(path));
     if (
-      paths.some((path) => /filters|catalog-cursor|catalog-stream/.test(path))
+      productPaths.some((path) =>
+        /filters|catalog-cursor|catalog-stream/.test(path),
+      )
     )
       ["hero-filters", "ability-filters", "catalog-cursor"].forEach((name) =>
         unitFiles.add(`tests/unit/${name}.test.ts`),
       );
     if (
-      paths.some((path) =>
+      productPaths.some((path) =>
         /changes|change-impact|change-notes|entity-reference|entity-preview/.test(
           path,
         ),
@@ -471,7 +590,7 @@ export function createPlan(inputPaths) {
       unitFiles.add("tests/unit/infinite-list.test.tsx");
     }
     if (
-      paths.some((path) =>
+      productPaths.some((path) =>
         /hover-tooltip|attribute-link|attribute-icon|entity-reference|entity-preview/.test(
           path,
         ),
@@ -479,7 +598,7 @@ export function createPlan(inputPaths) {
     )
       unitFiles.add("tests/unit/hover-tooltip.test.tsx");
     if (
-      paths.some((path) =>
+      productPaths.some((path) =>
         /(?:data-table|grouped-table|catalog-table-header|table-sticky-cells|table-frozen-columns|table-cell-spans)/.test(
           path,
         ),
@@ -490,7 +609,7 @@ export function createPlan(inputPaths) {
       unitFiles.add("tests/unit/infinite-list.test.tsx");
     }
     if (
-      paths.some((path) =>
+      productPaths.some((path) =>
         /hero-status|hero-reference|hero-overview|hero-stat-rankings|hero-stats|hero-build|hero-abilit|hero-talent|hero-inventory|inventory-adapter|ability-upgrades|ability-talents|ability-levels|ability-tooltip|shadowraze-card/.test(
           path,
         ),
@@ -501,22 +620,30 @@ export function createPlan(inputPaths) {
       unitFiles.add("tests/unit/hero-status-catalog.test.ts");
       unitFiles.add("tests/unit/shadowraze-card.test.tsx");
     }
-    if (paths.some((path) => /compact-(?:select|filter-menu|menu)/.test(path)))
+    if (
+      productPaths.some((path) =>
+        /compact-(?:select|filter-menu|menu)/.test(path),
+      )
+    )
       unitFiles.add("tests/unit/compact-select.test.tsx");
-    if (paths.some((path) => /infinite/.test(path)))
+    if (productPaths.some((path) => /infinite/.test(path)))
       ["infinite-list", "infinite-catalog", "detail-infinite-lists"].forEach(
         (name) => unitFiles.add(`tests/unit/${name}.test.tsx`),
       );
     if (
-      paths.some((path) => /hero-minimap|hero-icons|vision-presets/.test(path))
+      productPaths.some((path) =>
+        /hero-minimap|hero-icons|vision-presets/.test(path),
+      )
     )
       unitFiles.add("tests/unit/hero-minimap-assets.test.ts");
-    if (paths.some((path) => /assets|asset-route|valve-asset/.test(path)))
+    if (
+      productPaths.some((path) => /assets|asset-route|valve-asset/.test(path))
+    )
       ["catalog-assets", "asset-route"].forEach((name) =>
         unitFiles.add(`tests/unit/${name}.test.ts`),
       );
     if (
-      paths.some((path) =>
+      productPaths.some((path) =>
         /map-package-assets|map-unit-bindings|package-icons|import-map-icons/.test(
           path,
         ),
@@ -535,14 +662,25 @@ export function createPlan(inputPaths) {
         "unit",
         "复用本次功能已有的针对性测试",
         ["test", ...unitFiles],
-        [...allRuntime, ...unitFiles, "vitest.config.ts"],
+        unitInputs,
       );
   }
   // Grouped role headings also require catalog scrolling and column interactions.
   const journeys = new Set(modules.flatMap((module) => module.journeys));
+  if (catalogSearch)
+    for (const name of [
+      "heroes",
+      "abilities",
+      "items",
+      "units",
+      "changes",
+      "attributes",
+      "map",
+    ])
+      journeys.add(name);
   if (
     flowPaths.some((path) =>
-      /(?:catalog-view|catalog-table|grouped-table|table-frozen-columns|attribute-summary-details|attribute-value-effects|api\/attributes\/preview)/.test(
+      /(?:catalog-view|catalog-table|grouped-table|table-frozen-columns|attribute-summary-details|attribute-formula-text|attribute-value-effects|api\/attributes\/preview)/.test(
         path,
       ),
     )
@@ -715,13 +853,18 @@ export function createPlan(inputPaths) {
         path,
       ),
     );
+  const heroNavigationChanged = flowPaths.includes(
+    "src/components/hero-section-nav.tsx",
+  );
   const e2eChanged =
+    heroNavigationChanged ||
     checkExecution ||
     replicaChanged ||
     paths.some((path) => path.startsWith("tests/e2e/"));
   const e2eSpecs = new Set(
     existing.filter((path) => /^tests\/e2e\/.*\.spec\.[jt]sx?$/.test(path)),
   );
+  if (heroNavigationChanged) e2eSpecs.add("tests/e2e/heroes.spec.ts");
   if (replicaChanged) e2eSpecs.add("tests/e2e/local-catalog.spec.ts");
   if (checkExecution)
     ["heroes", "local-catalog", "visual"].forEach((name) =>
@@ -917,7 +1060,7 @@ export function executionPlan(plan, { lane, shard, browserTask } = {}) {
     throw new Error(
       "--browser-task requires browser lane and journeys, e2e or visual.",
     );
-  if (lane && !["core", "browser", "static", "runtime"].includes(lane))
+  if (lane && !["core", "browser", "static", "runtime", "unit"].includes(lane))
     throw new Error("Invalid check lane.");
   if (
     shard &&
@@ -930,11 +1073,13 @@ export function executionPlan(plan, { lane, shard, browserTask } = {}) {
     .filter(
       (task) =>
         !lane ||
-        (lane === "static"
-          ? task.kind === "static"
-          : lane === "runtime"
-            ? task.kind !== "static" && task.kind !== "browser"
-            : (task.kind === "browser") === (lane === "browser")),
+        (lane === "unit"
+          ? task.id === "unit"
+          : lane === "static"
+            ? task.kind === "static"
+            : lane === "runtime"
+              ? task.kind !== "static" && task.kind !== "browser"
+              : (task.kind === "browser") === (lane === "browser")),
     )
     .filter((task) => !browserTask || task.id === browserTask)
     .map((task) =>

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { selectUnits } from "@/development/check-units";
 import type { CheckPlan } from "../../scripts/development/check-plan.mjs";
 
 const state = vi.hoisted(() => ({
@@ -203,6 +204,35 @@ describe("incremental check runner", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("runs only missing or invalid unit results and bypasses reuse on demand", async () => {
+    const records = ["valid", "failed", "changed", "missing"].map((file) => ({
+      file,
+      key: "expected",
+      path: file,
+    }));
+    state.readJson.mockImplementation(async (path: string) =>
+      path === "missing"
+        ? null
+        : {
+            schemaVersion: 1,
+            status: path === "failed" ? "failed" : "passed",
+            key: path === "changed" ? "old" : "expected",
+          },
+    );
+    const selected = await selectUnits(records, false);
+    expect(selected.reused).toEqual(["valid"]);
+    expect(selected.run).toEqual(["failed", "changed", "missing"]);
+    expect((await selectUnits(records, true)).run).toEqual(
+      records.map((item) => item.file),
+    );
+    await selected.record("failed");
+    expect(state.snapshots.map((entry) => entry.status)).toEqual([
+      "failed",
+      "failed",
+      "failed",
+    ]);
+  });
+
   it("runs static checks without waiting for the product checks lock", async () => {
     state.plan = plan("static");
     await execute();
@@ -212,14 +242,22 @@ describe("incremental check runner", () => {
   });
   it("reuses static evidence with unchanged inputs", async () => {
     state.plan = plan("static");
-    state.readJson.mockResolvedValue({ status: "passed" });
+    state.readJson.mockImplementation(async (path: string) => ({
+      schemaVersion: 1,
+      status: "passed",
+      key: path.match(/([a-f0-9]{64})\.json$/)?.[1],
+    }));
     await execute();
     expect(state.run).not.toHaveBeenCalled();
     expect(state.finished?.status).toBe("passed");
   });
   it("serializes dynamic checks and revalidates them even if cached evidence exists", async () => {
     state.plan = plan("browser");
-    state.readJson.mockResolvedValue({ status: "passed" });
+    state.readJson.mockImplementation(async (path: string) => ({
+      schemaVersion: 1,
+      status: "passed",
+      key: path.match(/([a-f0-9]{64})\.json$/)?.[1],
+    }));
     await execute();
     expect(state.acquireLock).toHaveBeenCalledWith(
       "checks",

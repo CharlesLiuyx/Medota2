@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import type { LocalDatabaseCredentials } from "@/config/database-credentials";
 import {
   DATABASE_ROLE_NAMES_BY_ENVIRONMENT,
@@ -15,57 +15,30 @@ const CONTROL_URL =
 const LEGACY_CONTROL_URL =
   "postgresql://medota2_owner:medota2_owner@127.0.0.1:54321/medota2";
 
-describe("local stack isolation credential preflight", () => {
-  it("accepts one unique credential for every environment/role cell", () => {
-    expect(() =>
-      assertLocalStackCredentialManifest(
-        credentials(),
-        CONTROL_URL,
-        LEGACY_CONTROL_URL,
-      ),
-    ).not.toThrow();
-  });
+it("requires a unique local credential for every environment and role before provisioning", () => {
+  const manifest = credentials();
+  const { development, test } = manifest.databases;
+  const validate = (web: string) =>
+    assertLocalStackCredentialManifest(
+      {
+        ...manifest,
+        databases: { ...manifest.databases, test: { ...test, web } },
+      },
+      CONTROL_URL,
+      LEGACY_CONTROL_URL,
+    );
 
-  it.each([
-    [
-      "a cross-environment URL",
-      (candidate: LocalDatabaseCredentials) => {
-        candidate.databases.test.web = candidate.databases.development.web;
-      },
-    ],
-    [
-      "the control role as a runtime role",
-      (candidate: LocalDatabaseCredentials) => {
-        candidate.databases.test.web =
-          "postgresql://medota2_owner:runtime-password-that-is-long-and-private@127.0.0.1:54321/medota2_test";
-      },
-    ],
-    [
-      "a URL query override",
-      (candidate: LocalDatabaseCredentials) => {
-        candidate.databases.test.web += "?sslmode=disable";
-      },
-    ],
-    [
-      "a reused password",
-      (candidate: LocalDatabaseCredentials) => {
-        const source = new URL(candidate.databases.development.web);
-        const target = new URL(candidate.databases.test.web);
-        target.password = source.password;
-        candidate.databases.test.web = target.toString();
-      },
-    ],
-  ])("rejects %s before provisioning roles", (_label, mutate) => {
-    const candidate = credentials();
-    mutate(candidate);
-    expect(() =>
-      assertLocalStackCredentialManifest(
-        candidate,
-        CONTROL_URL,
-        LEGACY_CONTROL_URL,
-      ),
-    ).toThrow(LocalStackIsolationError);
-  });
+  validate(test.web);
+  const reused = new URL(test.web);
+  reused.password = new URL(development.web).password;
+  const invalid = {
+    crossEnvironment: development.web,
+    controlRole: roleUrl("medota2_test", "medota2_owner", "runtime"),
+    queryOverride: test.web + "?sslmode=disable",
+    reusedPassword: reused.toString(),
+  };
+  for (const [reason, url] of Object.entries(invalid))
+    expect.soft(() => validate(url), reason).toThrow(LocalStackIsolationError);
 });
 
 function credentials(): LocalDatabaseCredentials {
