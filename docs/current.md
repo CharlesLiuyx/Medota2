@@ -4,7 +4,7 @@
 
 ## 基线与接手
 
-- 接手时用 `git rev-parse HEAD` 和 `git status --short --branch` 确认当前代码。跨工作区按[同步手册](development-data-sync-runbook.md#并行开发与接手)核对目标提交和该提交的[数据锁](../dev-data.lock.json)。12 月工作区的 stg 数据仍待跨机器交接验证。
+- 接手时用 `git rev-parse HEAD` 和 `git status --short --branch` 确认当前代码。跨工作区按[同步手册](development-data-sync-runbook.md#并行开发与接手)核对目标提交和该提交的[数据锁](../dev-data.lock.json)。包含 7.42 和 7.42a 的 stg 快照已发布并从远端回读核验，待接收端[恢复并核对版本](work/7.42a-update.md)。
 - 已有跨平台证据见[CI 验收](history/2026-10-20-ci-incremental.md)和[组合发布](history/2026-10-19-main-publication.md)。本地新增版本能否在另一台机器重现，需按目标提交重新验证。
 
 ## 待补图片
@@ -15,7 +15,7 @@
 
 - **[对局研究](specs/strategy-research.md)**　从英雄详情进入，比较满血承伤与目标时限。可导入同条件手工观测。下一步用同构建客户端核对面板和移动时间，补充真实比赛的视角与时间对齐。
 
-- **[前端审计落地](history/2026-12-12-frontend-audit.md)**　工作区已接入[跨图鉴搜索和英雄表格](specs/semantic-game-ui.md#实时多语搜索)、[配装基线](specs/hero-inventory.md#配装对比)和[版本变化对照](specs/entity-versions.md#玩家可读变化与官方说明)。[属性提示与双语文案](history/2026-12-12-frontend-audit.md#全站文案与属性提示复核)已精简，[技能快捷入口](specs/semantic-game-ui.md#英雄详情布局与等级)支持悬停预览、点击跳转和滚动高亮，窄屏自动露出当前图标，通用提示改在触发区右下角显示，待审阅导航、浮层和计算展开操作。闪烁限制与驱散机制覆盖仍需独立来源核验。Ubuntu x64 顶栏与技能页视觉基线待对应环境复验。
+- **[前端审计落地](history/2026-12-12-frontend-audit.md)**　工作区已接入[跨图鉴搜索和英雄表格](specs/semantic-game-ui.md#实时多语搜索)、[配装基线](specs/hero-inventory.md#配装对比)和[版本变化对照](specs/entity-versions.md#玩家可读变化与官方说明)。[属性提示与双语文案](history/2026-12-12-frontend-audit.md#全站文案与属性提示复核)已精简，[技能快捷入口](specs/semantic-game-ui.md#英雄详情布局与等级)支持悬停预览、点击跳转和滚动高亮，窄屏自动露出当前图标，通用提示改在触发区右下角显示，待审阅导航、浮层和计算展开操作。闪烁限制与驱散机制覆盖仍需独立来源核验。
 - **英雄等级、技能、天赋、物品与状态**：等级双向联动、六装备槽、中立物品及附魔、消费状态、来源分段与属性排名已实施并发布。已建模效果参与计算，其余保留缺项提示；7.41e／f各940条状态来源。发布门禁已重新验证历史导航；功能与计算边界见[英雄等级验收](history/2026-10-13-hero-detail-levels.md)、[物品验收](history/2026-10-15-hero-inventory.md)和[Spec](specs/hero-inventory.md)。下一步人工体验桌面与窄屏的组合配置、换档及联动。
 - **Tab返回与图鉴表格**：首屏预热、缓存返回、角色二级列、冻结列、精度、列宽和重置已实施。首屏图片与普通浏览图片分配独立缓存预算。内存修复后返回英雄首帧32–92ms，9/10低于80ms；降速和内容就绪仍保留性能边界，见[切换验收](history/2026-10-13-tab-switch-latency.md)、[表格验收](history/2026-10-10-table-interactions.md)、[角色列验收](history/2026-10-10-hero-role-columns.md)和[后续性能工作](work/tab-cache-performance.md)。下一步人工体验连续切换、搜索、前进后退及表格操作。
 - **地图、变化表格及实体浮层**：视野放置／多选／快捷键、路线选择、触控板平移缩放、营地信息、地图图标和岗哨标记已实施。4倍CPU缩放帧间隔P95从79.3ms降至18.1ms，实际手感仍待验收；地图仍是未校准引擎的近似模型。见[地图工具与性能](history/2026-10-09-map-tools-scenarios.md)、[英雄显示](history/2026-10-09-map-hero-interactions.md)、[岗哨标记](history/2026-10-12-sentry-marker.md)、[资产接入](history/2026-10-09-map-assets-integration.md)及[Web验收](history/2026-10-08-map-vision-web.md)。属性名称、物品参数和结算说明的低把握标记继续保留，机制核对见[Windows任务](work/attribute-engine-verification.md)。
