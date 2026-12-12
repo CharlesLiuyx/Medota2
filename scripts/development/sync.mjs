@@ -170,6 +170,20 @@ function recheck(original, head) {
 }
 
 async function main() {
+  if (process.argv.slice(2).includes("--incremental")) {
+    const args = process.argv
+      .slice(2)
+      .filter((v) => v !== "--incremental" && v !== "--");
+    await run(process.execPath, [
+      "--conditions=react-server",
+      "--import",
+      "tsx",
+      "src/workers/peer-data.ts",
+      "pull",
+      ...args,
+    ]);
+    return;
+  }
   const { values } = parseArgs({
     args: process.argv.slice(process.argv[2] === "--" ? 3 : 2),
     options: {

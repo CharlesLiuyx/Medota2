@@ -38,6 +38,7 @@ import { createPinchAcceleration, wheelPixels } from "@/domain/map/gestures";
 import { paintGrid, prepareGridPaint } from "./grid-painter";
 import { HEIGHT_PALETTE_KEY } from "@/domain/map/height-palette";
 import { highGroundRaster } from "@/domain/map/high-ground";
+import { drawPublicOverlays } from "./public-overlays";
 import { currentField } from "@/domain/map/currents";
 import {
   heroVisionFootprint,
@@ -240,6 +241,8 @@ export function MapViewer({
   const [showGold, setShowGold] = useState(false);
   const [showExperience, setShowExperience] = useState(false);
   const [showTimings, setShowTimings] = useState(false);
+  const [showRegions, setShowRegions] = useState(false);
+  const [showPaths, setShowPaths] = useState(false);
   const [showLanes, setShowLanes] = useState(true);
   const [showCurrents, setShowCurrents] = useState(false);
   const [barracks, setBarracks] = useState<BarracksState>("normal");
@@ -448,17 +451,31 @@ export function MapViewer({
   const campLabels = useMemo(
     () =>
       new Map(
-        (data.economy?.camps ?? []).map((camp) => {
-          const gold = campGold(data.economy!, camp, time, includeChildren);
+        (data.economy?.camps ?? data.timings ?? []).map((camp) => {
+          const full = data.economy?.camps.find(
+            (c) => c.pointId === camp.pointId,
+          );
+          const gold =
+            full && data.economy
+              ? campGold(data.economy, full, time, includeChildren)
+              : null;
           return [
             camp.pointId,
             {
               gold: gold ? goldText(gold) : null,
-              xp: t(
-                xpText(
-                  campExperience(data.economy!, camp, time, includeChildren),
-                ),
-              ),
+              xp:
+                data.economy && full
+                  ? t(
+                      xpText(
+                        campExperience(
+                          data.economy,
+                          full,
+                          time,
+                          includeChildren,
+                        ),
+                      ),
+                    )
+                  : t("未收录"),
               timing: [
                 camp.stack
                   ? t("叠 {value0}秒", {
@@ -476,7 +493,7 @@ export function MapViewer({
           ];
         }),
       ),
-    [data.economy, time, includeChildren, t],
+    [data.economy, data.timings, time, includeChildren, t],
   );
   const drawState = useMemo(
     () => ({
@@ -486,6 +503,8 @@ export function MapViewer({
       query,
       terrainLayer,
       barracks,
+      showRegions,
+      showPaths,
       showCurrents,
       showGold,
       showLanes,
@@ -502,6 +521,8 @@ export function MapViewer({
       query,
       terrainLayer,
       barracks,
+      showRegions,
+      showPaths,
       showCurrents,
       showGold,
       showLanes,
@@ -845,6 +866,8 @@ export function MapViewer({
         query,
         terrainLayer,
         barracks,
+        showRegions,
+        showPaths,
         showCurrents,
         showGold,
         showLanes,
@@ -1078,18 +1101,20 @@ export function MapViewer({
             step: -16,
           },
           {
-            rows: [
-              {
-                text: labels.gold ?? t("未收录"),
-                color: "#f0cd86",
-                visible: showGold,
-              },
-              {
-                text: t("经验 {value0}", { value0: labels.xp }),
-                color: "#a6daf4",
-                visible: showExperience,
-              },
-            ],
+            rows: !data.economy
+              ? []
+              : [
+                  {
+                    text: labels.gold ?? t("未收录"),
+                    color: "#f0cd86",
+                    visible: showGold,
+                  },
+                  {
+                    text: t("经验 {value0}", { value0: labels.xp }),
+                    color: "#a6daf4",
+                    visible: showExperience,
+                  },
+                ],
             y: Math.max(bottom + 10, screen(point).y + 39),
             step: 16,
           },
@@ -1134,6 +1159,8 @@ export function MapViewer({
         dpr,
         terrainLayer,
         barracks,
+        showRegions,
+        showPaths,
         showCurrents,
         showLanes,
         showGold,
@@ -1226,6 +1253,14 @@ export function MapViewer({
           ctx.drawImage(raster, a.x, a.y, b.x - a.x, b.y - a.y);
           ctx.restore();
         }
+        if (data.geometry)
+          drawPublicOverlays(
+            ctx,
+            data.geometry,
+            screen,
+            showRegions,
+            showPaths,
+          );
         if (showLanes) {
           ctx.save();
           ctx.setLineDash([5, 5]);
@@ -2350,12 +2385,15 @@ export function MapViewer({
       <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_200px]">
         <div className="min-w-0">
           <div
-            className={`map-stage grid ${locale === "en" ? "grid-cols-[104px_minmax(0,1fr)]" : "grid-cols-[64px_minmax(0,1fr)]"} grid-rows-[auto_auto] items-stretch gap-x-1 gap-y-1`}
+            className={`map-stage grid ${locale === "en" ? "grid-cols-[104px_minmax(0,1fr)]" : "grid-cols-[64px_minmax(0,1fr)]"} grid-rows-[auto_auto] sm:h-[calc(100dvh-40px)] sm:min-h-[560px] sm:grid-rows-[auto_minmax(400px,1fr)] items-stretch gap-x-1 gap-y-1`}
           >
             <div className="map-time-controls col-start-2 row-start-1 flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-white/[0.025] px-2 py-0.5 text-[11px]">
               {data.economy && (
                 <>
                   <div className="flex min-w-0 flex-[1_1_320px] flex-wrap items-center gap-x-3 gap-y-1">
+                    {data.economy.rosterBuild && (
+                      <span className="text-[#e8c781]">{t("收益估算")}</span>
+                    )}
                     <CompactSelect
                       hideLabel
                       label={t("地图兵营情景")}
@@ -2449,39 +2487,65 @@ export function MapViewer({
                         }}
                       />
                     </label>
-                    <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap leading-none">
-                      <Message
-                        id="{value0}拉野/叠野秒数"
-                        values={{
-                          value0: (
-                            <input
-                              type="checkbox"
-                              className="m-0 size-3.5 shrink-0"
-                              checked={showTimings}
-                              onChange={(e) => setShowTimings(e.target.checked)}
-                            />
-                          ),
-                        }}
-                      />
-                    </label>
                   </div>
-                  <div className="flex items-center border-l border-white/15 pl-3">
-                    <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap leading-none">
-                      <Message
-                        id="{value0}兵线路径"
-                        values={{
-                          value0: (
-                            <input
-                              type="checkbox"
-                              className="m-0 size-3.5 shrink-0"
-                              checked={showLanes}
-                              onChange={(e) => setShowLanes(e.target.checked)}
-                            />
-                          ),
-                        }}
-                      />
-                    </label>
-                  </div>
+                </>
+              )}
+              {!!(data.economy || data.timings?.length) && (
+                <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap leading-none">
+                  <Message
+                    id="{value0}拉野/叠野秒数"
+                    values={{
+                      value0: (
+                        <input
+                          type="checkbox"
+                          className="m-0 size-3.5 shrink-0"
+                          checked={showTimings}
+                          onChange={(e) => setShowTimings(e.target.checked)}
+                        />
+                      ),
+                    }}
+                  />
+                </label>
+              )}
+              {!!data.lanePaths?.length && (
+                <div className="flex items-center border-l border-white/15 pl-3">
+                  <label className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap leading-none">
+                    <Message
+                      id="{value0}兵线路径"
+                      values={{
+                        value0: (
+                          <input
+                            type="checkbox"
+                            className="m-0 size-3.5 shrink-0"
+                            checked={showLanes}
+                            onChange={(e) => setShowLanes(e.target.checked)}
+                          />
+                        ),
+                      }}
+                    />
+                  </label>
+                </div>
+              )}
+              {data.geometry && (
+                <>
+                  <label className="inline-flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      className="size-3.5"
+                      checked={showRegions}
+                      onChange={(e) => setShowRegions(e.target.checked)}
+                    />
+                    {t("区域边界")}
+                  </label>
+                  <label className="inline-flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      className="size-3.5"
+                      checked={showPaths}
+                      onChange={(e) => setShowPaths(e.target.checked)}
+                    />
+                    {t("移速路径")}
+                  </label>
                 </>
               )}
               {!!data.routing?.currents?.length && (
@@ -2497,11 +2561,33 @@ export function MapViewer({
                 </label>
               )}
               {versionControls}
+              {data.geometry && (showRegions || showPaths) && (
+                <div className="basis-full flex flex-wrap gap-x-3 text-[11px]">
+                  {showRegions && (
+                    <>
+                      <span className="text-[#ec709a]">{t("禁插眼区")}</span>
+                      <span className="text-[#eab95a]">{t("商店范围")}</span>
+                      <span className="text-[#8d9dff]">
+                        {t("首领可攻击区域")}
+                      </span>
+                    </>
+                  )}
+                  {showPaths && (
+                    <>
+                      <span className="text-[#62d9ed]">{t("湍流中心线")}</span>
+                      <span className="text-[#f0cc78]">
+                        {t("兵线移速路径")}
+                      </span>
+                      <span>{t("仅显示路径，未计入移速。")}</span>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
             <div
               ref={surfaceRef}
-              className="map-viewport col-start-2 row-start-2 relative h-[70vh] min-h-[400px] overflow-hidden rounded bg-[#0b131a] sm:h-[calc(100dvh-96px)]"
+              className="map-viewport col-start-2 row-start-2 relative h-[70vh] min-h-[400px] overflow-hidden rounded bg-[#0b131a] sm:h-full"
               aria-label={t("地图视口")}
             >
               <canvas

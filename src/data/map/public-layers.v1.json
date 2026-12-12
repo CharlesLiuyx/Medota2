@@ -1,0 +1,86 @@
+{
+  "commit": "65130868bb4ce54d9403c5adcbab7e25219db271",
+  "patches": {
+    "7.41e": {
+      "revision": "7.41e",
+      "mapSha1": "f049eadfa145a180f68ebe1f55da4ace8298bdc7",
+      "files": {
+        "data/map/gridnav_741e.gnv.gz": "ca3195161e22d9cae850eff55b132c7d4ca63443a8be3a51778cfda7a77b2796",
+        "data/map/heights_741e.png": "fbda08197bcf67a5b3992ed4f061b36a4736154a4d26cafac18cb897ba2966f8",
+        "data/terrain/terrain_diff_7.41e.json": "311966eee6da19148c5de75c1ef89757f0d9629943865168710d1ba8fbfe44d1",
+        "icons/maps/heights_7.41e_0.png": "c3fdf8ddcce988123b4890a4af41cd6aca859de8839fdd6d20fe2333b1a74d4e",
+        "icons/maps/heights_7.41e_1.png": "a1ecee27d6fa83ea651e8dc8fd12b5e1e404a69069f7f157c85ba63d9d322097",
+        "icons/maps/heights_7.41e_2.png": "02b4a68cb595ef5c7f1f5f31b10eae0c005f0da769acc293873b66fd2056588f",
+        "icons/maps/heights_7.41e_3.png": "d42e6e1e13e29492351e3f1c780c11b884fcdfdc21ee40001766d65f01e6c691",
+        "icons/maps/heights_7.41e_4.png": "52ba5f14ef0cc1ad76c387d1c761d60675fbf8fca897cb5cb389975b90fbc826",
+        "icons/maps/heights_7.41e_5.png": "a64c8b90ec51c5fb16c85c65024d9f003636654f54312515eed3d68730bf614f",
+        "icons/maps/heights_7.41e_6.png": "d3fe24d2b8ea672bab68e7713a102bbd62a7a6b10fb56c1a9e3af65bcaf89403",
+        "icons/maps/nowards_7.41e.png": "3dab36b16b9b8db99ea822c52c1d3e038776c3da12fa40e627c4d0383d540bfa",
+        "data/map/mapdata_741e.json": "cdc604b2c765dabf369a6b8bd2003232fa65001da98a84fbfd899833a619732e"
+      }
+    },
+    "7.41f": {
+      "revision": "7.41f",
+      "mapSha1": "412137a154d86cd4ba61da98692a5fb15e1cb79a",
+      "files": {
+        "data/map/gridnav_741f.gnv.gz": "b32e6f329c8965263565f4cb4a15091855a2a0ee19b3908320b043c2b42cb654",
+        "data/map/heights_741f.png": "58a95e973db245da52e4fafa80657a7b88342a50933df6da6409a67bb8718f8a",
+        "data/terrain/terrain_diff_7.41f.json": "1b552fcf4be70599a12ac8f15002f2e9b48907f41519bd5846a9e9c8d77d64d6",
+        "icons/maps/heights_7.41f_0.png": "c3fdf8ddcce988123b4890a4af41cd6aca859de8839fdd6d20fe2333b1a74d4e",
+        "icons/maps/heights_7.41f_1.png": "a1ecee27d6fa83ea651e8dc8fd12b5e1e404a69069f7f157c85ba63d9d322097",
+        "icons/maps/heights_7.41f_2.png": "02b4a68cb595ef5c7f1f5f31b10eae0c005f0da769acc293873b66fd2056588f",
+        "icons/maps/heights_7.41f_3.png": "d42e6e1e13e29492351e3f1c780c11b884fcdfdc21ee40001766d65f01e6c691",
+        "icons/maps/heights_7.41f_4.png": "52ba5f14ef0cc1ad76c387d1c761d60675fbf8fca897cb5cb389975b90fbc826",
+        "icons/maps/heights_7.41f_5.png": "a64c8b90ec51c5fb16c85c65024d9f003636654f54312515eed3d68730bf614f",
+        "icons/maps/heights_7.41f_6.png": "d3fe24d2b8ea672bab68e7713a102bbd62a7a6b10fb56c1a9e3af65bcaf89403",
+        "icons/maps/nowards_7.41f.png": "b156a57838df5953c520a878908562811621f1b1d3e6bea0f45de9d96734a046",
+        "data/map/mapdata_741f.json": "a4834b75b882d3e3d71e4ec8124b576ace12113e047f688dc07b99a6d80458a4"
+      }
+    },
+    "7.42a": {
+      "revision": "7.42a-v3",
+      "mapSha1": "a27d1c91d239697784110b09891d354fb764bfd2",
+      "files": {
+        "data/map/gridnav_742a-v3.gnv.gz": "4ec94fd729f8b6b66794e053bae20b51f369e06f2f51b1da63ae5dffefd3fb68",
+        "data/map/heights_742a-v3.png": "db3e7dd0005eca14cb477de75ceaee87aebab64920789a2dfb5dfe3ec3cb02e4",
+        "data/terrain/terrain_diff_7.42a-v3.json": "32b9131f99632a635fb772416086067e7d398f3f5f8b2d758faa12e11c58372b",
+        "icons/maps/heights_7.42a-v3_0.png": "e648fd364429b611b56a7047e61e5c46c545db89bbd6c6ce07d54ae8cae88033",
+        "icons/maps/heights_7.42a-v3_1.png": "2609e8d62a5800b9240304899f103d06c20e56b7c9b6343c41c654ebf83d3b28",
+        "icons/maps/heights_7.42a-v3_2.png": "556d230e791a1f0d06c2de5678726093b459352cb4e02ec2f92d5fc9e39247d4",
+        "icons/maps/heights_7.42a-v3_3.png": "f4b85f5b0bb132a5fb73728dd301969d0b64db41cecfc30776c67f3f09a5d7a9",
+        "icons/maps/heights_7.42a-v3_4.png": "0b1900cd1e89ea331b1bf0ba1f486c3cd32a40ed8328557f0fe4b8ea5bd09608",
+        "icons/maps/heights_7.42a-v3_5.png": "0c28225b285c4a7aa878fc37afdc591f5ee3fb0fe8304cae4275306837cd6650",
+        "icons/maps/heights_7.42a-v3_6.png": "d3fe24d2b8ea672bab68e7713a102bbd62a7a6b10fb56c1a9e3af65bcaf89403",
+        "icons/maps/nowards_7.42a-v3.png": "33c8bcfeadb559ceac69ce17927279ba45a71ac6c90e4f7b894f93791abab081",
+        "data/rules/camp_table.json": "28c3e5ead5a662a78607ee353480bbce9a242a6649cec79a6c71653ebedc3079",
+        "data/rules/camp_names.json": "1dc60a05601a759283ed6db3d5612867f228e6c75eab0986c09dc70a44501645"
+      }
+    },
+    "7.42": {
+      "revision": "7.42-v3",
+      "mapSha1": "51dc118abed328c159abc2801aad708cc69638ce",
+      "files": {
+        "data/map/gridnav_742-v3.gnv.gz": "7135537f92855fa750b06e4df63a1f9bfd32a65a9d343ec375b357cbf336cde0",
+        "data/map/heights_742-v3.png": "ab24d5a8b84c24cdd6b45aad1b530923a8a865ee7e927a5a95711cb624371dcf",
+        "data/terrain/terrain_diff_7.42-v3.json": "49b0d348f9bd146c5e4902d66be7bbf7977ef8e634896f3986eeb34a12f8679d",
+        "icons/maps/heights_7.42-v3_0.png": "e648fd364429b611b56a7047e61e5c46c545db89bbd6c6ce07d54ae8cae88033",
+        "icons/maps/heights_7.42-v3_1.png": "45a8cfb5d7894654c0d71626b49d1e0f26d4cb84241e2620861a0a2e83b77b40",
+        "icons/maps/heights_7.42-v3_2.png": "128a32de78f278cff79232201d6bc0477b7778719d9ccb8b80541652ddc5977f",
+        "icons/maps/heights_7.42-v3_3.png": "d2f7d144e93dcffe52de4b9a2ac34ccb765f4aa094f2e36e1d0d175cb4c3c9db",
+        "icons/maps/heights_7.42-v3_4.png": "29071ec3f93619a8590d4da94a9da7d018c5300e7ef5db462a1f246b8dcdc89f",
+        "icons/maps/heights_7.42-v3_5.png": "24f5d8bfa1bfe60082d660324e6490387ae3577862c1b620ad007ca1c95a3f47",
+        "icons/maps/heights_7.42-v3_6.png": "d3fe24d2b8ea672bab68e7713a102bbd62a7a6b10fb56c1a9e3af65bcaf89403",
+        "icons/maps/nowards_7.42-v3.png": "5898b091e503797945e29f95849a2f0a6978386a864eaa17e8382ff1c8c08dd1",
+        "data/map/patch_maps.json": "833be8713c75914ce705308887c5aa3014f51a04ba857bb2ea6cb1132c40cf51",
+        "data/map/renders.json": "23e50f81feae261479880578c8ea709f844c7154b3eed566fafa14432d47a770",
+        "data/terrain_map_meta.json": "3a3192921d48fff39248e0f33139a0cca9550956f71fcd464b2a3d09552bb865",
+        "data/map/mapdata_742-v3.json": "c2c406bdcfd7a2f34c9c01ed20fe2ee3f5be23600b34182151794210eae8413c",
+        "icons/maps/map_7.42-v3.webp": "4361107b1dec651bfa63d751d6bcfaf7c901788bad49156c585e9221465c02e3",
+        "LICENSE": "12ad93714e6fba08a521b3e92164e5945aaf8b5851ea298c305ea86a222ddfb0",
+        "data/rules/camp_table.json": "28c3e5ead5a662a78607ee353480bbce9a242a6649cec79a6c71653ebedc3079",
+        "data/rules/camp_names.json": "1dc60a05601a759283ed6db3d5612867f228e6c75eab0986c09dc70a44501645"
+      },
+      "importedAt": "2026-12-12T11:11:43.105Z"
+    }
+  }
+}

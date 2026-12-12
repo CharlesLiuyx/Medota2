@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   parseKeyValues,
   type KeyValuesObject,
@@ -259,8 +260,6 @@ export function adaptEconomy(
     throw new Error(
       "Economy rules have only been reviewed for 7.41f / client 6944",
     );
-  const definitions = entries(child(unitText, "DOTAUnits")),
-    tokens = unitTokens(localization);
   const groups: CreepGroup[] = ROSTERS.map(
     ([tier, spawnType, label, members]) => ({
       id: `${tier}-${spawnType}`,
@@ -277,6 +276,106 @@ export function adaptEconomy(
           : [],
     }),
   );
+  return fromGroups(
+    map,
+    unitText,
+    abilitiesText,
+    pullText,
+    localization,
+    groups,
+  );
+}
+
+export function publicEconomy(
+  map: MapPackage,
+  clientVersion: string,
+  files: Map<string, Buffer>,
+  table: unknown,
+  names: unknown,
+) {
+  const patch = map.provenance.public_source?.patch;
+  if (
+    !patch ||
+    (map.provenance.native_source &&
+      map.provenance.client_version !== clientVersion)
+  )
+    throw Error("Expected a public map");
+  const row = z
+    .object({
+      build: z.number().int(),
+      tiers: z.record(
+        z.string(),
+        z.array(z.array(z.string().regex(/^npc_dota_neutral_/))).length(8),
+      ),
+    })
+    .parse(z.record(z.string(), z.unknown()).parse(table)[patch]);
+  const labels = z
+    .object({ names: z.record(z.string(), z.string()) })
+    .parse(names).names;
+  const localization = files
+    .get("resource/localization/abilities_schinese.txt")!
+    .toString();
+  const tokens = unitTokens(localization);
+  const groups: CreepGroup[] = [];
+  for (let tier = 0; tier < 4; tier++) {
+    for (const [index, ids] of row.tiers[tier].entries()) {
+      if (!ids.length) continue;
+      const members = [...new Set(ids)].map((unit) => ({
+        unit,
+        count: ids.filter((v) => v === unit).length,
+      }));
+      const golems = members.find(
+        (m) => m.unit === "npc_dota_neutral_mud_golem",
+      );
+      const label =
+        members.map((m) => tokens[m.unit]).join(" / ") ||
+        labels[[...ids].sort().join("|")];
+      groups.push({
+        tier,
+        spawnType: index + 1,
+        id: tier + "-" + (index + 1),
+        label,
+        members,
+        children: golems
+          ? [
+              {
+                unit: "npc_dota_neutral_mud_golem_split",
+                count: golems.count * 2,
+              },
+            ]
+          : [],
+      });
+    }
+  }
+  if (
+    groups.length !== 27 ||
+    groups.filter(
+      (g) =>
+        g.spawnType === 7 && g.members.reduce((n, m) => n + m.count, 0) === 3,
+    ).length !== 4
+  )
+    throw Error("Incomplete public roster");
+  return fromGroups(
+    map,
+    files.get("scripts/npc/npc_units.txt")!.toString(),
+    files.get("scripts/npc/npc_abilities.txt")!.toString(),
+    files.get("scripts/creep_pull_timings.txt")!.toString(),
+    localization,
+    groups,
+    { patch, clientVersion, rosterBuild: row.build },
+  );
+}
+function fromGroups(
+  map: MapPackage,
+  unitText: string,
+  abilitiesText: string,
+  pullText: string,
+  localization: string,
+  groups: CreepGroup[],
+  estimate?: { patch: string; clientVersion: string; rosterBuild: number },
+): MapEconomy {
+  const definitions = entries(child(unitText, "DOTAUnits")),
+    tokens = unitTokens(localization);
   const required = new Set(
     groups.flatMap((g) => [...g.members, ...g.children].map((m) => m.unit)),
   );
@@ -308,59 +407,32 @@ export function adaptEconomy(
       entries(object(abilities.get("neutral_upgrade"))).get("AbilityValues"),
     ),
   );
-  const pulls = entries(child(pullText, "CREEP_PULL_TIMINGS"));
-  const camps = map.points
-    .filter((p) => p.kind === "camp")
-    .map((p) => {
-      const props = p.properties,
-        name = props.volumename?.replace(/^\[PR#\]/, "");
-      if (!name) throw new Error("Camp has no spawn volume");
-      const raw = pulls.get(name),
-        fields = raw ? entries(object(raw)) : null;
-      const interval = (
-        f: Map<string, unknown>,
-        start: string,
-        end: string,
-      ): [number, number] => {
-        const a = numeric(f.get(start)),
-          b = numeric(f.get(end));
-        if (a < 0 || b > 59 || a > b) throw new Error("Invalid pull timing");
-        return [a, b];
-      };
-      return {
-        pointId: p.id,
-        name,
-        tier: numeric(props.neutraltype),
-        minType: numeric(props.minspawntype),
-        maxType: numeric(props.maxspawntype),
-        forced: numeric(props.forcedsubtype),
-        maxUpgrade: numeric(props.maxupgradecount),
-        stack: fields ? interval(fields, "stack_start", "stack_end") : null,
-        stackDirection: fields
-          ? numeric(fields.get("stack_arrow_direction"))
-          : null,
-        pulls: (["radiant", "dire"] as const).flatMap((team) => {
-          const value = fields?.get(`${team}_pull`);
-          if (!value) return [];
-          const f = entries(object(value));
-          return [
-            {
-              team,
-              windows: [
-                interval(f, "pull_1_start", "pull_1_end"),
-                interval(f, "pull_2_start", "pull_2_end"),
-              ],
-              direction: numeric(f.get("pull_arrow_direction")),
-            },
-          ];
-        }),
-      };
-    });
+  const camps = campTimings(map, pullText).map((timing) => {
+    const props = Object.fromEntries(
+      Object.entries(
+        map.points.find((p) => p.id === timing.pointId)!.properties,
+      ).map(([k, v]) => [k.toLowerCase(), v]),
+    );
+    return {
+      ...timing,
+      tier: numeric(props.neutraltype),
+      minType: numeric(props.minspawntype),
+      maxType: numeric(props.maxspawntype),
+      forced:
+        estimate && props.forcedsubtype === undefined
+          ? 0
+          : numeric(props.forcedsubtype),
+      maxUpgrade: numeric(props.maxupgradecount),
+    };
+  });
   return economySchema.parse({
     schemaVersion: 1,
     clientVersion: "6944",
     patch: "7.41f",
-    rulesVersion: "creep-economy-7.41-v2",
+    ...estimate,
+    rulesVersion: estimate
+      ? "creep-economy-7.42-estimate"
+      : "creep-economy-7.41-v2",
     units,
     groups,
     camps,
@@ -435,6 +507,52 @@ export function lanePaths(text: string): MapPackage["lanePaths"] {
         team: parts[1] === "good" ? ("radiant" as const) : ("dire" as const),
         lane: parts[2] as "top" | "mid" | "bot",
         vertices,
+      };
+    });
+}
+
+export function campTimings(map: MapPackage, pullText: string) {
+  const pulls = entries(child(pullText, "CREEP_PULL_TIMINGS"));
+  return map.points
+    .filter((p) => p.kind === "camp")
+    .map((p) => {
+      const props = p.properties,
+        name = (props.volumename ?? props.triggerName)?.replace(/^\[PR#\]/, "");
+      if (!name) throw new Error("Camp has no spawn volume");
+      const raw = pulls.get(name),
+        fields = raw ? entries(object(raw)) : null;
+      const interval = (
+        f: Map<string, unknown>,
+        start: string,
+        end: string,
+      ): [number, number] => {
+        const a = numeric(f.get(start)),
+          b = numeric(f.get(end));
+        if (a < 0 || b > 59 || a > b) throw new Error("Invalid pull timing");
+        return [a, b];
+      };
+      return {
+        pointId: p.id,
+        name,
+        stack: fields ? interval(fields, "stack_start", "stack_end") : null,
+        stackDirection: fields
+          ? numeric(fields.get("stack_arrow_direction"))
+          : null,
+        pulls: (["radiant", "dire"] as const).flatMap((team) => {
+          const value = fields?.get(`${team}_pull`);
+          if (!value) return [];
+          const f = entries(object(value));
+          return [
+            {
+              team,
+              windows: [
+                interval(f, "pull_1_start", "pull_1_end"),
+                interval(f, "pull_2_start", "pull_2_end"),
+              ],
+              direction: numeric(f.get("pull_arrow_direction")),
+            },
+          ];
+        }),
       };
     });
 }

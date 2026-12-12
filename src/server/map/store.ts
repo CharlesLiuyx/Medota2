@@ -1,3 +1,4 @@
+import { peerPreview } from "@/config/peer-preview";
 import { readUnitSnapshot } from "@/server/repositories/units";
 import { pinnedVpkRoots } from "@/importers/dota-vpk/source-roots";
 import "server-only";
@@ -20,7 +21,7 @@ export const mapSha = (bytes: string | Buffer) =>
 export async function readMapPackage(id?: string) {
   loadLocalEnv();
   return loadMapPackage(
-    process.env.DOTA_MAP_COLLECTION_PATH,
+    (await peerPreview())?.collection ?? process.env.DOTA_MAP_COLLECTION_PATH,
     process.env.DOTA_MAP_DATA_PATH,
     id,
   );
@@ -32,7 +33,7 @@ export async function readMapImage(
 ) {
   loadLocalEnv();
   return loadMapAsset(
-    process.env.DOTA_MAP_COLLECTION_PATH,
+    (await peerPreview())?.collection ?? process.env.DOTA_MAP_COLLECTION_PATH,
     process.env.DOTA_MAP_DATA_PATH,
     id,
     name,
@@ -42,7 +43,9 @@ export async function readMapImage(
 export async function getMapVersions() {
   loadLocalEnv();
   if (!process.env.DOTA_MAP_COLLECTION_PATH) return null;
-  const collection = await readCollection(process.env.DOTA_MAP_COLLECTION_PATH);
+  const collection = await readCollection(
+    (await peerPreview())?.collection ?? process.env.DOTA_MAP_COLLECTION_PATH,
+  );
   return {
     defaultVersion: collection.defaultVersion,
     versions: collection.versions.map(({ id, patch, clientVersion }) => ({
@@ -108,6 +111,10 @@ export async function getMapPageData(id?: string, catalogId?: string | null) {
           bounds: pkg.map.bounds,
           zones: pkg.map.zones,
           economy: pkg.map.economy,
+          geometry:
+            pkg.map.geometry ??
+            (await peerPreview())?.overlays?.[pkg.revision]?.geometry,
+          timings: pkg.map.timings,
           lanePaths: pkg.map.lanePaths,
           points: pkg.map.points.map((point) => ({
             ...point,

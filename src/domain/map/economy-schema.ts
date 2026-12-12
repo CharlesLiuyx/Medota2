@@ -10,7 +10,12 @@ export const economySchema = z
     schemaVersion: z.literal(1),
     clientVersion: z.string(),
     patch: z.string(),
-    rulesVersion: z.enum(["creep-economy-7.41-v1", "creep-economy-7.41-v2"]),
+    rulesVersion: z.enum([
+      "creep-economy-7.41-v1",
+      "creep-economy-7.41-v2",
+      "creep-economy-7.42-estimate",
+    ]),
+    rosterBuild: z.number().int().positive().optional(),
     units: z.record(
       z.string(),
       z
@@ -66,7 +71,7 @@ export const economySchema = z
   })
   .superRefine((value, ctx) => {
     if (
-      value.rulesVersion === "creep-economy-7.41-v2" &&
+      value.rulesVersion !== "creep-economy-7.41-v1" &&
       (!value.laneUpgrade ||
         value.neutralUpgrade.xp === undefined ||
         Object.values(value.units).some((u) => u.xp === undefined))
@@ -75,6 +80,19 @@ export const economySchema = z
         code: "custom",
         message: "Missing experience data for economy v2",
       });
+    if (
+      value.rulesVersion === "creep-economy-7.42-estimate"
+        ? !(
+            (value.patch === "7.42" &&
+              value.clientVersion === "6993" &&
+              value.rosterBuild === 6989) ||
+            (value.patch === "7.42a" &&
+              value.clientVersion === "7028" &&
+              value.rosterBuild === 6999)
+          )
+        : value.rosterBuild !== undefined
+    )
+      ctx.addIssue({ code: "custom", message: "Unreviewed roster build" });
     for (const key of ["groups", "camps"] as const) {
       const ids =
         key === "groups"
@@ -112,5 +130,5 @@ export const lanePathSchema = z.object({
   id: z.string(),
   team: z.enum(["radiant", "dire"]),
   lane: z.enum(["top", "mid", "bot"]),
-  vertices: z.array(xyzSchema).min(2),
+  vertices: z.array(xyzSchema.partial({ z: true })).min(2),
 });

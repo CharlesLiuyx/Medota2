@@ -37,6 +37,7 @@ export async function readRoutingData(
     return bytes;
   };
   const paths = [
+    "community/navigation.gnv",
     "raw/maps/dota.gnv",
     "economy/scripts/npc/npc_abilities.txt",
     "economy/scripts/npc/npc_units.txt",
@@ -56,7 +57,9 @@ async function prepareRouting(
   map: MapPackage,
   source: (path: string) => Promise<Buffer | null>,
 ): Promise<PreparedRouting> {
-  const raw = await source("raw/maps/dota.gnv");
+  const raw =
+    (await source("raw/maps/dota.gnv")) ??
+    (await source("community/navigation.gnv"));
   const nav = raw ? parseGridNav(raw) : null;
   const abilities = await source("economy/scripts/npc/npc_abilities.txt");
   let gate: RoutingData["gate"] = null;

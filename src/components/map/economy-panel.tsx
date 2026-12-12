@@ -52,6 +52,49 @@ export function MapEconomyPanel({
   const [team, setTeam] = useState<"radiant" | "dire">("radiant");
   const [lane, setLane] = useState("mid");
   const economy = data.economy;
+  if (!economy && data.timings?.length)
+    return (
+      <details className="mt-3 rounded bg-white/[0.025] p-3 text-xs text-[var(--text-secondary)]">
+        <summary className="cursor-pointer">
+          {t("营地拉野与叠野时间")} · {data.timings.length}
+        </summary>
+        <p className="my-2 text-[var(--text-muted)]">
+          {t(
+            "时间取自同版游戏文件，按每分钟的秒数显示。野怪组合与兵线收益待核对。",
+          )}
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {data.timings.map((c) => {
+            const point = data.points.find((p) => p.id === c.pointId);
+            if (!point) return null;
+            return (
+              <button
+                key={c.pointId}
+                onClick={() => onFocus(point)}
+                className="rounded bg-white/5 p-2 text-left hover:bg-white/10"
+              >
+                <span className="block">
+                  {c.name} · {point.x}, {point.y}
+                </span>
+                <span className="text-[#d7ead5]">
+                  {c.stack
+                    ? t("叠 {value0}秒", { value0: c.stack.join("–") })
+                    : t("未收录")}
+                </span>
+                {c.pulls.map((p) => (
+                  <span key={p.team} className="ml-2 text-[#e5c384]">
+                    {t("{value0}拉 {value1}秒", {
+                      value0: p.team === "radiant" ? t("天") : t("夜"),
+                      value1: p.windows.map((w) => w.join("–")).join("/"),
+                    })}
+                  </span>
+                ))}
+              </button>
+            );
+          })}
+        </div>
+      </details>
+    );
   if (!economy)
     return (
       <p className="mt-4 rounded bg-white/[0.025] p-3 text-xs text-[var(--text-muted)]">
@@ -68,11 +111,20 @@ export function MapEconomyPanel({
       ) ?? [])
     : [];
   const route = data.lanePaths?.find((p) => p.lane === lane && p.team === team);
+  const estimate = economy.rosterBuild ? (
+    <Message
+      id="收益为估算值。单位和拉野时间来自客户端 {client}，营地组合来自同补丁构建 {build}。刷新限制和时间规则待实机核验。"
+      values={{ client: economy.clientVersion, build: economy.rosterBuild }}
+    />
+  ) : null;
   return (
     <section
       aria-label={t("野区与兵线收益")}
       className="mt-4 grid gap-4 text-xs xl:grid-cols-2"
     >
+      {estimate && (
+        <p className="text-[#e8c781] leading-5 xl:col-span-2">{estimate}</p>
+      )}
       <section className="min-w-0 rounded border border-white/10 bg-[#101820] p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold">
@@ -251,7 +303,18 @@ export function MapEconomyPanel({
                   open={campGroups(economy, camp, time).length === 1}
                 >
                   <summary className="cursor-pointer">
-                    <strong>{campGroupLabel(g.label, locale)}</strong>
+                    <strong>
+                      {economy.rosterBuild && !g.id.startsWith("neutralcamp")
+                        ? g.members
+                            .map(
+                              (m) =>
+                                data.unitNames?.[m.unit]?.[
+                                  gameLocale(locale)
+                                ] || economy.units[m.unit].name,
+                            )
+                            .join(" / ")
+                        : campGroupLabel(g.label, locale)}
+                    </strong>
                     <span className="float-right text-[#e8c781]">
                       <Message
                         id="{value0} 金 · {value1}"
@@ -507,36 +570,50 @@ export function MapEconomyPanel({
         {route && (
           <details className="mt-3">
             <summary className="cursor-pointer">
-              <Message
-                id="兵线路径 · {value0}个XYZ路径点"
-                values={{
-                  value0: route.vertices.length,
-                }}
-              />
+              {estimate ? (
+                <Message
+                  id="兵线路径 · {value0}个XY路径点"
+                  values={{ value0: route.vertices.length }}
+                />
+              ) : (
+                <Message
+                  id="兵线路径 · {value0}个XYZ路径点"
+                  values={{
+                    value0: route.vertices.length,
+                  }}
+                />
+              )}
             </summary>
             <p className="mt-2 font-mono text-[10px]">
               {route.vertices.map((p, i) => (
                 <span className="block" key={i}>
                   {i === 0 ? t("出生点 ") : ""}
-                  {p.x}, {p.y}, {p.z}
+                  {p.x}, {p.y}
+                  {p.z === undefined ? "" : ", " + p.z}
                 </span>
               ))}
             </p>
             <p className="mt-2 text-[var(--text-muted)]">
-              {t("地图中的虚线连接原生路径点，不代表单位实时轨迹或到线时间。")}
+              {estimate
+                ? t("地图中的虚线连接公开路径点，高度未知。")
+                : t(
+                    "地图中的虚线连接原生路径点，不代表单位实时轨迹或到线时间。",
+                  )}
             </p>
           </details>
         )}
         <details className="mt-4 text-[10px] text-[var(--text-muted)]">
           <summary className="cursor-pointer">{t("版本与数据来源")}</summary>
           <p className="mt-2">
-            <Message
-              id="{value0} / 客户端{value1}。单位悬赏、中文名、拉野表、原生营地及路径取自同一安装；组合数量和时间规则为按补丁审阅的独立模型。"
-              values={{
-                value0: economy.patch,
-                value1: economy.clientVersion,
-              }}
-            />
+            {estimate ?? (
+              <Message
+                id="{value0} / 客户端{value1}。单位悬赏、中文名、拉野表、原生营地及路径取自同一安装；组合数量和时间规则为按补丁审阅的独立模型。"
+                values={{
+                  value0: economy.patch,
+                  value1: economy.clientVersion,
+                }}
+              />
+            )}
           </p>
           {economy.sources.map((s) => (
             <a

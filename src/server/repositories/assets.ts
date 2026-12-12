@@ -1,3 +1,6 @@
+import { peerPreview } from "@/config/peer-preview";
+import { blobPath, verifiedFile } from "@/development/data-sync/files";
+import sharp from "sharp";
 import "server-only";
 import { visibleCatalogs } from "@/server/catalog-visibility";
 
@@ -95,6 +98,34 @@ export async function getActiveEntityIcon(
       : [entityType, entityKey, requestedWidth],
   );
   const row = result.rows[0];
+  if (!row && entityType === "item" && assetDatasetVersionId) {
+    const view = await peerPreview();
+    const target =
+      requestedWidth && [64, 128, 256].find((w) => w >= requestedWidth);
+    const lodKey = target ? "w" + target : "original";
+    const file = view?.icons[assetDatasetVersionId]?.find(
+      (f) => f.path === entityKey + "/" + lodKey,
+    );
+    if (view && file) {
+      const content = await verifiedFile(
+        blobPath(view.root, file.sha256),
+        file,
+      );
+      const { width, height, format } = await sharp(content).metadata();
+      return {
+        content,
+        contentSha256: file.sha256,
+        mimeType: "image/" + format,
+        width,
+        height,
+        byteSize: file.bytes,
+        lodKey,
+        targetWidth: target ?? null,
+        sourceType: "peer-preview",
+        logicalPath: file.path,
+      };
+    }
+  }
   if (!row) return null;
   return {
     content: row.content,

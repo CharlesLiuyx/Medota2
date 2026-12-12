@@ -46,6 +46,22 @@ import { mapDigest } from "@/development/data-sync/maps";
 import { timed } from "@/development/data-sync/timing";
 
 async function main() {
+  if (
+    process.argv[2] === "publish" &&
+    process.argv.slice(3).includes("--incremental")
+  ) {
+    await run(process.execPath, [
+      "--conditions=react-server",
+      "--import",
+      "tsx",
+      "src/workers/peer-data.ts",
+      "publish",
+      ...process.argv
+        .slice(3)
+        .filter((a) => a !== "--incremental" && a !== "--"),
+    ]);
+    return;
+  }
   let completed = false;
   const output = (value: unknown) => {
     completed = true;

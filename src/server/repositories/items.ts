@@ -1,3 +1,4 @@
+import { peerPreview } from "@/config/peer-preview";
 import "server-only";
 import { publishesOnImport } from "@/domain/environment";
 import { sourceFileRecord } from "@/server/services/source-file-records";
@@ -11,7 +12,10 @@ export async function readItemSnapshot(meta: ItemSnapshotMeta) {
   const record = await sourceFileRecord(meta.datasetVersionId, "steam.inf");
   return readPinnedItemSnapshot(meta, record ?? undefined);
 }
-export async function getItemOverview(datasetVersionId?: string) {
+export async function getItemOverview(
+  datasetVersionId?: string,
+  preview = true,
+) {
   const meta = await getCatalogMeta(datasetVersionId);
   const db = meta ? await getWebDatabase() : null;
   const head =
@@ -26,10 +30,15 @@ export async function getItemOverview(datasetVersionId?: string) {
           [meta.datasetVersionId, publishesOnImport(db.identity.environment)],
         )
       : null;
+  const imageVersion = head?.rows[0]?.version ?? null;
+  const icons =
+    imageVersion && preview ? (await peerPreview())?.icons[imageVersion] : null;
   return {
     meta,
     snapshot: meta ? await readItemSnapshot(meta) : null,
-    imageVersion: head?.rows[0]?.version ?? null,
-    missingIcons: head?.rows[0]?.missing ?? [],
+    imageVersion,
+    missingIcons: (head?.rows[0]?.missing ?? []).filter(
+      (k) => !icons?.some((f) => f.path === k + "/original"),
+    ),
   };
 }

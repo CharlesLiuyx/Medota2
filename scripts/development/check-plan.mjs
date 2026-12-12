@@ -663,6 +663,8 @@ export function createPlan(inputPaths, { extended = false } = {}) {
       productPaths.some((path) => pattern.test(path));
     const include = (...names) =>
       names.forEach((name) => unitFiles.add("tests/unit/" + name));
+    if (affects(/development\/peers\/|peer-data|peer-preview|public-layers/))
+      include("peer-data.test.ts", "map-public.test.ts", "map-sync.test.ts");
     if (hasEngine && (extended || affects(/^src\/importers\//)))
       parserTests.forEach((path) => unitFiles.add(path));
     if (affects(/filters|catalog-cursor|catalog-stream/))
@@ -936,6 +938,8 @@ function addDiagnostics(
   )
     include("heroes");
   if (affects(/items|item-/)) include("items");
+  if (affects(/development\/peers\/|peer-data|peer-preview|public-layers/))
+    include("map", "items", "releases");
   if (
     affects(
       /attribute|item-adapter|item-parameter|unit-adapter|ability-tooltip|unit-stats/,

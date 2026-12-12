@@ -43,6 +43,37 @@ export const mapPointSchema = z.object({
   properties: z.record(z.string(), z.string()),
 });
 export type MapPoint = z.infer<typeof mapPointSchema>;
+const xy = z.object({ x: finite, y: finite });
+const tangent = z.tuple([finite, finite]);
+export const mapGeometrySchema = z.object({
+  regions: z.array(
+    z.object({
+      kind: z.enum(["shop", "boss", "noWard"]),
+      vertices: z.array(xy).min(3),
+    }),
+  ),
+  curves: z.array(
+    z.object({
+      kind: z.enum(["creep", "current"]),
+      nodes: z.array(xy.extend({ in: tangent, out: tangent })).min(2),
+      radius: z.array(finite.positive()),
+      types: z.array(finite.int()),
+    }),
+  ),
+});
+const campTimingSchema = z.object({
+  pointId: z.string(),
+  name: z.string(),
+  stack: z.tuple([finite, finite]).nullable(),
+  stackDirection: finite.nullable(),
+  pulls: z.array(
+    z.object({
+      team: z.enum(["radiant", "dire"]),
+      windows: z.array(z.tuple([finite, finite])),
+      direction: finite,
+    }),
+  ),
+});
 export const mapPackageSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -56,6 +87,8 @@ export const mapPackageSchema = z
     }),
     points: z.array(mapPointSchema),
     economy: economySchema.optional(),
+    geometry: mapGeometrySchema.optional(),
+    timings: z.array(campTimingSchema).optional(),
     lanePaths: z.array(lanePathSchema).default([]),
     rasterLayers: z
       .array(
@@ -166,7 +199,13 @@ export const mapPackageSchema = z
   .superRefine((map, ctx) => {
     if (
       map.economy &&
-      (map.economy.clientVersion !== map.provenance.client_version ||
+      ((map.economy.rosterBuild
+        ? (map.provenance.client_version !== null &&
+            map.provenance.client_version !== map.economy.clientVersion) ||
+          !map.provenance.files.some((f) =>
+            f.path.endsWith("/data/rules/camp_table.json"),
+          )
+        : map.economy.clientVersion !== map.provenance.client_version) ||
         map.economy.patch !== map.provenance.public_source?.patch)
     )
       ctx.addIssue({
@@ -250,5 +289,7 @@ export type MapViewData = {
   rasterLayers?: (MapPackage["rasterLayers"][number] & { url: string })[];
   coverage: MapPackage["coverage"] | null;
   economy?: MapPackage["economy"];
+  geometry?: MapPackage["geometry"];
+  timings?: MapPackage["timings"];
   lanePaths?: MapPackage["lanePaths"];
 };

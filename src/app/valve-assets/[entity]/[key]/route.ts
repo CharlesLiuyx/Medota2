@@ -35,9 +35,10 @@ export async function GET(
   const etag = `"${asset.contentSha256}"`;
   // Explicit dataset URLs are immutable. Unversioned compatibility URLs still
   // revalidate so a newly promoted asset head becomes visible immediately.
-  const cacheControl = assetDatasetVersionId
-    ? "private, max-age=31536000, immutable"
-    : "private, no-cache";
+  const cacheControl =
+    assetDatasetVersionId && asset.sourceType !== "peer-preview"
+      ? "private, max-age=31536000, immutable"
+      : "private, no-cache";
   if (matchesEtag(request.headers.get("if-none-match"), etag)) {
     return new Response(null, {
       status: 304,

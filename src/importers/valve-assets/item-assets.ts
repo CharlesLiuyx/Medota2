@@ -33,6 +33,7 @@ export async function prepareItemAssets(
   catalogCommit?: string,
   allowPartial = false,
   local?: { root: string; clientVersion: string; sourceRevision: string },
+  offline = false,
 ) {
   if (
     !items.length ||
@@ -74,9 +75,9 @@ export async function prepareItemAssets(
         "_png.vtex_c";
       const native =
         root && useLocal ? await readExtractedSource(root, texture) : null;
-      const steam = native ? null : await read(path);
+      const steam = native || offline ? null : await read(path);
       const supplemental =
-        native || steam || item.category === "recipe"
+        offline || native || steam || item.category === "recipe"
           ? null
           : await readSupplementalItemIcon(item.internalName, catalogCommit);
       const source = native ?? steam ?? supplemental;

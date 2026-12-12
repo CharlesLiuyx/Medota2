@@ -1,3 +1,8 @@
+import {
+  publicHeights,
+  publicHeightPath,
+  publicNavPath,
+} from "@/importers/dota-map/public-terrain";
 import { ResourceCache } from "@/lib/resource-cache";
 import { readFile } from "node:fs/promises";
 import { mapPackageSchema } from "@/domain/map/schema";
@@ -14,11 +19,19 @@ const prepared = new ResourceCache<ReturnType<typeof prepareScene>>({
 export async function readVisionScene(root: string) {
   const bytes = await readFile(await insideFile(root, "map.json"));
   const map = mapPackageSchema.parse(JSON.parse(bytes.toString("utf8")));
-  const navigationPath = "raw/maps/dota.gnv";
+  const navigationPath =
+    map.provenance.files.some((f) => f.path === publicNavPath) &&
+    !map.provenance.native_source
+      ? publicNavPath
+      : "raw/maps/dota.gnv";
   const navigationEntry = map.provenance.files.find(
     (f) => f.path === navigationPath,
   );
-  const path = "raw/maps/dota.vhcg";
+  const path =
+    map.provenance.files.some((f) => f.path === publicHeightPath) &&
+    !map.provenance.native_source
+      ? publicHeightPath
+      : "raw/maps/dota.vhcg";
   const entry = map.provenance.files.find((f) => f.path === path);
   const [navigationBytes, terrainBytes] = await Promise.all([
     navigationEntry
@@ -44,11 +57,19 @@ function prepareScene(
   navigationBytes: Buffer | null,
   terrainBytes: Buffer | null,
 ) {
-  const navigationPath = "raw/maps/dota.gnv";
+  const navigationPath =
+    map.provenance.files.some((f) => f.path === publicNavPath) &&
+    !map.provenance.native_source
+      ? publicNavPath
+      : "raw/maps/dota.gnv";
   const navigationEntry = map.provenance.files.find(
     (f) => f.path === navigationPath,
   );
-  const path = "raw/maps/dota.vhcg";
+  const path =
+    map.provenance.files.some((f) => f.path === publicHeightPath) &&
+    !map.provenance.native_source
+      ? publicHeightPath
+      : "raw/maps/dota.vhcg";
   const entry = map.provenance.files.find((f) => f.path === path);
   const navigation = navigationBytes ? parseGridNav(navigationBytes) : null;
   // Coverage, placement and collision cells use the native navigation lattice.
@@ -68,7 +89,11 @@ function prepareScene(
           Math.ceil((map.bounds.maxY - navigation.bounds.minY) / 64) * 64,
       }
     : map.bounds;
-  const terrain = terrainBytes ? parseHeightGrid(terrainBytes) : null;
+  const terrain = terrainBytes
+    ? path === publicHeightPath
+      ? publicHeights(terrainBytes)
+      : parseHeightGrid(terrainBytes)
+    : null;
   // Native detail samples define nearest-neighbour Voronoi cells. Preserve that
   // lattice, including its half-step boundary, instead of shifting it to image bounds.
   const cell = terrain ? terrain.cell / (terrain.samples - 1) : 64;
@@ -155,7 +180,9 @@ function prepareScene(
     limitations: [
       "Approximation; not compared with the game engine.",
       "Tree radius 64, effective tree height 128 and height bands 128 are adjustable model choices.",
-      "VHCG ground samples are not engine FoW heights; missing heights remain unknown.",
+      path === publicHeightPath
+        ? "Public integer height samples, not engine FoW heights."
+        : "VHCG ground samples are not engine FoW heights; missing heights remain unknown.",
       "No dedicated FoW lines, Roshan rules, flying vision, entity invisibility or time delay.",
     ],
   };

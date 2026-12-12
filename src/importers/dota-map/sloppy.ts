@@ -29,6 +29,11 @@ const classes: Record<string, [MapLayer, string]> = {
   dota_item_rune_spawner_bounty: ["rune", "赏金神符"],
   dota_item_rune_spawner_powerup: ["rune", "强化神符"],
   dota_item_rune_spawner_xp: ["rune", "智慧神符"],
+  info_player_start: ["other", "玩家出生点"],
+  info_courier_spawn: ["other", "信使出生点"],
+  ent_dota_neutral_item_stash: ["other", "中立物品储藏处"],
+  npc_dota_spawner: ["other", "兵线出生点"],
+  path_corner: ["other", "兵线转折点"],
   npc_dota_filler: ["other", "基地建筑"],
 };
 export function parseSloppyMap(
@@ -47,7 +52,7 @@ export function parseSloppyMap(
   // Revisioned snapshots identify the VPK by content. The caller supplies
   // the manifest and hash from this exact revision of patch_maps.json.
   const revisionMatch =
-    /^\d+\.\d+[a-z]?-v[1-9]\d*$/.test(patch) &&
+    /^\d+\.\d+[a-z]?(?:-v[1-9]\d*)?$/.test(patch) &&
     sourcePath === "data/map/mapdata_" + patch.replace(".", "") + ".json" &&
     /^[0-9a-f]{40}$/.test(hash) &&
     /^\d+$/.test(manifest) &&
