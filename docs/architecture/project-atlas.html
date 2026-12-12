@@ -2400,15 +2400,15 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-detail="pnpm test 与 pnpm check 共用规划和单测记录。按产品职责和实际导入选择用例，逐文件核对输入摘要。只运行缺少有效结果的文件，全部命中时跳过 Vitest。显式全量用 pnpm test:all。浏览和数据库检查仍核验实际状态。"
-                    data-files='["scripts/documentation/check.mjs", "docs/specs/development-workbench.md", "scripts/development/check-plan.mjs", "src/workers/run-check.ts", "src/development/check-units.ts", "tests/unit/development-check-runner.test.ts", "src/development/check-scheduling.ts", "src/development/browser-shards.ts", "scripts/development/browser-durations.json", "src/workers/run-shared-tests.ts", "src/development/test-environment.ts", "src/development/test-runner-args.ts", "tests/unit/development-check-plan.test.ts", "tests/unit/shared-test-evidence.test.ts", "docs/history/2026-10-20-publication-optimization.md", "docs/history/2026-10-20-ci-incremental.md"]'
+                    data-detail="没有改动时跳过检查。普通界面与计算按实际依赖选择单测。共享入口用单机冒烟验证图鉴身份与导入失败后的可用性。迁移和权限变化保留完整数据库合同。界面细节交用户审阅，用 pnpm check --extended 定向诊断。"
+                    data-files='["scripts/documentation/check.mjs", "docs/specs/development-workbench.md", "scripts/development/check-plan.mjs", "scripts/development/ci-plan.mjs", ".github/workflows/verify.yml", "src/workers/run-check.ts", "src/development/check-units.ts", "tests/unit/development-check-runner.test.ts", "src/development/check-scheduling.ts", "src/development/browser-shards.ts", "scripts/development/browser-durations.json", "src/workers/run-shared-tests.ts", "src/development/test-environment.ts", "src/development/test-runner-args.ts", "tests/unit/development-check-plan.test.ts", "tests/unit/shared-test-evidence.test.ts", "docs/history/2026-10-20-publication-optimization.md", "docs/history/2026-10-20-ci-incremental.md"]'
                     data-node-id="work-graph-check"
                     aria-pressed="false"
                   >
                     <span class="node-type">程序处理</span
                     ><strong>4 · 按改动范围检查</strong
                     ><span class="node-summary"
-                      >按改动选择检查，逐个复用已验证的单测文件。</span
+                      >按风险选检查，复用输入相同的单测结果。</span
                     ><span class="node-why"
                       ><b>作用</b> 减少重复运行，输入变化后及时补验。</span
                     >
@@ -2777,7 +2777,7 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-detail="代码中的 lock 绑定经独立核验的数据提交。快照未变时，候选 CI 与本机真实数据验证可以并行。合入前重新核对远端基线，推进或分叉时先整合并重新验证。"
+                    data-detail="快照未变时，新提交的隔离检查交给候选 CI，本机补所选工作台旅程。代码和数据都未变时只核验远端、数据和 CI。合入前重查基线，确认同一提交已通过验证。"
                     data-files='["docs/specs/development-data-sync.md", "src/workers/push.ts", "src/development/publication/workflow.ts", "dev-data.lock.json"]'
                     data-node-id="sync-graph-lockpush"
                     aria-pressed="false"

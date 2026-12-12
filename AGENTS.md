@@ -19,8 +19,8 @@
 
 - 行为改动同步负责该规则的 Spec，命令和环境要求同步运行手册。新增大型框架、服务或 Rust 前按[技术选型](docs/architecture/technology-selection.md)提交 ADR。
 - 数据改动遵循[数据流](docs/architecture/data-flow.md)和[来源约定](docs/repositories/README.md)。来源独立适配、只读、固定版本和哈希，保留来源与缺项，显式校验冲突。已应用的迁移不可改写。凭据、数据库卷、原始快照及缓存留在本机，业务包按私有同步协议交接，资源再分发须审查许可。
-- 日常改动用 `pnpm test --files <路径...>` 或 `pnpm test:watch --files <路径...>` 获取增量反馈。先复用已有流程与夹具，针对新增行为或缺失边界补断言。全量诊断和强制重跑见[测试手册](docs/operations/development.md#检查测试与产物)。
-- 交付时用同一清单执行 `pnpm check --plan --files <路径...>` 和 `pnpm check --files <路径...>`。覆盖真实流程和已知答案，新增交互、数据读取或模块边界时更新[检查映射](scripts/development/check-plan.mjs)。仅组合交付使用 `--base` 或全部改动。复用有效结果，输入过期或失败时按[检查合同](docs/specs/development-workbench.md#按需验证与-ci)诊断、修复并复验。保留首次失败和 flaky。
+- 日常用 `pnpm test --files <路径...>` 获取增量反馈。复用已有流程，优先验证数据完整性、隔离、计算已知答案与故障恢复。只补能发现一类故障的断言。交互体验、文案和排版交用户审阅，提供入口和复现条件。专项诊断见[测试手册](docs/operations/development.md#检查测试与产物)。
+- 交付按同一清单运行 `pnpm check --plan --files <路径...>` 和 `pnpm check --files <路径...>`。组合交付用 `--base` 或全部改动。关键流程或依赖边界变化时更新[检查映射](scripts/development/check-plan.mjs)。复用有效结果，按[检查合同](docs/specs/development-workbench.md#按需验证与-ci)处理过期和失败，保留首次失败及 flaky。
 
 ## 本机产物与空间预算
 

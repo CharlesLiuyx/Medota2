@@ -61,7 +61,8 @@ macOS／Linux可在确认文件不存在后运行 `cp .env.example .env`；Windo
 | `pnpm test` / `pnpm test:watch` | 按变化执行单测，持续开发可开启监听。[指定范围和强制复验](docs/operations/development.md#检查测试与产物) |
 | `pnpm test:all`                 | 显式运行全部单测                                                                                        |
 | `pnpm check --plan`             | 只显示检查范围与准备需求                                                                                |
-| `pnpm check`                    | 执行必要检查，复用有效静态结果                                                                          |
+| `pnpm check`                    | 按风险执行必要检查，复用有效静态结果                                                                    |
+| `pnpm check --extended`         | 按当前改动补跑相关旅程、视觉或性能诊断                                                                  |
 | `pnpm check --files <paths...>` | 显式范围及其关联检查                                                                                    |
 | `pnpm docs:check`               | 文档引用、命令、入口和文档归属检查                                                                      |
 | `pnpm data:status`              | 核验本机代码／数据状态                                                                                  |

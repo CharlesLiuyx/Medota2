@@ -77,7 +77,8 @@ pnpm check --plan --files src/components/hero-card.tsx  # 本任务范围与准�
 pnpm check --files src/components/hero-card.tsx         # 执行相同范围
 pnpm check                   # 组合交付：检查全部未提交改动
 pnpm check --base <git-ref>  # 检查指定 Git 状态之后的组合改动
-pnpm check --publication --base <git-ref>  # 发布检查：fixture与真实旅程
+pnpm check --extended --files src/components/hero-card.tsx  # 按需追加相关旅程和视觉诊断
+pnpm check --publication --base <git-ref>  # 对选中旅程补同范围样例
 pnpm check --base <git-ref> --lane static  # 发布前静态预检，无产品数据库
 pnpm check --retry-failed <run.json>      # 当前代码上的失败用例／任务定向复验
 pnpm check --watch           # 相关内容变化后重跑
@@ -96,7 +97,7 @@ pnpm test:clean             # 清理本工具持有的测试栈及退役编译�
 
 冷构建测量可在既有完整发布计划前加`MEDOTA2_RELEASE_COLD=1`，例如`MEDOTA2_RELEASE_COLD=1 pnpm push -m "chore: validate cold publication"`。开关只控制计划中实际选中的构建，不扩大检查范围；测量前用`pnpm check --plan`核对包含build与全部所需门禁。生产目录`.next-release`在release锁内清空，开发工作台、依赖和业务数据保留。计时应从push启动至main确认，包含本机重新构建，日志须出现Cold Web build且无Reusing checked Web artifact。Windows PowerShell先设置`$env:MEDOTA2_RELEASE_COLD="1"`，完成后用`Remove-Item Env:MEDOTA2_RELEASE_COLD`恢复。
 
-小任务先列全本任务改动文件（含测试和负责规则的文档），规划与执行使用同一组 `--files`；新增依赖加入集合。翻译资源与已登记的展示组件选现有专项，无需启动产品数据库或浏览器。普通英雄卡片只选英雄浏览及共用悬停，版本／语言等流程按各自职责选取。规划器映射维护在 `scripts/development/check-plan.mjs`，新增职责时同步更新映射及边界测试。
+小任务在计划和执行时使用相同的 `--files`。默认选择见[分层规则](../specs/development-workbench.md#范围与依赖)。普通英雄卡片修改由开发者预览并交用户审阅。定位功能问题时，先运行单份测试或使用 `--extended`。只改说明不重复已完成的产品检查。
 
 `check` 选中的浏览流程自动附带 `--retries=1`：首轮通过的用例保持结果，只重试失败项一次，HTML 报告与日志保留首次失败，flaky 仍会阻断检查。手工API request使用独立短连接，避免跨用例复用空闲TCP；不增加请求重试。直接执行 `pnpm test:journeys` 时仍默认不重试；可显式传 `--retries=1`。持续失败先看具体断言与trace；修复后重新规划受影响文件，避免无输入变化就反复整组重跑。产品检查通过后若只补文档，使用文档文件范围运行check。纯静态任务可直接运行，不排队等待其他任务的浏览检查；类型增量缓存仍由types锁保护。
 
@@ -110,7 +111,7 @@ pnpm test:e2e:isolated          # 完整 Desktop + Mobile 与视觉回归
 pnpm verify                     # 显式全量诊断，包含覆盖率
 ```
 
-测试脚本支持最前一个可选`--`，例如`pnpm test:e2e -- tests/e2e/heroes.spec.ts --project=mobile-chromium`；中间或重复的独立`--`会报错。`test:e2e`直接调用默认只跑桌面，完整fixture须显式指定两个项目；范围规划器会为选中的fixture与视觉合同传入桌面和移动项目。更新快照前先逐张核对差异，更新运行不能当作验收，随后不带`--update-snapshots`复验。Mac与Linux基线分别在对应环境渲染；远端CI需单独确认。
+测试脚本接受开头的可选 `--`，例如 `pnpm test:e2e -- tests/e2e/heroes.spec.ts --project=mobile-chromium`。直接调用默认只跑桌面。冒烟用 `pnpm test:e2e --grep @smoke --warm-scopes=smoke`。需要验证两端时显式指定两个项目。视觉基线须按对应平台复核，再用原比较标准重跑。
 
 日常固定数据测试仅在一批任务内复用一套PostgreSQL，相关写入排队，结束后回收容器与网络；浏览器状态和报告每次独立。测试 API 固定数据版本，相关代码或数据变化时结果作废。`check` 的证据位于 `.medota2/checks/`，测试报告位于 `.medota2/shared-tests/runs/`；独立验证仍在 `.medota2/test-runs/`。
 
@@ -118,11 +119,11 @@ Windows测试运行器为Next生成的配置路径使用正斜杠；若fixture�
 
 Windows的`pnpm test`默认最多4个worker，适用于多核机器上的Git／子进程fixture；不放宽原有测试超时。并发对照可用`pnpm test:all --maxWorkers=4`复现。
 
-浏览流程globalSetup会只读预热目录／首条详情及其客户端脚本块，排除开发编译耗时后仍使用原导航断言与时限；此步骤只获取当前同源页面引用的Next静态脚本，按URL去重。
+冒烟使用已就绪的英雄页面。扩展旅程会只读预热相关页面和同源客户端脚本，保持原导航断言与时限。
 
 本机真实旅程最多2个worker，CI与fixture单worker。本机通道并行、取消和复验见[检查合同](../specs/development-workbench.md#发布前预检定向复验与取消)。
 
-CI 在安装 Chromium 或准备数据库前计算范围，调用同一个 `pnpm check`，并取消同分支已过期的运行。仅完整输入与执行条件一致时复用结果；本地与 CI 分别记录。默认无覆盖率门槛。
+CI 在安装 Chromium 或准备数据库前规划。冒烟或单份浏览规格使用一台主机。遇到问题可从 GitHub Actions 的 verify 手动选择模块诊断。日常验证无覆盖率门槛。
 
 `release` 当前只准备 `.medota2/releases/` 下的 Web 产物，并用固定测试数据做启动检查。构建完成钩子在 standalone 复制前移除本地状态、旧构建和测试输出的追踪引用，兼容 Windows 路径；发布复制前再次检查边界，Windows 使用普通文件副本，失败时清理 `app/` 与验收副本。远程部署目标尚未配置。计算引擎、独立部署单元和大型调度按实际需要扩展。详见[开发工作台规范](../specs/development-workbench.md)。
 
