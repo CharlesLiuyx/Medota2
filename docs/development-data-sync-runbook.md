@@ -179,3 +179,12 @@ pnpm storage:clean --restore-sync export               # 从本地归档离线�
 默认7天及每份发布/验证缓存384 MiB阈值可通过`.medota2/storage-policy.json`的syncIdleDays和syncCacheMaxBytes调整。压缩只处理与repository逐字节身份一致的objects/tables，独有文件留原位；同一原始哈希只保存一份gzip，压缩完成会解压核对。payload-archive是持久历史数据，必须与compacted.json一起保留；原同步仓库切换版本后仍能离线恢复。损坏归档不覆盖、不删除原件。
 
 闲置publication-worktree、verified-remote及remote-verification只有成功发布收据、精确HEAD、干净Git状态、无其他本地提交及活动引用时才回收，收据保存在storage-receipts。下次发布需重新构建缓存，远端验证从独立存储重新下载；不会发布、推送、删除远端数据或修改数据库。sources、maps、候选、应用记录和业务备份保持。受保护或无法识别的内容可以超过告警阈值，需按保留理由审阅。
+
+## 对等增量补充
+
+两端使用含下列命令的同版代码、Node、pnpm 和 Git LFS，先确认 `pnpm data:status` 为 in-sync 且目标一致。未提交的交接补丁会显示 code-modified 并返回 2，单独核对补丁、代码差异、目标清单和当前数据库与地图摘要，problems 必须为空。各自使用本机环境和凭据。任意一端都能发起。
+
+1. 运行 `pnpm data:capabilities`、`pnpm data:coverage`、`pnpm data:missing` 与 `pnpm data:tasks`，区分全部缺项和当前节点可做的任务。配置游戏路径见[交接记录](work/7.42a-update.md#地图与增量交接)。
+2. `pnpm data:collect --activate` 按固定来源采集并在本机预览。可用 `--client 7028` 限定版本，`--offline --cache <目录>` 读取保持来源相对路径的缓存。已生成的原生包用 `--client 7028 --native-map <目录>`。只采集可省去 `--activate`，再用 `pnpm data:preview` 启用。检查 failures 和 missing，按实际游戏安装与权限处理。核对地图页面和物品图标。
+3. `pnpm data:publish --incremental --plan` 和 `pnpm sync --incremental --plan` 预览本地相对上次同步的变化。remoteFresh 为 false 表示没有查询远端。确认许可、目标私有仓库、模块和摘要，取得本次推送授权后才执行 `pnpm data:publish --incremental --expect <计划的to摘要>`。另一端用 `pnpm sync --incremental --activate` 获取并启用。双方核对 `pnpm data:coverage` 的 content、activeContent、activeIndex、activeView 和 activeCoverage，检查发布后的 head，根据需要再接收一次。接收方还有本地改动时保留 pending，须另行检查与授权发布。
+4. 操作失败先核对快照与来源，检查本地修改及冲突，保留候选。无需重装或重启工作台，刷新页面即可。正式导入、发布与数据库变更沿用原流程。业务资源只进入已核准的私有仓库。游戏归档、凭据、数据库卷与工作区回执留在原机。

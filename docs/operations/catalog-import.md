@@ -69,7 +69,11 @@ pnpm data:import:unit-assets --portrait-commit f51e568e6ef45e32e1a7d21def805bdd7
 pnpm data:import:item-assets
 ```
 
-从固定Catalog来源读取完整物品身份，再下载Valve Steam static图片；图纸共用原生recipe图标。导入前下载与解码，只有完整批次能更新正式图片指针。stg 可以使用部分图片，缺失原图的物品明确显示缺图。解码或 LoD 校验失败仍中止导入。相同内容重复导入幂等。图片页面路径为 `/valve-assets/item/[key]?v=...&width=64`，运行时只读数据库。CDN构建号未知，不能视作历史客户端原图认证。许可与英雄资产相同；不得因此自动对外发布。
+只读核对全部可见版本可运行 `pnpm exec tsx --conditions=react-server scripts/analysis/audit-item-coverage.ts`。逐版查看定义、编号、附加文本、配装候选、档位、名称和参数缺项、未解析说明、配方引用，以及具有原图与全部三个缩略尺寸的实际图片绑定。输出还含来源文件摘要。新版本导入返回 `itemCoverage`，物品补图返回 `coverage` 和 `missing`。核对缺名字段与新机制后再按[物品合同](../specs/item-catalog.md#参数名称补充)增加对应提交的审阅记录。
+
+原生资源使用上方的 VPK 提取配置和新目录。提取器读取 VPK 旁的 `steam.inf`，检查 ClientVersion，记录 SourceRevision，结束时核对版本文件和 VPK 索引未变化。新增过滤目录 `panorama/images/items/`。同版物品图导入自动尝试该目录，旧版清单或不同客户端跳过原生图片，同构建但修订不符会报错。Windows 操作见[交接记录](../work/7.42a-update.md#windows-物品交接)。
+
+从固定 Catalog 来源读取完整物品身份，缺少原生资源时下载 Valve Steam static 图片；图纸共用原生recipe图标。导入前下载与解码，只有完整批次能更新正式图片指针。stg 可以使用部分图片，缺失原图的物品明确显示缺图。解码或 LoD 校验失败仍中止导入。相同内容重复导入幂等。图片页面路径为 `/valve-assets/item/[key]?v=...&width=64`，运行时只读数据库。CDN构建号未知，不能视作历史客户端原图认证。许可与英雄资产相同；不得因此自动对外发布。
 
 对 6993 和 7028，若 Valve CDN 返回 404，导入器会尝试[已核对的物品图片](../specs/item-catalog.md#图片资产)。原图来自 [Sloppy 固定目录](https://github.com/sikleq/Sloppy/tree/65130868bb4ce54d9403c5adcbab7e25219db271/icons/items)。新增图标须独立核查文件、物品身份和出处。[纹理索引](../repositories/game-tracking-dota2.md#7028-资源核对)只能核对游戏文件路径与 CRC，无法提供像素。若图片不全，修复来源后对原候选重试 `pnpm data:import:item-assets --catalog-version <candidate-id>`，启用前确认完整性及四档图片。已批准的同一候选可重试图片导入，批准记录不替代完整性检查。
 

@@ -323,7 +323,7 @@ v2 使用一个 Hero Catalog dataset version 覆盖 Heroes、Abilities、关系�
 
 ### 11.2 工作流
 
-锁定来源提交和文件摘要后，解析有序 KV、继承、本地化与关系。校验并计算[导入差异](#115-差异报告)，按运行批次暂存数据并生成候选。Catalog 与英雄、技能图片在同一事务内提交。刷新随后按该 Catalog ID 补齐单位和物品图片，单独记录失败并支持重试。
+锁定来源提交和文件摘要后，解析有序 KV、继承、本地化与关系。校验并计算[导入差异](#115-差异报告)，按运行批次暂存数据并生成候选。Catalog 与英雄、技能图片在同一事务内提交。导入返回同提交[物品覆盖报告](../operations/catalog-import.md#物品图标)，来源不可读时报告为空。刷新随后按该 Catalog ID 分别尝试单位和物品图片。上游未变时按完整图片指针重试缺失部分，复用原 Catalog。
 
 刷新进程使用专用 mirror/cache 和 exact-commit detached worktree，不对用户正在使用的相邻 checkout 执行 `pull`、`checkout`、`reset` 或上游脚本。所有上游目录保持只读。受管来源缓存仅在缺少目标commit时按完整SHA执行depth=1、no-tags获取，并为固定commit保留本地引用；不再镜像上游全部分支与历史，已具备目标对象时可离线复用。受管工作树只展开steam.inf、scripts/npc、change_log及中英本地化；Git对象、commit和manifest校验保持完整，未知版本不靠目录推断。已有工作树必须HEAD匹配且无本地修改才可收缩，外部用户checkout不改写。
 

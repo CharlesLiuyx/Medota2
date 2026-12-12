@@ -37,7 +37,7 @@ CATALOG_NOTIFICATION_WEBHOOK_URL=
 pnpm data:diff:catalog --candidate <dataset-version-id>
 ```
 
-当前默认 Catalog 的来源提交未变，且已有单位图片指针和物品图片批次时，刷新返回 `no_change`。物品批次可能只含部分图片。补图时[指定原 Catalog ID](catalog-import.md#物品图标)，避免在另一轮刷新后改到新版本。
+当前默认 Catalog 的来源提交未变，且已有单位和完整物品图片指针时，刷新返回 `no_change`。只有部分物品图时，刷新会复用原 Catalog 重试补图。单位导入失败仍尝试物品，最后汇报失败。导入后用[物品覆盖报告](catalog-import.md#物品图标)核对实际缺项。补图时[指定原 Catalog ID](catalog-import.md#物品图标)，避免在另一轮刷新后改到新版本。
 
 ## Green、Yellow 与 Red
 
@@ -105,3 +105,7 @@ pnpm data:rollback:catalog --to <compatible-dataset-version-id> --reason "<reaso
 2. 网络恢复后复用同一来源锁。摘要不符时先核对提交和本机缓存，在新的受管目录重建并重新验证。外部来源和已被其他任务引用的工作树保持只读。
 3. 事务提交后若补图失败，按[导入手册](catalog-import.md)为同一 Catalog 重试。若通知失败，先复核已有批次与状态，避免重复写入。
 4. 若缺少地图或完整物品资料，按[完整发布检查](../specs/entity-versions.md#存储导入与同步)核对缺项。若发布指针已错误切换，先确认目标与授权，再按[回滚](#回滚)处理。
+
+## 同步准备地图
+
+刷新也会从固定 steam.inf 与 change_log 确定补丁，按[地图图层锁](../../src/data/map/public-layers.v1.json)选择已核对的修订。新补丁先固定公开仓库 HEAD，再逐个尝试该补丁的修订。输出在 `.medota2/map-candidates/<Catalog提交>/<地图提交>/<修订>`。渲染、点位、索引及许可为基础输入，另尝试导航、高度、区域、变化表和营地规则，记录可选文件的 404。候选逐项验哈希，失败可重试。客户端来源未变也检查地图。将新版本设为共享补充前，核对地图 SHA-1、修订、渲染和授权，登记图层锁。缺少同补丁来源时保留缺项。

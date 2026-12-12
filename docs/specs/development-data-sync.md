@@ -185,7 +185,7 @@ schema 完全一致才允许直接应用快照。当前不提供跨 schema 自�
 
 业务表导出保留全部已存Catalog及来源，不仅当前head；运行时来源按每个source snapshot commit核验并交接，地图Collection完整保留。Release索引及端点Diff是只读派生模型，无新增同步表或schema，按[实体版本合同](entity-versions.md)重建。下一次真实更新后仍需核验旧版／新版在目标机器可查及Diff一致。
 
-物品图鉴运行时来源清单新增 `scripts/npc/items.txt`，与Catalog固定commit的单位和本地化一起导出及校验。旧包缺少必要文件时明确标记缺项，不从其他版本补齐。
+物品图鉴运行时来源清单包含 `scripts/npc/items.txt`，并按同提交 Git 树收录存在的 `scripts/npc/neutral_items.txt`、`scripts/npc/npc_ability_ids.txt`、`scripts/npc/npc_popular_items.txt`。与 Catalog 的单位和本地化一起导出及校验，和已登记路径去重。旧包缺少必要文件时明确标记缺项，不从其他版本补齐。
 
 ## 发布候选与执行证据
 
@@ -214,3 +214,11 @@ schema 完全一致才允许直接应用快照。当前不提供跨 schema 自�
 清理独占data-sync锁；显式`storage:clean --scope data-sync`默认只预览，`--apply`执行，`--compact`仅跳过闲置期限和容量条件，仍须全部保护/校验通过。`--restore-sync`按原目录恢复，先验全部压缩内容，再以不可覆盖写入还原；原仓库切换后也可离线恢复。CLI消费归档导出/包前先恢复；自行调用底层API须先使用恢复命令，不能把缺少物化文件当完整bundle交接。
 
 成功publish/lock/apply/sync释放锁后及工作台周期维护时尝试自动回收；失败命令、显式bundle准备、只读status/plan不触发命令收尾回收。自动路径沿用CI与MEDOTA2_AUTO_CLEANUP开关；锁被占用时跳过，不等待或覆盖其他任务。运行命令与恢复例子见[同步手册](../development-data-sync-runbook.md#本地副本清理与恢复)。
+
+## 同一快照上的增量补充
+
+Mac、Windows 和其他工作区都能发起、补充、合并、接收。由客户端版本、SourceRevision、来源 Git 提交、补丁和地图 SHA-1 确定任务身份。基线取代码锁里的快照与清单。按客户端和模块记录数量、证据、文件摘要及所需能力。物品、英雄、技能、命石、单位和关联图片的数据库记录由完整快照管理，模块索引只引用其证据。当前能独立传输公开地图、区域资料、导航、高度、营地表、经过校验的本机地图包及物品缺图。
+
+私有业务仓库的 `modules/v1/<snapshotId>` 分支保存规范化索引和按 SHA-256 寻址的 LFS 指针。双方按共同版本三方合并，首次并发补充时可用同一快照的目录作共同基础。不同模块独立合并，同一模块内容冲突、分支倒退、依赖错配、对象损坏均报错。仅普通快进，发布后通过另一对象库回读核验。文件不从对方的 Git 工作树执行。纯数据分支更新无需代码仓库推送、构建或部署。
+
+本机视图从锁定的地图集合、指定来源 Git 对象和已验模块重新生成。对照基线、逐文件校验、解析地图和视野、导航后原子写入选择文件。仅 stg 开发环境在锁和原集合仍匹配时读取，重新加载页面生效。对等视图另核对 content、view、覆盖数与集合摘要。数据锁、发布门禁、数据库和正式地图集合仍按完整快照合同管理。新 Catalog 或迁移需先建立共同基线。命令见[增量操作](../development-data-sync-runbook.md#对等增量补充)。

@@ -42,7 +42,7 @@ flowchart TD
 | 英雄／技能、单位与物品图片 | PostgreSQL 资产对象、LoD、绑定与各自的指针，见[物品补图](../specs/item-catalog.md#图片资产) | 资产导入器写入，图片路由读数据库                      | 独立资产版本绑定Catalog；来源、图片构建号、转换器分别记录         |
 | 单位定义                   | 所选Catalog固定commit的Git文件                                                              | `readPinnedUnitSnapshot`构建进程内只读模型            | 核对steam.inf与文件checksum；未形成独立数据库Unit Dataset         |
 | 属性与机制证据             | 同Catalog英雄／技能及固定来源单位／物品；代码中审阅过的证据摘录                             | attributes仓库构建最多两版内存索引，分页API及详情读取 | 无独立Dataset／head；文件hash与提交绑定，未知公式待同版引擎验证   |
-| 物品定义                   | 所选Catalog固定commit的items.txt与双语文本                                                  | `readPinnedItemSnapshot`构建只读模型                  | 校验steam.inf，保留文件hash与原文；未持久化独立Dataset            |
+| 物品定义                   | 所选 Catalog 的物品定义、编号、中立池、推荐表与双语文本                                     | `readPinnedItemSnapshot`构建只读模型                  | 校验steam.inf，保留文件hash与原文；未持久化独立Dataset            |
 | 补充语义文本               | 与Catalog来源匹配且通过checksum核对的本地化文件                                             | 展示服务只读补充                                      | 不匹配时只显示可确认内容；完整持久化仍待实施                      |
 | 名称研究补充               | 代码内审阅资源：实体身份、双语名称、证据URL／commit／文件SHA、用途名标记                    | 文本服务与单位／物品只读模型填补缺名，不写业务表      | 只适用声明的source commit；同版文本优先，历史来源不能提供当前玩法 |
 | 地图                       | 所选Dataset文件及provenance；Collection声明版本与默认项                                     | 提取／导入Worker生成新目录，地图服务只读              | 每份底图、实体、地形和来源哈希核对；与Catalog版本独立             |
@@ -66,6 +66,8 @@ flowchart TD
 研究 JSON 由用户保存。复算时重新查证版本与原始字段，重新运行规则，再与有来源的观测逐项比较。原始定义、研究预测和手工观测各自保留。推演结果不参与目录发布、地图版本选择或业务快照同步。具体证据边界见[对局研究](../specs/strategy-research.md)。
 
 ## 跨工作区同步
+
+同一数据锁上的节点通过[私有增量分支](../specs/development-data-sync.md#同一快照上的增量补充)交换模块清单与内容对象。工作台用本机固定来源构建地图和缺图预览，按原地图索引摘要与图片批次限制读取。完整快照单独核验。
 
 ```mermaid
 flowchart LR
@@ -112,4 +114,4 @@ flowchart LR
 
 英雄小地图图标是用途独立的小型内容寻址清单：`hero-minimap-icons.v1.json`只保存Catalog/source commit及官方URL、原图和对象SHA-256；图片和四级LoD仍由`asset_objects`／`asset_blobs`／`asset_variants`保存。显式导入器下载并验证完整英雄集合后事务追加对象，成功后原子写清单；不更改原有头像head。地图只读接口按英雄身份、用途provider及对象hash读取，旧hash仍指向原对象，运行时离线。CDN来源的commit／客户端构建为空。完整业务快照自动包含这些现有表中的对象；新增清单必须和完整业务数据一起交接，只有代码没有图片时显示待补充。该补充不新增schema或数据库迁移。
 
-地图英雄用途投影先按Catalog/source commit读取已有小地图图标引用，并逐文件验Catalog原始hash后解析英雄BoundsHullName，只有同客户端已审阅hull半径可用于占地；地图再引用这份英雄身份投影。来源／查询／覆盖通过验哈希GNV共享原生格原点，底图边界不再决定原生地图格偏移。原生 HUD 图集与单位用途映射按[地图资产合同](../specs/map-explorer.md#v3小地图资产)核对客户端、地图修订和对象哈希。
+地图英雄用途投影先按Catalog/source commit读取已有小地图图标引用，并逐文件验Catalog原始hash后解析英雄BoundsHullName，只有同客户端已审阅hull半径可用于占地；地图再引用这份英雄身份投影。来源／查询／覆盖通过验哈希GNV共享原生格原点，底图边界不再决定原生地图格偏移。原生 HUD 图集与单位用途映射按[地图资产合同](../specs/map-explorer.md#v3小地图资产)核对客户端、地图修订和对象哈希。地图展示层按[7.41f 模板](../specs/map-explorer.md#跨版本地图展示)为相同对象匹配可用图标和组合标题。营地卡合并同图经济与时间表，缺项提供邮件草稿入口。

@@ -1370,7 +1370,8 @@
               2026 年 12 月 12 日，Mac 的 stg 已额外导入 7.42 和 7.42a。客户端
               6993 收录 127 位英雄，7028 新增贝格至友。
               <a href="../work/7.42a-review.md">195 项变化已获批准</a
-              >，召回之石图标待补，7.42 缺同版地图。详见<a
+              >，召回之石图标待补，7.42-v3 已在 Mac
+              的增量预览中启用，完整快照仍缺该图。详见<a
                 href="../work/7.42a-update.md"
                 >收录与缺项</a
               >。
@@ -1660,7 +1661,7 @@
                       <span class="node-type">外部输入</span
                       ><strong>与 Catalog 匹配的文件</strong
                       ><span class="node-summary"
-                        >同一来源提交中的单位、物品定义与本地化文件。</span
+                        >同一提交的单位与物品定义、编号、中立池、推荐表和本地化文件。</span
                       ><span class="node-why"
                         ><b>作用</b>
                         防止单位、物品属性和关联对象来自不同版本。</span
@@ -1690,7 +1691,7 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-detail="名称读取识别Valve的:n键，保留原始键及明确无后缀键的优先级。物品适配器v4另按固定commit＋物品＋字段读取双语参数名称补充，区分同版说明、审阅注释及字段释义；单位与同名异义按对象审阅，未核验机制保留提示。只读模型provenance记录两类名称资源及内容摘要；未审阅身份不自动拆解内部代码。"
+                    data-detail="名称读取识别Valve的:n键，保留原始键及明确无后缀键的优先级。物品适配器v5另按固定commit＋物品＋字段读取双语参数名称补充，区分同版说明、审阅注释及字段释义；单位与同名异义按对象审阅，未核验机制保留提示。只读模型provenance记录两类名称资源及内容摘要；未审阅身份不自动拆解内部代码。"
                     data-files='["src/importers/dota-vpk/unit-adapter.ts", "src/importers/dota-vpk/item-adapter.ts", "src/server/services/game-localization.ts", "src/domain/entity-names.ts", "src/domain/item-parameter-labels.ts", "src/data/item-parameters/supplement.v1.json", "docs/specs/item-catalog.md"]'
                     data-node-id="data-graph-unitparse"
                     aria-pressed="false"
@@ -1789,7 +1790,7 @@
                   <button
                     class="node"
                     data-key="dataset"
-                    data-detail="Collection登记地图，顶栏Release选择有依据的对应地图；旧version URL转换到release。没有覆盖或关联歧义时明确提示，不代用其他补丁。"
+                    data-detail="Collection登记地图，开发预览另按快照校验四版地形、区域、兵线和营地资料。相同对象按 7.41f 模板匹配图标，营地卡展示当前地图的收益、时间和高度。选中后可发邮件申请补全缺项。顶栏Release选择有依据的对应地图；旧version URL转换到release。没有覆盖或关联歧义时明确提示，不代用其他补丁。"
                     data-files='["src/domain/map/schema.ts", "src/server/map/packages.ts", "src/server/services/releases.ts"]'
                     data-node-id="data-graph-mapdata"
                     aria-pressed="false"
@@ -2536,7 +2537,7 @@
                 <button
                   class="node"
                   data-key="person"
-                  data-detail="刷新按当前 stg 身份选库。若来源提交未变且已有单位图片指针及物品图片批次，跳过刷新。是否补齐所有物品图还需核验。"
+                  data-detail="刷新按当前 stg 身份选库。来源未变时按单位和完整物品图片指针跳过已完成的步骤。部分图片会重试。导入报告列出物品编号、名称、参数、配方和中立池覆盖。"
                   data-files='["docs/operations/catalog-refresh.md", "src/workers/stg-data.ts", "src/workers/refresh-catalog.ts", "package.json"]'
                   data-node-id="gates-graph-trigger"
                   aria-pressed="false"
@@ -2760,7 +2761,7 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-detail="包含数据库、图片、固定来源、完整地图集合；发布时内容ID须与验证候选相同。相同快照复用，增量回验只补缺失对象。"
+                    data-detail="私有 Git 的模块分支允许两端增量交换并预览地图和物品补图。完整快照包含数据库、图片、固定来源、完整地图集合。发布时内容ID须与验证候选相同。相同快照复用，增量回验只补缺失对象。"
                     data-files='["src/development/data-sync/publish.ts", "src/development/data-sync/snapshot.ts"]'
                     data-node-id="sync-graph-publish"
                     aria-pressed="false"
@@ -3154,8 +3155,8 @@
                   <button
                     class="node"
                     data-key="entity"
-                    data-detail="图纸、中立物品与附魔都是物品分类；存在于来源不等于当前对局可获得。"
-                    data-files='["src/domain/items.ts", "src/importers/dota-vpk/item-snapshot.ts"]'
+                    data-detail="7.42 与 7.42a 已接入配装。按同版中立池合并各组候选，按来源等级取附魔数值。图纸和历史物品也保留在图鉴。"
+                    data-files='["src/domain/items.ts", "src/importers/dota-vpk/item-snapshot.ts", "src/importers/dota-vpk/item-coverage.ts", "src/importers/dota-vpk/neutral-pool.ts", "docs/specs/hero-inventory.md"]'
                     data-node-id="entity-graph-item"
                     aria-pressed="false"
                   >
@@ -3194,7 +3195,7 @@
                   <button
                     class="node"
                     data-key="entity"
-                    data-detail="7028 候选中 3 件物品可在 CDN 缺图时读取已核对的同名 PNG。原图按固定提交和文件哈希验证，完整图片批次才能启用。顶栏物品位于单位之后；独立物品图片批次绑定Catalog，列表、悬停、详情与配方链接使用原生图标；通用物品Diff待接入。"
+                    data-detail="按构建和修订优先读取原生 VPK 物品图。缺图时尝试 CDN，6993 和 7028 还可按固定清单补 3 件物品。原图按固定提交和文件哈希验证，完整图片批次才能启用。顶栏物品位于单位之后；独立物品图片批次绑定Catalog，列表、悬停、详情与配方链接使用原生图标；通用物品Diff待接入。"
                     data-files='["src/app/items/page.tsx", "src/components/item-catalog.tsx", "docs/specs/item-catalog.md","src/importers/valve-assets/item-supplements.ts","src/workers/import-item-assets.ts"]'
                     data-node-id="entity-graph-itemresult"
                     aria-pressed="false"

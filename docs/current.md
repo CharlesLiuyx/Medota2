@@ -9,7 +9,7 @@
 
 ## 待补图片
 
-- **[stg 与 prd](operations/development.md#开发和线上环境)**　stg 默认 [7.42a／7028](work/7.42a-update.md)，可切到 7.42、7.41f 和 7.41e。[195 项变化](work/7.42a-review.md)已核对并获批准。召回之石原图待补，7.42 缺同版地图。完整发布指针仍为 7.41f，线上未部署。
+- **[stg 与 prd](operations/development.md#开发和线上环境)**　stg 默认 [7.42a／7028](work/7.42a-update.md)，可切到 7.42、7.41f 和 7.41e。[195 项变化](work/7.42a-review.md)已核对并获批准。7.42 和 7.42a 已接入配装。召回之石原图及引擎实测见 [Windows 交接](work/7.42a-update.md#windows-物品交接)，7.42-v3 已在 Mac 的增量预览中启用，完整快照仍缺该图。完整发布指针仍为 7.41f，线上未部署。
 
 ## 待人工审阅
 

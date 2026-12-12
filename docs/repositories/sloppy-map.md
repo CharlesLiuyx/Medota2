@@ -24,7 +24,7 @@
 
 ## 适配边界
 
-独立适配器 `src/importers/dota-map/sloppy.ts` 映射为map-v1，记录2585个静态点位与28个营地边界。来源没有Z和队伍字段，保留未知，不按坐标象限猜阵营；label表达塔级、兵营类型、野怪等级。缺失键／不一致计数／版本冲突失败；未知类和属性保留。此公开适配器不导入来源的高度／导航／视野产物；本机多层原生适配器另行提供7.41f的导航与高度栅格，不能反向赋给7.41e。
+独立适配器 `src/importers/dota-map/sloppy.ts` 映射为map-v1，记录2585个静态点位与28个营地边界。来源没有Z和队伍字段，保留未知，不按坐标象限猜阵营；label表达塔级、兵营类型、野怪等级。缺失键／不一致计数／版本冲突失败；未知类和属性保留。早期公开适配器不导入来源的高度／导航／视野产物；本机多层原生适配器另行提供7.41f的导航与高度栅格，不能反向赋给7.41e。
 
 ## 许可
 
@@ -35,3 +35,11 @@
 见 [地图 Spec](../specs/map-explorer.md)。导入固定commit而非master，每个下载文件记录SHA-256；输出独立目录并原子rename，禁止覆盖现有版本。
 
 7.41f参考包也已按同一固定commit导入；原始4096px图片SHA-256为`3c92e274fc882d5b87fc89332d2390d25f0dc966d3bbd61e28ea76b5d0b8361b`，本机原生Dataset的底图及参考证据来自该包。独立记录render_source和native_source，避免混淆生成者与数据来源。
+
+## 四版地图补充来源
+
+[图层锁](../../src/data/map/public-layers.v1.json)固定 Sloppy 的 [65130868](https://github.com/sikleq/Sloppy/tree/65130868bb4ce54d9403c5adcbab7e25219db271)及各文件 SHA-256。对照 [6993 的清单](https://github.com/SteamDatabase/GameTracking-Dota2/blob/bf272ddd7c8d5df981183a273101476672ff4cc5/manifests/manifest_373301.txt)和 [7028 的清单](https://github.com/SteamDatabase/GameTracking-Dota2/blob/62688d536bdc3e2541998c9ed3feda5ecc447c65/manifests/manifest_373301.txt)，地图 SHA-1 分别匹配 7.42-v3 和 7.42a-v3。7.41e 使用同哈希更新点位源。7.41f 已有原生地形，只按原始 revision 叠加几何资料，保持图标绑定。
+
+GNV 解压后为 320 × 328，格边长 64。高度源为 640 × 656 的单通道 16 位 PNG，最上行为北侧，0 表示缺样，其余减 1024。西南首节点在 (-10240, -10752)，间距 32，栅格边界向西南各扩半格。在 6944 上，GNV 字节相同，按节点对齐的 419840 个高度样本均在原生值四舍五入误差内。其他版本仍需同版实测。七层高度、禁插眼图和地形变化表保留作核对。公开数据按来源条款留在本机，转交前审查再分发许可。
+
+[营地组合表](https://github.com/sikleq/Sloppy/blob/65130868bb4ce54d9403c5adcbab7e25219db271/data/rules/camp_table.json)按营地等级和从 1 起的组合序号匹配。7.42 使用构建 6989 的表，7.42a 使用 6999 的表。悬赏、升级、中文名和拉野提示取各 Catalog 固定提交。组合、强制刷新限制和时间推演按估算展示。7.41e 无匹配表，保留缺项。
