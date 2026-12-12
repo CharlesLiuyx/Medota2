@@ -154,35 +154,25 @@ it("starts below the right edge and keeps a growing card inside the viewport", (
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
   let width = 120;
   let height = 100;
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
-    () => width,
-  );
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
-    () => height,
-  );
   render(<HoverTooltip content="Asynchronous details">Details</HoverTooltip>);
   const anchor = screen.getByRole("button", { name: "Details" });
-  vi.spyOn(anchor, "getBoundingClientRect").mockReturnValue({
-    left: 800,
-    right: 860,
-    top: 600,
-    bottom: 620,
-    width: 60,
-    height: 20,
-    x: 800,
-    y: 600,
-    toJSON: () => ({}),
-  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      return this === anchor
+        ? new DOMRect(800, 600, 60, 20)
+        : new DOMRect(0, 0, width, height);
+    },
+  );
   fireEvent.focus(anchor);
   const panel = screen.getByRole("tooltip");
   expect(panel.style.left).toBe("860px");
   expect(panel.style.top).toBe("626px");
-  width = 240;
+  width = 240.03125;
   act(() => {
     resize();
     vi.advanceTimersByTime(20);
   });
-  expect(panel.style.left).toBe("776px");
+  expect(panel.style.left).toBe("775.96875px");
   expect(panel.style.top).toBe("626px");
   width = 500;
   height = 400;

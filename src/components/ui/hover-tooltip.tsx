@@ -214,10 +214,10 @@ export function HoverTooltip({
     const position = () => {
       const popup = panel.current;
       if (!popup) return;
-      const rect = target.getBoundingClientRect();
-      const width = popup.offsetWidth;
       if (avoidAnchor) popup.style.maxHeight = "";
-      const height = popup.offsetHeight;
+      const rect = target.getBoundingClientRect();
+      // Integer offsets can clip the viewport gutter on fractional text widths.
+      const { width, height } = popup.getBoundingClientRect();
       if (preferLeft && rect.left >= width + 14) {
         popup.style.left = `${rect.left - width - 6}px`;
         popup.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - height - 8))}px`;
