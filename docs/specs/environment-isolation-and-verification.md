@@ -1,6 +1,6 @@
 # Environment Isolation、Test Run Harness 与 Verification Evidence Spec
 
-> 2026-10-06 更新：日常共享开发、可复用测试环境、按需 CI 和 development Web 连接验证方式由 [ADR 0007](../adr/0007-shared-development-workbench.md) 与[开发工作台规范](../specs/development-workbench.md)替代。本文保留完整隔离验证与数据库合同的详细依据；其中每次独占资源、CI 默认全量 verify 的表述仅适用于历史方案或显式独立验证。
+> 库身份、角色权限和连接审计以[环境合同](../architecture/environment-contract-details.md)为准。日常开发和 CI 见[共享工作台](development-workbench.md)。
 
 - 状态：显式隔离验证合同已实现；legacy stack rollout仍需单独精确授权。日常检查由工作台Spec负责。
 - 日期：2026-08-31
@@ -43,7 +43,7 @@
 - 每次显式isolated Integration、E2E或全量verify都生成唯一、不可复用的Run Identity。
 - 每个 Test Run 的 PostgreSQL project、host port、receipt root、Next dist、Web port、Playwright output 和日志目录都由 Harness 分配。
 - Test Run cleanup 只能命中本 run 创建并记录的精确资源；不按前缀、时间或进程名猜测。
-- development 和 local-review 的持久 volume、Compose project、credential receipt 与默认浏览器 origin 分离。
+- development 和 local-review 的持久 volume、Compose project、数据库端口与 credential receipt 分离。
 - test 数据库使用无持久 volume 的 disposable stack；成功或普通失败后销毁，诊断证据仍保留。
 - 自动化 test 默认禁止非 loopback 的网络 adapter；fixture 不读取真实 VPK checkout、不访问 Steam CDN、不发送 webhook。
 - 一次 `pnpm verify` 可复核格式、lint、类型、Unit、build/start smoke、Integration、E2E 与数据库不变量的结果。
@@ -142,18 +142,18 @@ Harness implementation 负责：Run Identity、目录、端口、Compose 生命�
 
 ### 5.3 Data Stack Lifecycle
 
-本地 stack 的生命周期矩阵为：
+以下为本地默认栈与显式隔离测试，资源选择由[生命周期实现](../../src/server/environment/data-stack-lifecycle.ts)负责。独立快照恢复使用 `medota2-sync-<候选 UUID>`、动态数据库端口、独立卷及候选目录。活动租约优先，详见[快照恢复](development-data-sync.md#应用流程)。
 
-| Runtime Environment | Compose project        | 数据存储         | 默认 host port | state root                           | 生命周期                                       |
-| ------------------- | ---------------------- | ---------------- | -------------- | ------------------------------------ | ---------------------------------------------- |
-| development         | `medota2-development`  | 独立持久 volume  | `54321`        | `.medota2/environments/development`  | 显式 start/stop；允许受控 rebuild              |
-| local-review        | `medota2-local-review` | 独立持久 volume  | `54322`        | `.medota2/environments/local-review` | `pnpm local` 幂等准备/启动；rebuild 需精确确认 |
-| test                | `medota2-test-<run>`   | tmpfs/disposable | 动态           | `.medota2/test-runs/<run>/state`     | Harness 独占；结束后销毁                       |
-| production          | 部署 ADR 决定          | 独立持久基础设施 | 无本地默认     | secret/trust adapter 决定            | 本地 Compose 不提供 fallback                   |
+| Runtime Environment | Compose project        | 数据存储         | 默认 host port | state root                           | 生命周期                                     |
+| ------------------- | ---------------------- | ---------------- | -------------- | ------------------------------------ | -------------------------------------------- |
+| development         | `medota2-development`  | 独立持久 volume  | `54321`        | `.medota2/environments/development`  | 显式 start/stop；允许受控 rebuild            |
+| local-review        | `medota2-local-review` | 独立持久 volume  | `54322`        | `.medota2/environments/local-review` | `pnpm stg` 幂等准备/启动；rebuild 需精确确认 |
+| test                | `medota2-test-<run>`   | tmpfs/disposable | 动态           | `.medota2/test-runs/<run>/state`     | Harness 独占；结束后销毁                     |
+| production          | 部署 ADR 决定          | 独立持久基础设施 | 无本地默认     | secret/trust adapter 决定            | 本地 Compose 不提供 fallback                 |
 
 development 与 local-review 必须使用不同 Compose project、volume、port 和 state root。即使 logical database 名相同或兼容性 bootstrap 仍创建额外空数据库，也不能把两个环境的活动数据放在同一 volume。
 
-`pnpm local` / `pnpm dev:local` 是 local-review 的单入口。准备器在 receipt 缺失时 provision，否则只启动原 stack；随后幂等 migration，有 active Catalog 时直接启动 Web，没有 head 时才从配置化只读来源执行首次 Catalog/Asset 导入。它不能把任意 Yellow 当作“首次启动需要”而跳过 Review：只允许在所有 diff 都是 `asset_provider_errors`，且重试资产后英雄/技能绑定与四档 LoD 完整、`generated_fallbacks = mismatches = errors = 0` 时自动批准首个候选。其他 Yellow/Red 必须停止并保留候选供人工审阅。
+应用阶段与数据库用途见[环境合同](../architecture/environment-contract-details.md#runtime-environment)。Web origin 标识浏览器入口，不能替代数据库隔离。
 
 ### 5.4 Verification Evidence
 
@@ -303,6 +303,8 @@ public schema canonical fingerprint
 - 本地与CI日常调用同一 `pnpm check` 规划；本节 `verify` 是显式诊断，不再是CI默认入口。
 
 ## 11. Definition of Done
+
+以下至 §13 记录 2026-08-31 的验收与实施基线。现行工作台地址、测试资源复用与 CI 选择规则见[工作台](development-workbench.md)。
 
 以下勾选记录2026-08-31方案验收；其中日常test命令、CI默认verify及固定独占资源已由ADR0007取代，不能作为当前检查状态。
 

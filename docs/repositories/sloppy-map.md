@@ -1,6 +1,14 @@
 # Sloppy 地图来源
 
-公开可选来源：[sikleq/Sloppy](https://github.com/sikleq/Sloppy)，不属于 Medota2。当前审阅固定提交 `38fb8ef1d16c99c141d0630e5227110fd082b364`，仅下载所选补丁所需的6个文件，原始资产保存在忽略目录。
+公开可选来源：[sikleq/Sloppy](https://github.com/sikleq/Sloppy)，不属于 Medota2。7.41 系列审阅固定提交 `38fb8ef1d16c99c141d0630e5227110fd082b364`，仅下载所选补丁所需的6个文件，原始资产保存在忽略目录。
+
+## 7.42a-v3 候选
+
+[固定提交](https://github.com/sikleq/Sloppy/tree/65130868bb4ce54d9403c5adcbab7e25219db271)包含同一补丁的多个修订。[本次导入](../work/7.42a-update.md)指定 7.42a-v3。按完整修订核对 patch_maps.json、renders.json 和文件名。点位文件仅给出 maps 下以 SHA-1 命名的 VPK，须与该修订索引中的 `a27d1c91d239697784110b09891d354fb764bfd2` 一致。depot 373301 的 manifest `5728774557638329713` 由索引提供。客户端未知，证据级别为来源标注。
+
+[7028 的 depot 373301 清单](https://github.com/SteamDatabase/GameTracking-Dota2/blob/62688d536bdc3e2541998c9ed3feda5ecc447c65/manifests/manifest_373301.txt)记录 manifest `1820998906826197830`，其中 `game/dota/maps/dota.vpk` 的 SHA-1 与该地图修订一致。两份 manifest 编号不同。可据此复核地图内容身份，社区渲染和点位仍保留自己的来源等级。
+
+共 2607 个静态点、28 个营地和 4096 像素 SFM 渲染图。另有 25 个路径或区域对象，经形状校验后计入跳过数，原始数据随包保留。渲染图 SHA-256 为 `6599511e076233f0cbeb4f87122a6a9dea288d3fbdb2edb7516b86899c83ec1c`。
 
 ## 已核对的 7.41e
 

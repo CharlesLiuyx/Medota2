@@ -4,6 +4,8 @@
 - 日期：2026-10-07
 - 关联：[实体版本合同](../specs/entity-versions.md)、[实施任务](../work/entity-version-diff.md)
 
+> **现行适用范围**　统一 Release 和端点 Diff 继续适用。下文“仅完整发布”和指针默认选择适用于发布库，stg 读取候选的范围和缺项处理见[版本可见性](../specs/entity-versions.md#版本可见性)。
+
 ## Context
 
 Catalog是不可变原子目录，地图、图片和客户端证据各自独立。产品仅从current head查询会隐藏历史；直接用补丁号作为全局主键又会误合并多个构建或来源。

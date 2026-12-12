@@ -1,6 +1,6 @@
 # 系统优化 Todo：实体版本化与版本间语义 Diff
 
-状态：**架构与7.41e／7.41f两版真实收录已实施**。更新：2026-10-07。任务标识：`SYS-ENTITY-VERSION-DIFF`。合同见[实体版本](../specs/entity-versions.md)，决策见[ADR0009](../adr/0009-entity-release-read-context.md)。
+状态：**已实现统一版本与 Diff，stg 有四版可供比对**。更新：2026-12-12。任务标识：`SYS-ENTITY-VERSION-DIFF`。合同见[实体版本](../specs/entity-versions.md)，决策见[ADR0009](../adr/0009-entity-release-read-context.md)。
 
 ## 目标与使用场景
 
@@ -78,7 +78,7 @@ Diff 以明确的 `from_version` 与 `to_version` 为边界。任意两个已收
 
 ## 后续接手入口
 
-下一步：在两版真实收录基础上完成跨工作区同步、第三版真实端点及单位／机制扩展验收。
+下一步以[新版收录记录](7.42a-update.md)核对缺项，交接后比较两机的版本清单与相同 Diff 端点，再验收单位和机制覆盖。
 
 主要实现入口：`src/domain/`、`src/domain/catalog-diff.ts`、`src/server/db/schema.ts`、`src/importers/`、`src/server/repositories/`、`src/server/services/`、`src/server/map/`、`src/browser/catalog-replica.ts`、`src/app/`、`src/components/`、`src/development/data-sync/`、`src/workers/` 和 `drizzle/`。这些是预计影响范围；实施前再按实际依赖收敛。
 
@@ -88,4 +88,4 @@ Diff 以明确的 `from_version` 与 `to_version` 为边界。任意两个已收
 
 已落地统一Release索引、顶栏选择、显式历史Catalog读取、页面／链接／搜索／缓存版本保持、结构化端点Diff API及筛选浏览页；复用全量不可变存储，无数据库迁移。实体盘点、身份／覆盖模型与存储决定已形成现行合同。本机组合检查、三版合成验证和真实数据范围见[实施记录](../history/2026-10-07-entity-version-foundation.md)。
 
-下一次实际更新按现有导入／Review／资产门禁生成完整新版，保留旧Catalog与固定来源；完成多Catalog历史浏览与跨工作区同步验收。本机已有7.41e／7.41f两版真实完整Catalog及匹配地图，7.41f为默认；完整收录、审阅与真实Diff见[更新报告](7.41f-update.md)。三版真实数据和跨机器验收仍待完成。独立Unit Dataset、完整机制解析、地图区域稳定身份、重命名／拆分／合并映射仍待实施；这些缺项在比较结果中显式返回。原待实施清单后五项仍包含这些工作，不能以基础架构完成整体目标。
+下一次实际更新按现有导入／Review／资产门禁生成完整新版，保留旧Catalog与固定来源；完成多Catalog历史浏览与跨工作区同步验收。本机已有7.41e／7.41f两版真实完整Catalog及匹配地图，完整发布指针为 7.41f。stg 的[新版本](7.42a-update.md)可直接查看；完整收录、审阅与真实Diff见[更新报告](7.41f-update.md)。三版真实数据和跨机器验收仍待完成。独立Unit Dataset、完整机制解析、地图区域稳定身份、重命名／拆分／合并映射仍待实施；这些缺项在比较结果中显式返回。原待实施清单后五项仍包含这些工作，不能以基础架构完成整体目标。

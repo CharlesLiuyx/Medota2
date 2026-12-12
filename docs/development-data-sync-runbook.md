@@ -1,36 +1,64 @@
 # 开发数据同步运行手册
 
-当前操作接口更新：2026-10-07。目标数据版本读取 [dev-data.lock.json](../dev-data.lock.json)，平台能力、工具版本和已验证范围统一见[环境登记](development-environments.md)。日常使用 `pnpm push` 和 `pnpm sync` 交接代码与完整业务数据。
+[同步协议](specs/development-data-sync.md)规定一致性、快照与恢复边界。[执行规则](../AGENTS.md#并行开发与交接)约束协作与授权。用[交接 Skill](../.agents/skills/medota2-handoff/SKILL.md)选择路径。
+
+## 并行开发与接手
+
+先明确要跟进哪个分支，还是复现某次交接。每台机器独立保留分支、依赖和业务库。开发任务可以停留在不同基线，合并或复验时再对齐指定提交。
+
+跟进当前分支的上游时，按本节执行。保留当前代码或复现历史提交时，使用[分步接入](#新环境接入)。已有工作区可跳过初始化。只做文档或静态检查时，直接按[任务范围](operations/development.md#检查测试与产物)验证。
+
+**先确认本机脚本版本。** 首次使用计划或提交校验时，查看 [sync 入口](../scripts/development/sync.mjs)是否解析 `plan` 和 `expect`。旧脚本会忽略参数直接执行同步。在旧工作区只用 `git status --short --branch`、`git rev-parse HEAD` 与 `git rev-parse "@{upstream}"` 核对本地代码，用下方分步流程接入指定提交。
+
+```sh
+pnpm sync --plan
+pnpm sync --plan --expect <40位代码提交SHA>
+```
+
+这两个计划只读本机 Git。若依赖尚未安装，确认入口支持计划参数后，可直接使用 `node scripts/development/sync.mjs --plan`。比较 `head`、`upstream`、`target`、`ahead`、`behind`、`dirty` 和 `blockers`。`currentLock`、`targetLock` 来自两个提交中的 lock。即使 `dirty` 为假，索引标记也可能隐藏本机 lock 改动。存在 `blockers` 时先核实原因。`remoteFresh: false` 表示上游缓存可能已经过期。输出计划成功时即使有阻塞也返回 0。业务库、目标文件和来源另用数据命令核验。
+
+执行时二选一。跟进所配置的上游运行 `pnpm sync`。交接约定了代码 SHA 时运行 `pnpm sync --expect <40位代码提交SHA>`，刷新后上游顶端必须等于该 SHA。若要复现更早的提交，使用独立 checkout 和分步流程。未指定 SHA 时跟随分支配置，先确认上游确为所需分支。
+
+1. 协调本工作区的写操作，保留未完成的本地工作。已有数据库回执时，确保原库可读。停机库可在原匹配代码下启动 `pnpm dev` 后再检查。有未发布业务数据，特别是即将跨 schema 时，先用原代码 `pnpm data:export` 并记录快照 ID。
+2. 同步要求工作区干净、有分支和跟踪配置，且没有正在进行的合并、变基等 Git 操作。刷新后遇到本地领先、分叉、指定 SHA 不符或缺失目标快照身份时停止。核对上游引用后仅快进至确认的提交，安装冻结依赖。安装和应用前都复核分支、提交、工作树及实际 lock。安装失败时 HEAD 可能已前移。
+3. 数据阶段获取并校验该提交的 lock，保存可导出的本地业务改动，按[恢复规则](specs/development-data-sync.md#应用流程)应用。备份保存在本机。代码变化时请求重启，数据切换时恢复服务。出现异常先查本机 HEAD、活动清单和切换记录，再从失败阶段恢复。
+4. 两端都改过业务数据时，按[基线竞争](specs/development-data-sync.md#并行开发与基线竞争)处理。代码合并后重新核对数据锁、迁移和来源。避免直接拼接两个 lock 或数据目录。
 
 ## 新环境接入
 
-需要 Node ≥22.12、仓库指定的 pnpm、Git、Git LFS、可用的 Docker Compose。支持 Windows 原生 PowerShell；**WSL2 可选，不是项目的强制依赖**。当前Windows实机使用Docker WSL2后端，项目及命令仍运行于原生Windows；其他Docker后端按机器条件核验。云端需要同机 Docker 与持久磁盘，数据库保持 loopback。无需安装完整游戏，也无需手工复制 `.medota2`。完整平台验收限制见下文及[方案](specs/development-data-sync.md)。
+先检查 [package.json](../package.json) 中的 engines 和 packageManager、Git、Git LFS、Docker Compose 及私有数据读取权限。Windows 使用原生 PowerShell，Docker 后端按[平台能力](development-environments.md)选择。云端需有同机受管数据库和合适的存储。完整游戏只在原生取证等任务需要。
 
-以下是首次接入命令；兼容修复已提交并推送。拉取代码后，在干净 checkout 中执行：
+先选定代码提交。在干净 checkout 中核对 HEAD，再执行以下步骤。将工作区名称替换为本机标签，`--profile` 可按实际情况选 `local`、`cloud-vm` 或 `ephemeral`。
 
 ```sh
-git pull --ff-only
-pnpm install --frozen-lockfile
+git rev-parse HEAD
 git lfs version
 docker compose version
-pnpm data:workspace --name GofurWindowsLenovo --profile local
+pnpm install --frozen-lockfile
+pnpm data:workspace --name <本机标签> --profile local
 pnpm data:fetch --repository https://github.com/CharlesLiuyx/Medota2-dev-data.git
 pnpm data:apply --plan
-pnpm sync
-pnpm data:status
 ```
 
-`--repository` 只需首次提供，也可通过忽略的 `.env` 中 `MEDOTA2_DATA_REPOSITORY` 配置。URL 不含密码／令牌；通过 Git credential manager 或 SSH agent 认证。每个工作区有自己的 UUID、数据库身份和端口；名称可重复关联同一机器。第三个工作区使用自己的名称和 `--profile cloud-vm` 或 `ephemeral`，执行相同步骤。
+`--repository` 也可通过本机 `.env` 中的 `MEDOTA2_DATA_REPOSITORY` 配置。凭据交给 Git 凭据管理器或 SSH agent。核对计划中的快照、当前库、表行数、地图及 `unsaved`。确认 HEAD 和 lock 仍与计划一致，已获准切换后执行 `pnpm data:apply`，然后在前台运行 `pnpm dev`。分步操作保留已选定的代码提交。
 
-按命令输出的 origin 打开 `/heroes`、`/abilities`、`/units`、`/map` 与 `/dev/database`。默认端口3000被其他工作区占用时自动选择空闲端口并保存；需要固定端口可在首次 init 时加 `--port 4300`。
+**同机多工作区。** 每份 checkout 初始化自己的 UUID 和依赖。首次登记可指定空闲的 `--port 4300` 等独立端口，自动选端口只反映当时占用。Web 端口与数据库隔离是两件事。默认持久库使用固定 Compose 项目和端口。第二份 checkout 要并行运行真实数据，先应用受管快照以建立独立候选库和租约，再启动工作台。没有隔离库时可共享原工作台或先做静态任务，避免两个目录争用默认栈。保留每个工作区自己的凭据、回执、卷和来源目录。
 
-核验成功的 `data:status` 返回0并显示 `in-sync`。报告包含代码 commit、代码改动状态、目标快照、业务摘要、当前数据库身份及核验时间。另一机器的代码 commit、目标快照和业务摘要应相同，workspace／数据库身份应不同。尚未发布 lock 返回 `unlocked`；存在代码改动返回 `code-modified`，不能误报一致。
+## 交接记录与验收
+
+发送方在任务页或本次交付中提供以下信息。复用已有记录，只更新发生变化的项。
+
+- 任务目标、负责的文件或接口、已完成与下一步。写明代码仓库、分支、完整提交 SHA 和尚未交付的改动。
+- 涉及数据时写明该提交的 [lock](../dev-data.lock.json) 身份、实际数据库和地图摘要、所需 Catalog／来源版本。说明本地新增数据是否已进入可获取的业务快照。
+- 记录环境标签、核验时间、复现命令、通过范围、首次失败和未核验项。使用可访问的证据链接与哈希。凭据、绝对路径及完整本机回执留在原工作区。
+
+接收方保持开发终端运行，在另一终端执行 `pnpm data:status`。该命令读取本机数据并写入核验报告，首次运行可能初始化工作区。按[一致性合同](specs/development-data-sync.md#一致性的定义与版本清单)比较双方报告。确认双方 `state` 均为 `in-sync`、`codeCommit` 为约定 SHA、`target` 匹配代码锁、`current.databaseDigest` 与 `current.mapDigest` 一致、`problems` 为空。另核对上次应用的 `activeSnapshot`，若与当前目标不同，查明本地改动或发布过程。两端应有独立的 workspace、实例及数据库身份。最后用 `pnpm dev` 报告的 origin 浏览任务相关页面，重跑所需验证。
+
+`in-sync` 只表示此次本机内容核验通过。它不会查询另一台机器或刷新远端。状态不一致时命令返回 2，查看 `state` 和 `problems`，区分未准备、缺少 lock 或文件、内容变化、来源缺失、代码修改。数据库不可达或命令失败时先恢复可读条件。浏览页 `/dev/database` 显示上一次核验时间。
 
 下载器在受管 checkout 内配置 LFS 过滤器且跳过钩子安装，使用 `.git/disabled-hooks` 替代 Windows 上会被当作相对目录的 `/dev/null`，读取固定快照时禁用换行转换；不改全局 Git 配置。Windows已通过数据库恢复、重复应用／再导出、ACL与工作台切换；仍不能只凭下载结果宣称 `in-sync`。本机具体工具与限制见[环境登记](development-environments.md)。
 
-## 常用操作
-
-### Windows 原生使用
+## Windows 原生使用
 
 项目通过Node直接执行pnpm入口、私有文件ACL检查、instance归属与进程树管理支持原生PowerShell；脚本环境变量由 `pnpm-workspace.yaml` 的 `shellEmulator` 处理。保持本机身份／权限核验，不复制其他机器的receipt。Docker容器后端按环境能力选择；WSL2不是项目终端的强制前提。
 
@@ -47,14 +75,15 @@ pnpm data:status
 | `pnpm data:apply --plan`                                | 只读检查已缓存目标；缓存缺失先运行 fetch                                    |
 | `pnpm data:apply`                                       | 核验后按组件变化复用数据库或恢复独立候选，切换活动选择                      |
 | `pnpm data:apply --prepare-only`                        | 仅创建并核验候选，当前工作台保持原选择                                      |
-| `pnpm dev:sync`                                         | 核对冻结依赖、应用锁定快照、启动／重启工作台                                |
+| `pnpm dev:sync`                                         | 保留当前 HEAD，备份业务改动、安装冻结依赖并应用 lock                        |
 | `pnpm data:status`                                      | 重新读取完整业务数据和文件依赖，保存带时间的核验结果                        |
 | `pnpm data:export`                                      | 将当前业务状态保存为本机不可变快照，输出内容ID与体积                        |
 | `pnpm data:bundle --snapshot <ID>`                      | 准备精确发布目录，包含 manifest、表分块、对象与 LFS 规则                    |
 | `pnpm data:lock --commit <完整Git提交> --snapshot <ID>` | 验证已发布数据及 LFS 全部可获取后写代码 lock                                |
 | `pnpm data:publish`                                     | 导出当前完整数据，向私有数据仓库发布不可变分支，独立回取校验后更新本地 lock |
 | `pnpm push`                                             | 固定候选、验证代码和数据、普通推送main并确认对应CI                          |
-| `pnpm sync`                                             | 拉取代码和固定依赖、保存业务改动、应用快照；有变化时重启                    |
+| `pnpm sync --plan`                                      | 仅查看本地代码、上游缓存与阻塞条件                                          |
+| `pnpm sync [--expect <SHA>]`                            | 刷新上游、快进、安装依赖并应用数据，详见[接手流程](#并行开发与接手)         |
 
 同步／应用的启动核验只在命令期间持有工作台；已有`pnpm dev`终端跨切换继续等待并接入新实例，没有开发终端时，命令结束自动清理容器、保留业务卷。需要持续预览时运行`pnpm dev`并保持终端打开。
 
@@ -74,7 +103,7 @@ pnpm data:status
 
 ## 发布预览、验证与恢复
 
-浏览检查保留原单项重试用于诊断，但flaky也使门禁失败；须定向修复后重新通过完整发布，不能凭重试成功推进main。
+`pnpm push` 会捕获整个候选，包括新增、修改和删除的文件以及当前业务数据。先查 `git status --short --branch` 和下方计划，逐项核对授权。多个任务混在一起时只在已整合且范围明确的工作区发布。目标由 Git 的远端分支配置决定，核对 `remoteRef` 为 `refs/heads/main`。
 
 ```sh
 pnpm push --plan       # 本地预览范围与检查计划；远端基线尚未刷新，不提交、不上传
@@ -87,7 +116,7 @@ pnpm push --resume     # 只回读已保存提交并续接CI确认，不提交�
 
 入口先按远端完整基线执行静态预检，通过后才保存候选提交、导出数据或创建候选CI。候选通过临时Git index计算完整tree，包含新增、修改、删除文件，捕获时不修改原暂存区。提交前核对分支、HEAD、暂存区和候选内容，保留既有Git hooks，并核对实际提交tree；生成的数据lock必须等于刚刚独立回取核验的结果。检查后、数据发布后和代码推送前再次核对候选及本地环境配置。准备时先导出完整快照并核对固定来源依赖，快照不变时复用本轮导出，但仍独立回取远端内容并重新核对实时数据库及地图摘要；快照变化时重新导出并要求内容ID等于已验证候选。后续编辑或业务变化不会悄悄并入发布。
 
-快照不变时，同一冻结SHA的候选CI（fixture）与本机`pnpm check --base <基线>`（真实数据）并行；两者必须成功。快照变化时`pnpm check --publication --base <基线>`仍先执行fixture，再执行真实数据。CI由core矩阵和按范围估算1至6个浏览分片组成；core按现有static（格式／lint／文档／类型／单元）与runtime（数据库／基准／正式构建及独立启动）在独立主机并行，只生成有所选任务的通道。两通道并集与原core一致，完整共10作业，文档只运行static；失败仍由矩阵及末尾汇总阻塞。每片独立主机与测试库、1个worker，按当前完整用例列表和固定历史耗时在所选分片间统一分配，长用例优先；未知用例仍纳入，test-list回查证明集合一致；同片共用一次fixture准备、受控Web服务与所选范围预热，各任务报告独立。所有所选任务和分片均为必要门禁；定向单片使用`--lane browser --shard 1/6`，不能替代完整CI。main仍先核对同SHA／基线候选证据；直接推送或证据不匹配时执行全部所选检查，候选及直接推送的末尾汇总拒绝缺失／失败／取消门禁；main已验证同SHA／基线成功候选时只保留plan核对，跳过空汇总。文档不会触发浏览器或产品测试库；完整数据交接仍需读取业务状态。通过的静态结果按原指纹规则复用；动态检查重新确认状态。正式构建在加载同一本地环境声明后计算指纹，独立`pnpm release --build-only`通过的产物可在同输入的`push`中复用；指纹保留NODE_PATH搜索顺序并去除pnpm嵌套追加的相同路径，实际路径或其他环境变化仍使证据失效；本机真实浏览最多2个worker，并行构建的自有子进程使用below-normal优先级，以减少与正式编译争抢资源。 CI只读状态查询遇到握手超时、连接或网关传输错误时，先额外重试2次（间隔1秒、2秒）；仍不可用则在首次失败查询起最多60秒内继续回读，保持本机检查运行。仍未知或达到整轮CI期限则阻塞；证书／认证／权限错误及明确门禁失败立即阻塞，写操作不套用重试。收据ciReadEvents记录恢复情况，stage的failureKind区分读取不可用、门禁失败与等待超时。生成数据lock后只补其范围检查。
+如何判断候选、并行检查、CI 读取失败与证据复用见[发布合同](specs/development-data-sync.md#发布候选与执行证据)。任务范围、分片、失败和重试按[工作台检查合同](specs/development-workbench.md#按需验证与-ci)执行。冷构建与定向诊断见[开发手册](operations/development.md#检查测试与产物)。
 
 依赖检查默认`verifyDepsBeforeRun: error`，脚本运行不隐式安装。发现依赖过期后，协调共享工作台，再显式`pnpm install --frozen-lockfile`。发布还检查`node_modules`、包链接与虚拟依赖目录（virtualStoreDir）归属。多个工作区可共用包缓存，每个工作区独立安装依赖；禁止把可写node_modules链接到另一个工作区。并行编辑时先用独立工作区准备候选、独立初始化环境和测试身份，按同步手册消费所需数据；不复制其他工作区的receipt。当前入口检测并阻止候选漂移，不自动搬迁工作区或复制未发布数据库。
 
@@ -99,7 +128,7 @@ pnpm push --resume     # 只回读已保存提交并续接CI确认，不提交�
 
 ## 发布步骤与保留规则
 
-日常交接有两个入口：用户授权发布后运行 `pnpm push`，另一台机器运行 `pnpm sync`。前者固定当前全部未提交内容，保存候选提交（可用 `-m` 指定说明），按远端基线检查；通过后发布完整业务数据、更新并检查lock，按快照状态执行候选并行或完整路径，普通快进main并等待对应提交的verify工作流。失败可能保留本地候选提交和已上传数据，不自动回滚。后者拉取代码和固定依赖，自动保存未导出的本地业务数据，按组件变化应用lock选择的快照。实际数据库摘要、schema与环境一致时复用当前数据库，只切换地图／来源及快照记录；数据库变化时在独立候选批量恢复。代码或数据变化只重启一次；无变化且工作台已运行时不重启，工作台未运行则启动。原数据库与地图包保留，不合并不同快照的业务记录；代码分叉仍使用正常Git协作流程处理。
+失败时可能已经保存本地候选提交或上传私有快照。按[失败恢复](#发布预览验证与恢复)核对收据。接收方按[接手流程](#并行开发与接手)选择目标。
 
 所有环境共享数据库记录、图片、地图集合及其默认版本、底图、导航、高度、来源和许可。快照只使用相对路径；工作区UUID、凭据、端口、进程启动和系统路径属于各机器的兼容层。应用快照会记录原本机地图选择，以共享集合替代该旧选择；以后显式配置一个新的不可变集合才表示新的本地数据编辑，页面与导出使用相同选择。无需手工清理旧.env地图路径。
 
@@ -150,5 +179,3 @@ pnpm storage:clean --restore-sync export               # 从本地归档离线�
 默认7天及每份发布/验证缓存384 MiB阈值可通过`.medota2/storage-policy.json`的syncIdleDays和syncCacheMaxBytes调整。压缩只处理与repository逐字节身份一致的objects/tables，独有文件留原位；同一原始哈希只保存一份gzip，压缩完成会解压核对。payload-archive是持久历史数据，必须与compacted.json一起保留；原同步仓库切换版本后仍能离线恢复。损坏归档不覆盖、不删除原件。
 
 闲置publication-worktree、verified-remote及remote-verification只有成功发布收据、精确HEAD、干净Git状态、无其他本地提交及活动引用时才回收，收据保存在storage-receipts。下次发布需重新构建缓存，远端验证从独立存储重新下载；不会发布、推送、删除远端数据或修改数据库。sources、maps、候选、应用记录和业务备份保持。受保护或无法识别的内容可以超过告警阈值，需按保留理由审阅。
-
-CI诊断可以运行`gh workflow run verify.yml -f profile=full`，或选择`items`、`hero-build`、`map`；默认auto仍按Git改动规划。固定profile只作用于手动诊断，不进入发布复用。每个浏览分片的`phases.jsonl`区分数据库、用例发现、Web准备与回收；与job安装步骤、run任务耗时一起核对。单一明确journeys范围按既有历史耗时、每片约60秒估算1至6片，其余使用6片；所有发现用例仍通过原生列表回查。

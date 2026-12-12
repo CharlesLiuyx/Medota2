@@ -4,53 +4,60 @@
 
 ## 事实归属与更新流向
 
-| 信息                   | 唯一维护位置                                  | 更新触发                                       |
-| ---------------------- | --------------------------------------------- | ---------------------------------------------- |
-| Agent规则与范围声明    | [AGENTS](../AGENTS.md)                        | 协作、授权、接手或验收流程变化                 |
-| 领域术语与模块地图     | [CONTEXT](../CONTEXT.md)                      | 新增概念或职责变化                             |
-| 现状与跨模块可视化总览 | [项目图谱](architecture/project-atlas.html)   | 图中现状、流程、实体、版本或模块关系变化       |
-| 数据流与权威存储       | [数据流](architecture/data-flow.md)           | 来源、存储、消费者或版本关系变化               |
-| 行为与不变量           | 下表对应现行Spec                              | 可见行为或数据合同变化                         |
-| 决策理由与替代范围     | 对应ADR                                       | 架构决定被接受、扩展或取代                     |
-| 活动工作、阻塞、下一步 | [current](current.md)                         | 任务状态变化，替换更新                         |
-| 跨Session任务细节      | `work/`下对应任务                             | 任务需要跨轮次／机器接手；普通小改动无需建文件 |
-| 机器能力与平台限制     | [环境登记](development-environments.md)       | 资源、工具、验证能力或限制变化                 |
-| 操作步骤和副作用       | 对应运行手册                                  | 命令、参数或准备条件变化                       |
-| 可执行命令与依赖版本   | [package](../package.json)、锁文件和脚本      | 实现变更；文档引用，检查其存在性               |
-| 目标业务快照           | [dev-data.lock](../dev-data.lock.json)        | 经授权发布并核验新快照                         |
-| 实际状态与检查结果     | 本机active／manifest、数据库身份合同及run记录 | 执行核验；仓库只保存有基线的结论               |
-| 历史过程及原始审阅     | `history/`、`reviews/`                        | 完成任务／归档旧状态；不冒充当前规则           |
+| 信息                   | 唯一维护位置                                                                                       | 更新触发                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Agent规则与范围声明    | [AGENTS](../AGENTS.md)                                                                             | 协作、授权、接手或验收流程变化                 |
+| 跨机器交接的任务分流   | [交接 Skill](../.agents/skills/medota2-handoff/SKILL.md)                                           | 交接情形或排查顺序变化，命令转到手册           |
+| 领域术语与模块地图     | [CONTEXT](../CONTEXT.md)                                                                           | 新增概念或职责变化                             |
+| 跨模块关系的可视化     | [项目图谱](architecture/project-atlas.html)                                                        | 图中现状、流程、实体、版本或模块关系变化       |
+| 数据流与权威存储       | [数据流](architecture/data-flow.md)                                                                | 来源、存储、消费者或版本关系变化               |
+| 行为与不变量           | 下表对应现行Spec                                                                                   | 可见行为或数据合同变化                         |
+| 决策理由与替代范围     | 对应ADR                                                                                            | 架构决定被接受、扩展或取代                     |
+| 活动工作、阻塞、下一步 | [current](current.md)                                                                              | 任务状态变化，替换更新                         |
+| 跨Session任务细节      | `work/`下对应任务                                                                                  | 任务需要跨轮次／机器接手；普通小改动无需建文件 |
+| 机器能力与平台限制     | [环境登记](development-environments.md)                                                            | 资源、工具、验证能力或限制变化                 |
+| 操作步骤和副作用       | 对应运行手册                                                                                       | 命令、参数或准备条件变化                       |
+| 默认加载入口与检查范围 | [文档输入](../scripts/documentation/inputs.mjs)、[检查规划](../scripts/development/check-plan.mjs) | 客户端加载范围、文件依赖或模块职责变化         |
+| 可执行命令与依赖版本   | [package](../package.json)、锁文件和脚本                                                           | 实现变更；文档引用，检查其存在性               |
+| 目标业务快照           | [dev-data.lock](../dev-data.lock.json)                                                             | 经授权发布并核验新快照                         |
+| 实际状态与检查结果     | 本机active／manifest、数据库身份合同及run记录                                                      | 执行核验；仓库只保存有基线的结论               |
+| 历史过程及原始审阅     | `history/`、`reviews/`                                                                             | 完成任务／归档旧状态；不冒充当前规则           |
 
-更新流向：**实现或核验 → 更新对应权威页及受影响图谱 → current调整任务状态与链接 → 受影响任务按路由重读**。README只维护能力摘要和使用入口，不重复完整合同。用户任务决定授权范围；Spec描述应有行为，代码及检查描述已实现／已验证状态，发现偏差时明确记录并修正。
+每条规则只在责任页定义，其他入口链接到具体章节。先核对现行 Spec、代码与测试，发现差异时区分预期行为、实现和已有证据，再修正偏差。ADR 保留决策当时的理由，在原页注明被替代范围。README 提供使用入口，图谱展示关系。任务状态变化才改 current，交接细节只写对应 work 页。
+
+三类容易混淆的选择分别由[实体版本](specs/entity-versions.md#版本可见性)决定页面可见内容，由[工作台](specs/development-workbench.md#页面数据与计算样例)决定本机读取哪个库，由[同步协议](specs/development-data-sync.md#一致性的定义与版本清单)决定跨机器比较哪些内容。数据库身份与角色权限由[环境合同](architecture/environment-contract-details.md)独立验证。
 
 ## 图谱维护约定
 
 [项目现状与架构图谱](architecture/project-atlas.html)是现行可视化总览的唯一维护源，直接编辑此HTML；`output/`中的旧附件和生成器不再作为维护源。CONTEXT维护稳定术语与模块入口，图谱解释它们如何关联、运转以及当前能力边界；具体行为、字段和不变量仍由对应Spec、数据流文档及ADR负责。冲突必须在同一任务中核对实现与合同并修正，不能保留两套解释。
 
 - **开始时**：配合CONTEXT按任务读取相关图：[资料与缓存](architecture/project-atlas.html#data)、[开发／门禁／交接](architecture/project-atlas.html#workflow)、[实体／版本／模块](architecture/project-atlas.html#entities)。涉及能力或平台状态时读[当前情况](architecture/project-atlas.html#now)及其依据，无需每次展开整份HTML。
-- **变更时**：下层代码、数据模型、Spec、ADR、命令或环境结论改变了图中的能力边界、输入输出、权威存储、缓存、流程门禁、实体关系、版本语义、模块职责或实现入口，必须在同一任务中回写图谱。更新受影响节点的定义、作用、详情、来源文件，相关箭头、图例、正文及核对依据；只改日期或链接不算完成。
+- **变更时**：下层代码、数据模型、Spec、ADR、命令或环境结论改变了图中的能力边界、输入输出、权威存储、缓存、流程门禁、实体关系、版本语义、模块职责或实现入口，必须在同一任务中回写图谱。节点标题、定义、作用和图名只写在可见正文中，详情面板和目录直接读取。用 `data-detail` 补充实现边界，用 `data-files` 指向仓内依据。同步核对相关箭头、图例和正文。
 - **交付时**：Session记录受影响图的ID与回写结果；判定无影响时写明理由。按图下依据核对语义，运行`pnpm docs:check`、`pnpm check`；修改HTML时另做格式、文件链接及相关交互检查。文档静态检查不自动证明图意与实现一致。受影响图未同步，任务不得标为完成。
-- **证据与计划**：数量与验证结果标明时间、代码／数据基线及范围；计划链接任务，实施后同步图谱与状态。当前[实体版本与Diff优化](work/entity-version-diff.md)第一阶段架构已实施，完整多版本数据验收仍待实际更新。
+- **证据与计划**：数量与验证结果标明时间、代码／数据基线及范围；计划链接任务，实施后同步图谱与状态。
 
 ## 按任务读取
 
 国际化、界面文案与语言行为变更先读[全局国际化](specs/global-i18n.md)，游戏来源本地化仍读语义UI。
 
-基础范围：AGENTS、CONTEXT、current、环境登记，以及当前Git状态和相关Session。任务范围卡与扩展条件由AGENTS维护。
+启动顺序见 [AGENTS](../AGENTS.md#开始任务与-context-范围)。下表只列任务需要的增量信息，跨模块时取并集。
 
-| 任务                                                         | 追加读取                                                                                                                                                                      | 验证入口                                      |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| 图鉴UI                                                       | [语义UI](specs/semantic-game-ui.md)、[设计系统](design-system.md)；涉及加载时读[列表](specs/infinite-lists.md)和[缓存](specs/browser-catalog-cache.md)                        | 对应组件及图鉴浏览流程                        |
-| 地图／寻路                                                   | [地图](specs/map-explorer.md)、[本机来源](repositories/local-dota-map.md)或[公开来源](repositories/sloppy-map.md)                                                             | 已有地图算法、导入、组件用例；核对Dataset版本 |
-| 属性图鉴                                                     | [属性](specs/attribute-catalog.md)、[语义UI](specs/semantic-game-ui.md)、[实体版本](specs/entity-versions.md)；机制缺项见[Windows核验](work/attribute-engine-verification.md) | 属性映射、枚举、来源覆盖、公式与浏览流程      |
-| 物品图鉴                                                     | [物品](specs/item-catalog.md)、[英雄物品和状态](specs/hero-inventory.md)、[语义UI](specs/semantic-game-ui.md)、[实体版本](specs/entity-versions.md)                           | 物品适配器、固定来源与浏览流程                |
-| 单位／资产                                                   | [单位](specs/unit-catalog.md)、[资产ADR](adr/0004-database-icon-asset-datasets.md)、所用来源页                                                                                | 单位、资产及相关浏览／数据库检查              |
-| Catalog导入／发布                                            | [Catalog](specs/hero-catalog-v2.md)、[来源](repositories/README.md)、[刷新门禁](adr/0003-catalog-refresh-gates.md)                                                            | 解析、差异、原子发布及数据库约束              |
-| 同步／平台兼容                                               | [同步Spec](specs/development-data-sync.md)、[运行手册](development-data-sync-runbook.md)、[恢复ADR](adr/0008-development-snapshot-restore.md)、环境对应条目                   | 内容一致性、失败恢复及目标平台                |
-| 数据库身份／迁移                                             | [环境合同](architecture/environment-contract-details.md)、[ADR0005](adr/0005-environment-contract.md)、[隔离验证](specs/environment-isolation-and-verification.md)            | 完整数据库合同检查                            |
-| 检查／开发脚手架                                             | [工作台](specs/development-workbench.md)、[ADR0007](adr/0007-shared-development-workbench.md)、[开发手册](operations/development.md)                                          | 检查选择、输入失效、对应组合验收              |
-| [按需检查优化验收](history/2026-10-07-incremental-checks.md) | reference                                                                                                                                                                     | 范围映射、单项重试、静态并行与耗时证据        |
-| 纯文档                                                       | 本索引、该事实权威页及引用方                                                                                                                                                  | `pnpm docs:check`、格式检查；无需产品环境     |
+| 任务                  | 追加读取                                                                                                                                                                      | 验证入口                                      |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| 图鉴UI                | [语义UI](specs/semantic-game-ui.md)、[设计系统](design-system.md)；涉及加载时读[列表](specs/infinite-lists.md)和[缓存](specs/browser-catalog-cache.md)                        | 对应组件及图鉴浏览流程                        |
+| 对局研究              | [推演与观测](specs/strategy-research.md)、[属性](specs/attribute-catalog.md)、[地图](specs/map-explorer.md)                                                                   | 推演已知答案、详情入口与观测复算              |
+| 地图／寻路            | [地图](specs/map-explorer.md)、[本机来源](repositories/local-dota-map.md)或[公开来源](repositories/sloppy-map.md)                                                             | 已有地图算法、导入、组件用例；核对Dataset版本 |
+| 属性图鉴              | [属性](specs/attribute-catalog.md)、[语义UI](specs/semantic-game-ui.md)、[实体版本](specs/entity-versions.md)；机制缺项见[Windows核验](work/attribute-engine-verification.md) | 属性映射、枚举、来源覆盖、公式与浏览流程      |
+| 物品图鉴              | [物品](specs/item-catalog.md)、[英雄物品和状态](specs/hero-inventory.md)、[语义UI](specs/semantic-game-ui.md)、[实体版本](specs/entity-versions.md)                           | 物品适配器、固定来源与浏览流程                |
+| 单位／资产            | [单位](specs/unit-catalog.md)、[资产ADR](adr/0004-database-icon-asset-datasets.md)、所用来源页                                                                                | 单位、资产及相关浏览／数据库检查              |
+| Catalog导入／发布     | [Catalog](specs/hero-catalog-v2.md)、[来源](repositories/README.md)、[刷新门禁](adr/0003-catalog-refresh-gates.md)                                                            | 解析、差异、原子发布及数据库约束              |
+| 同步／平台兼容        | [同步Spec](specs/development-data-sync.md)、[运行手册](development-data-sync-runbook.md)、[恢复ADR](adr/0008-development-snapshot-restore.md)、环境对应条目                   | 内容一致性、失败恢复及目标平台                |
+| 数据库身份／迁移      | [环境合同](architecture/environment-contract-details.md)、[ADR0005](adr/0005-environment-contract.md)、[隔离验证](specs/environment-isolation-and-verification.md)            | 完整数据库合同检查                            |
+| 检查／开发脚手架      | [按需验证与 CI](specs/development-workbench.md#按需验证与-ci)、[ADR0007](adr/0007-shared-development-workbench.md)、[开发手册](operations/development.md)                     | 检查选择、输入失效、对应组合验收              |
+| 版本、Diff 与发布指针 | [实体版本](specs/entity-versions.md)、[ADR0009](adr/0009-entity-release-read-context.md)、[数据流](architecture/data-flow.md)                                                 | 两端版本、缺项、历史地址与默认选择            |
+| 服务密钥              | [OpenDota 配置](specs/opendota-secret.md)                                                                                                                                     | 服务端配置与脱敏                              |
+| 独立分支与跨机器接手  | [交接 Skill](../.agents/skills/medota2-handoff/SKILL.md)、[接手路径](development-data-sync-runbook.md#并行开发与接手)                                                         | 预检、代码与数据目标、各端验证                |
+| 纯文档                | 本索引、该事实权威页及引用方                                                                                                                                                  | `pnpm docs:check`、格式检查；无需产品环境     |
 
 ## 文档清单
 
@@ -58,6 +65,12 @@
 
 | 文档                                                                        | 状态       | 负责内容                                           |
 | --------------------------------------------------------------------------- | ---------- | -------------------------------------------------- |
+| [按需检查优化验收](history/2026-10-07-incremental-checks.md)                | reference  | 范围映射、单项重试、静态并行与耗时证据             |
+| [环境验证归档](history/2026-10-20-environment-evidence.md)                  | historical | 10 月工具版本、工作区与平台验证证据                |
+| [增量单测与范围验证](history/2026-12-12-incremental-tests.md)               | reference  | 用例精简、缓存命中、失败重跑与组合检查证据         |
+| [工程入口与交接验证](history/2026-12-12-engineering-handoff.md)             | reference  | 默认读取量、图谱交互、临时 Git 同步与来源核验      |
+| [开发目录与测试附件验收](history/2026-12-12-development-storage.md)         | reference  | 快速重启、测试附件、历史证据恢复与占用实测         |
+| [前端搜索与配装验收](history/2026-12-12-frontend-audit.md)                  | reference  | 跨图鉴查询、版本对照、配装恢复与排序实测           |
 | [发布耗时分析与优化方案](work/publication-timing-plan-20261019.md)          | reference  | 原发布关键路径、收益估算与最终实测入口             |
 | [CI准备与模块增量验收](history/2026-10-20-ci-incremental.md)                | reference  | 安装／准备／测试拆解、同范围对照与模块映射         |
 | [发布检查优化验收](history/2026-10-20-publication-optimization.md)          | reference  | 读取恢复、取消回收、本机六轮对照与Linux发布实测    |
@@ -90,7 +103,9 @@
 | [无限列表](specs/infinite-lists.md)                                         | active     | 连续加载与分块渲染                                 |
 | [浏览器目录缓存](specs/browser-catalog-cache.md)                            | active     | 派生快照、同步与失效                               |
 | [单位](specs/unit-catalog.md)                                               | active     | 单位模型、头像及缺项                               |
+| [7.42a 字段覆盖](data/attribute-coverage-7.42a-7028.json)                   | reference  | 7028 的根级字段、枚举与物品参数                    |
 | [属性字段覆盖审计](data/attribute-coverage-7.41e-7.41f.json)                | reference  | 两版根级数字字段、枚举字段与物品参数覆盖           |
+| [对局研究](specs/strategy-research.md)                                      | active     | 局面、策略分支、时间推进与实测差异                 |
 | [属性](specs/attribute-catalog.md)                                          | active     | 属性身份、同版引用、官方名称、机制与证据           |
 | [属性机制Windows核验](work/attribute-engine-verification.md)                | active     | 同版客户端来源提取与实验交接                       |
 | [物品](specs/item-catalog.md)                                               | active     | 物品定义、目录、配方与来源边界                     |
@@ -176,6 +191,8 @@
 | [Windows本机发布复验](history/2026-10-09-windows-publication.md)            | historical | Node22组合验收、路径与fixture隔离修复              |
 | [Windows复验任务](work/windows-native-validation.md)                        | active     | 平台失败的接手步骤与解除条件                       |
 | [实体版本与 Diff 优化](work/entity-version-diff.md)                         | active     | 第一阶段实施、后续范围及真实更新验收               |
+| [7.42a 逐项审阅](work/7.42a-review.md)                                      | reference  | 195 项变化、处理与两版游戏原文                     |
+| [7.42a 资料与核验](work/7.42a-update.md)                                    | active     | stg 版本、属性与图片覆盖                           |
 | [7.41f 更新与 VPK Diff](work/7.41f-update.md)                               | active     | 收录、官方说明与真实Diff                           |
 | [7.41e → 7.41f 字段差异](data/vpk-diff-7.41e-7.41f.json)                    | reference  | 固定字段差异及首发后核对                           |
 
@@ -183,6 +200,6 @@
 
 新增、改名或改变职责时更新本表及入站引用；现行文档中的操作命令必须存在。文件级替代关系使用 `superseded-by` 注释，原文说明部分或完整替代范围，检查器验证目标与无环性。
 
-基础Context目标为20 KiB以内，超出时整理事实归属。历史材料和大型HTML按链接取证；本机附件缺失时注明未知并提供复现步骤。历史日期或“通过”不代表当前验收。
+默认上下文由 AGENTS 和 CONTEXT 组成，目标合计 20 KiB 以内。Claude 通过根导入文件读取两者，OpenCode 原生加载 AGENTS 并从配置补读 CONTEXT。历史材料和大型HTML按链接取证；本机附件缺失时注明未知并提供复现步骤。历史日期或“通过”不代表当前验收。
 
-`pnpm docs:check`只检查仓库内结构、链接／标题锚点、文档覆盖、当前命令与客户端引用；不访问外网，不运行文中操作命令，不证明自然语言全部正确。静态检查失败修复后再交付；语义一致性通过相关合同和接手场景人工核对。
+`pnpm docs:check`核对清单与现行 Spec 路由、Skill 入口、客户端引用、链接与锚点、命令和图谱文件。检查只读本地内容，命令参数、实际行为和自然语言仍需按任务核对。静态检查失败修复后再交付；语义一致性通过相关合同和接手场景人工核对。

@@ -8,6 +8,17 @@
 
 它适合做协议、客户端行为和 Source 2 结构的参考；不应被视为完整的 VPK 玩法数据库。独立上游 `dota_vpk_updates` 的 README 明确说明，后者用于补上 GameTracking 已不再跟踪的 `pak01_dir.vpk` 内容。
 
+## 7028 资源核对
+
+[客户端记录](https://github.com/SteamDatabase/GameTracking-Dota2/blob/62688d536bdc3e2541998c9ed3feda5ecc447c65/game/dota/steam.inf)标明 7028 和修订 11335367，与[候选](../work/7.42a-update.md)一致。[纹理索引](https://github.com/SteamDatabase/GameTracking-Dota2/blob/62688d536bdc3e2541998c9ed3feda5ecc447c65/game/dota/pak01_dir.txt)列出以下 `panorama/images/items/` 下的文件。CRC 与大小适用于编译后的纹理。解码后的 PNG 单独验证 SHA-256。
+
+| 资源                            | 字节 | CRC32      |
+| ------------------------------- | ---: | ---------- |
+| `berserkers_hood_png.vtex_c`    | 7716 | `f573e161` |
+| `claszian_timepiece_png.vtex_c` | 7732 | `e59ce6ad` |
+| `nothl_sigil_png.vtex_c`        | 7716 | `06d15e9f` |
+| `stone_of_recall_png.vtex_c`    | 7716 | `376c7034` |
+
 ## 目录结构
 
 ```text

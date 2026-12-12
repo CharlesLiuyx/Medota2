@@ -1,6 +1,6 @@
 # Catalog 与资产导入
 
-本页维护首次来源／图片导入操作。刷新、Review和回滚见[更新手册](catalog-refresh.md)，领域合同见[Catalog Spec](../specs/hero-catalog-v2.md)。导入会创建候选，只有完整Release校验通过才可能提升head；先确定目标环境、来源及授权范围。
+先按[更新手册](catalog-refresh.md#运行合同)核对 stg 目标库。导入按[Catalog 合同](../specs/hero-catalog-v2.md#112-工作流)提交目录和英雄、技能图片，页面按[版本可见性](../specs/entity-versions.md#版本可见性)选择可读版本。
 
 ## 锁定上游数据
 
@@ -18,7 +18,7 @@ pnpm data:import:catalog --lock <lock-file>
 pnpm data:import:catalog
 ```
 
-本机真实预览使用 `pnpm data:import:catalog:preview --lock <lock-file> --no-promote --download-missing`，仍保留 Yellow Review。其 importer_version 追加当前代码／依赖指纹，修改实现会形成不同候选。正式导入要求 Medota2 checkout 干净，使 `importer_version` 能准确标识转换代码。分支名和目录时间戳都不能替代 source lock。
+记录导入返回的 `runId`、`catalogVersionId` 和 `sourceCommit`，通过导入记录核对[转换代码指纹](../specs/hero-catalog-v2.md#103-版本与幂等)。为指定提交补图时，把该 ID 传给下方各图片导入命令的 `--catalog-version` 参数。省略参数会选择 stg 默认版本。日常跟随上游并一起准备图片时使用[手动刷新](catalog-refresh.md#手动刷新)。
 
 受管来源缓存按固定commit浅获取，工作树仅展开NPC、版本文件及中英本地化；固定Git对象仍可读取完整该版文件树。首次获取需要网络，已缓存提交的再次准备可离线完成。旧缓存有未提交修改时拒绝收缩；先保存并核对，不自动覆盖。现有用户配置的外部来源仓库保持只读。
 
@@ -53,34 +53,38 @@ pnpm data:audit:assets
 ## 单位头像
 
 ```bash
-pnpm db:migrate
 pnpm data:import:unit-assets
-# 当前本机真实数据预览；额外从固定 ReDota 提交导入模型截图
-pnpm db:migrate:local
-pnpm data:import:unit-assets:local --portrait-commit f51e568e6ef45e32e1a7d21def805bdd7604568b
+# 可选，额外从固定 ReDota 提交导入模型截图
+pnpm data:import:unit-assets --portrait-commit f51e568e6ef45e32e1a7d21def805bdd7604568b
 ```
 
 默认下载 Valve Steam CDN 单位头像；`--portrait-commit` 启用可选 ReDota 模型截图，必须给出完整 Git commit。`--reuse-portraits` 保留同一 Catalog 和补充来源提交已有的独立／共用头像，只重新处理其余条目；不加此参数会重新下载。下载失败不切换资产 head；所有单位都有独立头像、共用头像、关联技能图标或缺图的明确记录。页面 `/valve-assets/unit/[key]?v=...&width=64` 只读取数据库。图片版本与 Catalog 绑定，但 CDN / 社区截图的游戏构建号未经确认。原始图片保存在本机数据库，不写入仓库；外部发布前仍需审查 Valve 资产许可。详细来源见 [ReDota 审阅](../repositories/redota.md)。
 
-`--catalog-version <UUID>` 可为指定历史或待审候选准备单位头像；Red／rejected 候选拒绝处理。不指定时使用当前 head。候选图片准备不批准或提升 Catalog，公开入口仍只读取已发布版本。
+`--catalog-version <UUID>` 可为指定历史或待审候选准备单位头像；Red／rejected 候选拒绝处理。准备图片不会批准或提升 Catalog。
 
 ## 物品图标
 
 ```bash
-pnpm db:migrate
+# 默认当前版本，历史版本可指定 --catalog-version <UUID>
 pnpm data:import:item-assets
-# 本机真实预览，默认当前Catalog；历史版本使用 --catalog-version <UUID>
-pnpm db:migrate:local
-pnpm data:import:item-assets:local
 ```
 
-从固定Catalog来源读取完整物品身份，再下载Valve Steam static图片；图纸共用原生recipe图标。导入前下载与解码，完整批次才事务写入并提升物品资产head；任一图片缺失或LoD不完整均失败。相同内容重复导入幂等。图片页面路径为 `/valve-assets/item/[key]?v=...&width=64`，运行时只读数据库。CDN构建号未知，不能视作历史客户端原图认证。许可与英雄资产相同；不得因此自动对外发布。
+从固定Catalog来源读取完整物品身份，再下载Valve Steam static图片；图纸共用原生recipe图标。导入前下载与解码，只有完整批次能更新正式图片指针。stg 可以使用部分图片，缺失原图的物品明确显示缺图。解码或 LoD 校验失败仍中止导入。相同内容重复导入幂等。图片页面路径为 `/valve-assets/item/[key]?v=...&width=64`，运行时只读数据库。CDN构建号未知，不能视作历史客户端原图认证。许可与英雄资产相同；不得因此自动对外发布。
 
-已应用业务快照的工作区新增迁移后，先 `pnpm data:export` 保存完整本机新状态，再用 `pnpm data:apply --root .medota2/data-sync/export --snapshot <ID>` 选择刚导出的同内容快照；核对 `reusedDatabase=true`，然后 `pnpm dev:restart`。这会保存新schema和资源清单，不会发布或改写远端lock；旧代码仍应搭配旧快照。不要手改active记录。
+对 6993 和 7028，若 Valve CDN 返回 404，导入器会尝试[已核对的物品图片](../specs/item-catalog.md#图片资产)。原图来自 [Sloppy 固定目录](https://github.com/sikleq/Sloppy/tree/65130868bb4ce54d9403c5adcbab7e25219db271/icons/items)。新增图标须独立核查文件、物品身份和出处。[纹理索引](../repositories/game-tracking-dota2.md#7028-资源核对)只能核对游戏文件路径与 CRC，无法提供像素。若图片不全，修复来源后对原候选重试 `pnpm data:import:item-assets --catalog-version <candidate-id>`，启用前确认完整性及四档图片。已批准的同一候选可重试图片导入，批准记录不替代完整性检查。
+
+遇到旧快照与当前 schema 不匹配，按[同步运行手册](../development-data-sync-runbook.md)核对迁移兼容性与恢复路径。
 
 ## 完整版本收录
 
-未来版本更新统一收录全部产品实体。Catalog和英雄／技能图片完成后，按上节为候选准备单位图片状态和完整物品图片，并准备同补丁完整地图Collection；缺项候选继续隐藏。`data:promote:catalog`再次核对固定来源、英雄／技能／命石／关系／双语文本、完整单位／物品身份与图片状态、地图和资源校验，再应用原有Review和覆盖率门禁，详见[实体版本合同](../specs/entity-versions.md)。
+按[完整发布条件](../specs/entity-versions.md#存储导入与同步)核对候选。补图时始终指定同一 Catalog，保留原有肖像来源参数，另行准备[同补丁地图集合](../specs/map-explorer.md#建立可选择的版本集合)。
+
+```bash
+pnpm data:import:unit-assets --catalog-version <dataset-version-id> --reuse-portraits
+pnpm data:import:item-assets --catalog-version <dataset-version-id>
+```
+
+记录缺项、审核结果和图片批次。审阅、提升及目标库选择见[更新手册](catalog-refresh.md#运行合同)。
 
 ## 英雄小地图图标
 

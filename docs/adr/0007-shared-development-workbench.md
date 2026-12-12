@@ -5,6 +5,10 @@
 - 依据：用户批准的[开发脚手架方案](../reviews/development-scaffold-review-2026-10-06.html)
 - 替代：ADR 0006 中日常每次验证独占全部资源、CI 默认全量 verify 的要求；ADR 0005 中本地开发 Web 每次借用连接都执行完整身份审计的要求。
 
+## 现行适用范围
+
+同一 checkout 内的协作按[并行开发规则](../../AGENTS.md#并行开发与交接)执行。独立分支和跨机器协作遵循 [ADR 0008](0008-development-snapshot-restore.md)。下文固定端口、独立预览、启动时检查全部图片及跨任务复用测试库属于先前方案。现行 stg 共用一个工作区入口，按[工作台合同](../specs/development-workbench.md#页面数据与计算样例)选库，按[实体版本](../specs/entity-versions.md#版本可见性)选择数据，测试库仅在批次内复用。
+
 ## 决定
 
 单人使用多个 AI Session 时，默认共用工作目录、分支、开发 Web、编译缓存和选定的本机数据库。`pnpm dev` 启动或连接同一个 3000 工作台。日常预览优先读取已有 local-review 真实 Catalog 与资产，没有真实环境时才使用 development 样例；可由 `MEDOTA2_WORKBENCH_DATA` 显式选择。真实预览启动时检查资产覆盖，小样例单独重算，不替换页面数据。开发状态与小样例结果直接显示在当前业务页面；Next.js 负责界面热更新，独立计算进程负责样例重算。保存合并触发，旧任务不能覆盖新结果。

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Medota2 开发交接"
+  short_description: "核对工作区、代码提交和业务快照，按任务选择并行开发或接手流程"

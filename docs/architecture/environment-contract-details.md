@@ -1,12 +1,12 @@
 # 数据库环境合同与身份模型
 
-> 2026-10-06 更新：日常共享开发、可复用测试环境、按需 CI 和 development Web 连接验证方式由 [ADR 0007](../adr/0007-shared-development-workbench.md) 与[开发工作台规范](../specs/development-workbench.md)替代。本文保留完整隔离验证与数据库合同的详细依据；其中每次独占资源、CI 默认全量 verify 的表述仅适用于历史方案或显式独立验证。
+> [ADR 0007](../adr/0007-shared-development-workbench.md#现行适用范围)规定同一工作区共享开发服务。[隔离 Spec](../specs/environment-isolation-and-verification.md)维护数据库栈、独立测试与证据规则。
 
 本文只维护数据库环境、身份和权限合同。项目词汇由[CONTEXT](../../CONTEXT.md)维护，跨模块数据流由[数据流文档](data-flow.md)维护；操作步骤见[开发手册](../operations/development.md)。
 
 ## 产品上下文
 
-Medota2 是本地优先、以来源可追溯和原子版本为核心的 Dota 2 数据产品。当前已实现的主链路是：从固定 `dota_vpk_updates` 快照构建不可变 Hero Catalog，为该 Catalog 构建独立的 Asset Dataset，并由 Next.js Web 从 PostgreSQL 的 current head 查询和展示。
+应用阶段取 stg 或 prd，数据库用途与操作权限由本合同决定。页面层在数据库身份验证通过后按[版本可见性](../specs/entity-versions.md#版本可见性)选取 Catalog。
 
 环境身份与数据版本身份是两条正交轴：环境回答“进程正在哪里运行、允许做什么”，数据版本回答“页面或任务正在使用哪一份来源与转换结果”。任何 source commit、Catalog UUID、asset manifest 或数据库名都不能单独替代环境身份。
 
@@ -34,16 +34,16 @@ Medota2 是本地优先、以来源可追溯和原子版本为核心的 Dota 2 �
 
 **Runtime Environment** 描述一个进程所在的运行边界及其操作策略，取值固定为：
 
-| 值             | 含义                                                                                    |
-| -------------- | --------------------------------------------------------------------------------------- |
-| `development`  | 开发者可写、可重建的沙箱；不承载线上 current head。                                     |
-| `test`         | 自动化验证环境；Worker 只开放测试合同内的 `fixture`，不开放真实数据 `import`。          |
-| `local-review` | 本机审阅环境，可保存真实来源或 production-snapshot 数据；默认不是可随意清空的开发沙箱。 |
-| `production`   | 对外或正式运行环境；必须显式配置，不能由 `main`、`NODE_ENV=production` 或缺省值推断。   |
+| 值             | 含义                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------- |
+| `development`  | 开发者可写、可重建的沙箱；不承载线上 current head。                                   |
+| `test`         | 自动化验证环境；Worker 只开放测试合同内的 `fixture`，不开放真实数据 `import`。        |
+| `local-review` | stg 使用的受管游戏库，保留已有真实数据和独立回执，重建须精确确认。                    |
+| `production`   | 对外或正式运行环境；必须显式配置，不能由 `main`、`NODE_ENV=production` 或缺省值推断。 |
 
 一个进程只声明一个 Runtime Environment。完成初始化后，修改 `process.env` 不能让同一进程或已建立的连接池切换环境。
 
-共享工作台通常使用 `http://127.0.0.1:3000`，可以读取development或local-review数据；独立local-review入口为3001。已初始化workspace以其origin为准。显式隔离Harness为每run分配origin，日常受管测试由共享runner选择。origin隔离浏览器存储而不能证明数据库身份；Cookie不按端口分区，未来环境敏感Cookie必须按用途命名或使用不同host。
+stg 通过同一工作区 origin 提供页面，按[工作台选库](../specs/development-workbench.md#页面数据与计算样例)使用 development 或 local-review。prd 绑定 production 和 live-production。隔离测试由 Harness 分配 origin。端口不足以证明数据库身份。Cookie 不按端口分区，环境敏感 Cookie 需按用途命名或使用不同 host。
 
 ## Data Class
 

@@ -4,6 +4,8 @@
 - 日期：2026-08-30
 - 关联：[Hero Catalog v2 Spec](../specs/hero-catalog-v2.md)
 
+> **现行适用范围**　原子目录与事务边界继续有效。下文关于默认版本和已发布历史查询的描述适用于发布库，stg 读取范围见[版本可见性](../specs/entity-versions.md#版本可见性)。
+
 ## Context
 
 英雄 MVP 使用独立的 `heroes` dataset head。v2 同时引入 Ability、Hero/Ability 关系、Facet、本地化和资产引用。如果这些实体分别提升，页面可能在一次更新中读取到不同补丁的数据，形成 patch tearing。

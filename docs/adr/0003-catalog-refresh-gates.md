@@ -4,6 +4,8 @@
 - 日期：2026-08-30
 - 关联：[Hero Catalog v2 Spec](../specs/hero-catalog-v2.md)
 
+> **现行适用范围**　保留三级分类、人工审阅和回滚审计。下文 Green 自动提升的决定已由[现行门禁](../specs/hero-catalog-v2.md#114-三级发布门禁)取代。导入、记录 Review 和提升发布指针各自独立，stg 的可读范围见[版本可见性](../specs/entity-versions.md#版本可见性)。
+
 ## Context
 
 Dota 2 更新既包含普通数值变化，也可能改变 KeyValues 形态、ID、文件 selector 和关系。所有变化自动上线会放大未知 schema 风险；所有变化人工处理又无法快速跟随游戏版本。

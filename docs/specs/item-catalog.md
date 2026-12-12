@@ -16,11 +16,11 @@
 
 ## 来源与版本
 
-复用所选已发布Catalog元数据，从固定commit的Git对象读取 `scripts/npc/items.txt` 和同提交双语abilities本地化，先校验数据库记录的steam.inf checksum。读取根目录与单位来源一致；不读取工作树改动，不联网请求最新资料。
+按[可见版本](entity-versions.md#版本可见性)选择 Catalog，从其[固定来源](../architecture/data-flow.md#固定来源读取)读取 `scripts/npc/items.txt`、双语技能本地化和可选的 `scripts/npc/neutral_items.txt`。
 
 物品是独立领域实体及只读模型，定义暂未持久化独立Item Dataset，图片另有独立资产批次。`item-snapshot.ts`最多缓存两版，保留完整原始KV、未知字段、文件hash、source_repository、source_commit、source_path、client_version、imported_at、导入器及schema版本；imported_at表示只读模型构建时间。重复身份、异常定义和空定义直接报错，不能被伪装成空目录。
 
-名称识别来源中的`:n`键；仍缺失的历史、图纸和辅助名称使用按source commit限定的审阅资源，并将资源ID／内容摘要记入provenance。当前每版76个原缺名身份已补齐，2个未启用定义显示用途名标记；同版效果与数值仍由原定义提供。来源优先、证据与非正式名称规则见[名称补充](semantic-game-ui.md#经过审阅的名称补充)。
+名称识别来源中的`:n`键；仍缺失的历史、图纸和辅助名称使用按source commit限定的审阅资源，并将资源ID／内容摘要记入provenance。[7.41e／7.41f 名称盘点](../history/2026-10-07-name-enrichment.md)记录了这两版的补充结果，同版效果与数值仍由原定义提供。来源优先、证据与非正式名称规则见[名称补充](semantic-game-ui.md#经过审阅的名称补充)。
 
 ### 参数名称补充
 
@@ -38,9 +38,11 @@
 
 ## 图片资产
 
-列表、悬停、详情及合成组件都使用原生图片，保持88:64容器与原图比例。图片按所选Catalog读取独立 `item_asset_heads`，URL携带不可变图片批次 `v`；浏览器只请求本机数据库图片服务，离线运行不访问CDN。加载失败明确显示图片待补充。
+列表、悬停、详情及合成组件都使用原生图片，保持88:64容器与原图比例。图片按所选 Catalog 优先读取独立 `item_asset_heads`，URL携带不可变图片批次 `v`；浏览器只请求本机数据库图片服务，离线运行不访问CDN。加载失败明确显示图片待补充。
 
-导入器按物品内部名解析Valve Steam static物品图标；ItemRecipe图纸共用原生recipe图标并标记shared_icon，其余标记icon。任何图片缺失使整批失败，禁止生成替代图凑覆盖。保留URL、内容hash、来源、导入时间与转换版本，CDN的source_commit/client_version均为空，不声称与玩法构建一致。
+导入器按物品内部名解析Valve Steam static物品图标；ItemRecipe图纸共用原生recipe图标并标记shared_icon，其余标记icon。完整批次缺图时拒绝发布。stg 对从未发布的版本可保存部分图片，记录全部预期键和实际缺失键。完整图片批次优先，部分图片只对 stg 可见，不写入完整批次指针。保留URL、内容hash、来源、导入时间与转换版本，CDN的source_commit/client_version均为空，不声称与玩法构建一致。
+
+6993、7028 仅在 Valve 返回 404 时，才按[补充清单](../../src/importers/valve-assets/item-supplements.ts)为 3 个指定物品读取固定 Git 提交中的同名 PNG。校验完整文件 SHA-256、88×64 尺寸与图片格式，拒绝跳转、错误内容和未核对的来源。受限网络中保持禁用。每个图片对象保留实际来源、提交和内容摘要，批次中另存补充来源列表。来源提取时使用的客户端版本未知，图片版本和玩法版本独立。
 
 迁移0011新增独立物品资产批次、绑定及按Catalog的head；复用asset_objects/blobs/variants。批次保留全部源身份，提升时校验身份集合、四级LoD与覆盖退化；worker只能追加，head由受审函数修改，重复导入相同内容复用同一批次。同步快照包含三张新表与head。
 

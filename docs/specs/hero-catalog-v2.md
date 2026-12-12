@@ -1,39 +1,17 @@
 # Hero Catalog v2：英雄、技能、资产与更新管线 Spec
 
-> 状态：Catalog 数据合同已实现；Phase 0–6为2026-08-31历史验收。当前页面由语义UI、列表与缓存Spec维护。
->
-> 合同整理：2026-10-07；历史审计基线保持原日期。
->
-> 目标版本：Medota2 Hero Catalog v2
->
-> 前置版本：[英雄元数据显示 MVP 功能 Spec](hero-metadata-mvp.md)
->
-> 全局列表合同：[全局 List 无限滚动与上 7× / 下 10× 预加载 Spec](infinite-lists.md)
-
 ## 1. 文档目的
 
-本文定义 Medota2 从“英雄元数据 MVP”演进到“英雄与技能目录”的产品、数据与工程合同，覆盖：
+本文维护英雄与技能的规范来源、原子目录、图片绑定、差异审阅和更新门禁。它取代[英雄 MVP](hero-metadata-mvp.md)的目录合同。Phase 0–6 仅记录 2026-08-31 的验收基线。
 
-- 参考 Liquipedia Dota 2 Heroes Portal 的信息架构，建立可复用的 Design System；
-- 从唯一规范来源接入完整 Heroes 与 Abilities 数据，并保留可复现 provenance；
-- 支持简体中文、英文，并为继续增加语言预留稳定模型；
-- 从本地 Valve 客户端资源读取英雄与技能图标，生成多层 LoD 并以独立资产数据集存入 PostgreSQL；
-- 建立发现、锁定、导入、差异审查、发布和回滚管线，使游戏更新后可以快速、安全地刷新数据。
-
-本文同时作为实现合同与验收记录。Hero Catalog v2 已落地；本文中与旧 MVP 冲突的 Catalog 合同取代[英雄元数据显示 MVP 功能 Spec](hero-metadata-mvp.md)中的对应范围。
-
-全产品 List 的加载与渲染以[全局 List 无限滚动与上 7× / 下 10× 预加载 Spec](infinite-lists.md)为更高优先级合同；它取代本文涉及分页、页码 URL 或一次性 DOM 全量渲染的旧条款，Hero Catalog 其余领域、来源和版本边界保持不变。
-
-> 2026-10-06 界面更新：英雄与技能的产品展示以[语义化游戏图鉴](semantic-game-ui.md)为准，取代本文旧版 Raw、Provenance、内部名称可见及详情原始表格条款。存储、审计、发布与来源边界继续有效。目录保持无限滚动；有限的英雄技能、天赋树和技能数值直接展开。
+版本可见性与完整发布条件由[实体版本](entity-versions.md#版本可见性)维护。玩家页面、筛选和加载规则见[查询与页面合同](#13-查询与页面合同)。
 
 ## 2. 已确认决策
-
-本轮 Review 已确认以下决策：
 
 1. 接入全部 Ability 定义。产品默认展示当前英雄直接绑定的内容，历史、遗留、辅助、升级授予及未绑定定义仍可查询和审计。
 2. 首期界面支持 `zh-CN` 与 `en`，存储和 API 不写死双语列，为其他 locale 扩展做好准备。
 3. 自用场景允许使用 Valve 英雄与技能资产。资产从用户本地 Dota 2 客户端的只读 VPK 内容或其提取缓存获取，二进制与 LoD 存入 PostgreSQL；完整 VPK、提取缓存和批量资产不提交进 Git。
-4. 更新发布采用三级门禁：Green 自动发布；Yellow 生成候选版本并等待人工 Review；Red 阻止发布。失败时继续提供上一有效版本。
+4. stg 导入与完整发布分别执行。以下审阅和发布指针规则约束完整发布。
 
 ## 3. 术语与命名
 
@@ -45,7 +23,7 @@
 | 技能集合       | `Abilities`                 | 单数领域实体为 `Ability`；数据库表为 `abilities`，不使用产品自造的 `skills` |
 | 英雄与技能关系 | `HeroAbilityBinding`        | 表达技能槽、天赋、升级授予、Facet 等关系，不把“定义存在”误判为“当前可用”    |
 | 目录数据版本   | `HeroCatalogDatasetVersion` | Heroes、Abilities、关系和本地化共享的不可变版本                             |
-| 当前版本指针   | `hero_catalog` head         | 所有目录页面在同一个原子快照上查询，避免英雄与技能版本撕裂                  |
+| 目录发布指针   | `hero_catalog` head         | 由提升与回滚事务切换，指向一个完整发布的 Catalog                            |
 | 图标资产版本   | `AssetDatasetVersion`       | 绑定到具体 Catalog、可独立迭代的不可变图片 manifest                         |
 | 图标资产指针   | asset dataset head          | 每个 Catalog dataset 当前采用的完整 Hero/Ability 图标集合                   |
 
@@ -294,7 +272,7 @@ Hero Catalog promotion/rollback 必须先确认目标 Catalog 已有匹配且完
 
 ### 10.1 共享版本边界
 
-v2 使用一个 Hero Catalog dataset version 覆盖 Heroes、Abilities、关系、Facet 和本地化。所有规范外键都带 `dataset_version_id`，默认入口由 `dataset_heads('hero_catalog')` 选择；显式历史查询选择已发布Catalog，按[实体版本合同](entity-versions.md)读取完整状态。
+v2 使用一个 Hero Catalog dataset version 覆盖 Heroes、Abilities、关系、Facet 和本地化。所有规范外键都带 `dataset_version_id`。默认选择和显式版本查询遵循[版本可见性](entity-versions.md#版本可见性)。
 
 不能分别提升 heroes head 和 abilities head；否则 Hero 页面可能指向一个版本，而 Ability 关系指向另一个版本。
 
@@ -303,7 +281,7 @@ v2 使用一个 Hero Catalog dataset version 覆盖 Heroes、Abilities、关系�
 | 表                              | 职责                                                                      |
 | ------------------------------- | ------------------------------------------------------------------------- |
 | `hero_catalog_dataset_versions` | 共享不可变目录版本、来源快照、转换/schema 版本和校验状态                  |
-| `dataset_heads`                 | `hero_catalog` 当前版本指针                                               |
+| `dataset_heads`                 | `hero_catalog` 发布指针                                                   |
 | `heroes`、`hero_roles`          | 继承 MVP 的 Hero 规范字段和角色                                           |
 | `abilities`                     | Ability 版本内身份、稳定 typed projection 和派生状态                      |
 | `ability_id_mappings`           | internal name 与可空、非唯一数值 ID 的来源映射                            |
@@ -330,6 +308,7 @@ v2 使用一个 Hero Catalog dataset version 覆盖 Heroes、Abilities、关系�
 
 - 来源快照身份继续使用 repository、commit 和按路径排序的原始文件 manifest checksum。
 - Catalog 幂等键至少包含 `source_snapshot_id + importer_version + target_schema_version + selector_version`。
+- stg 的 `importer_version` 绑定构建身份和[工作树指纹](../../src/config/build-identity.ts)。同一提交上未提交的转换代码或依赖变化也能区分候选。
 - Asset dataset 以 Catalog version、资产 manifest、provider version 和 LoD policy version 建立独立幂等身份；ClientVersion 作为来源信息记录并反映在对象/manifest 身份中，不影响玩法 dataset 身份。
 - 同一幂等键重复运行返回既有候选/成功版本，不复制记录。
 - Catalog 与 asset 的旧成功版本默认保留；回滚或图片迭代只移动各自的 head，不重写或删除数据。
@@ -344,31 +323,7 @@ v2 使用一个 Hero Catalog dataset version 覆盖 Heroes、Abilities、关系�
 
 ### 11.2 工作流
 
-```text
-Discover remote commit
-        │
-        ▼
-Lock exact commit + detached read-only worktree
-        │
-        ▼
-Build dynamic source manifest + verify Git blobs/checksums
-        │
-        ▼
-Parse ordered KV AST + resolve inheritance/localization/relations
-        │
-        ▼
-Validate completeness + write run-scoped staging
-        │
-        ▼
-Build immutable candidate catalog
-        │
-        ▼
-Raw diff + source-schema diff + semantic diff
-        │
-        ├── Green ──> atomic auto-promotion
-        ├── Yellow ─> wait for human Review
-        └── Red ────> reject; keep current head
-```
+锁定来源提交和文件摘要后，解析有序 KV、继承、本地化与关系。校验并计算[导入差异](#115-差异报告)，按运行批次暂存数据并生成候选。Catalog 与英雄、技能图片在同一事务内提交。刷新随后按该 Catalog ID 补齐单位和物品图片，单独记录失败并支持重试。
 
 刷新进程使用专用 mirror/cache 和 exact-commit detached worktree，不对用户正在使用的相邻 checkout 执行 `pull`、`checkout`、`reset` 或上游脚本。所有上游目录保持只读。受管来源缓存仅在缺少目标commit时按完整SHA执行depth=1、no-tags获取，并为固定commit保留本地引用；不再镜像上游全部分支与历史，已具备目标对象时可离线复用。受管工作树只展开steam.inf、scripts/npc、change_log及中英本地化；Git对象、commit和manifest校验保持完整，未知版本不靠目录推断。已有工作树必须HEAD匹配且无本地修改才可收缩，外部用户checkout不改写。
 
@@ -384,40 +339,34 @@ Hero/Ability 基类、共享定义和本地化会产生扇出变化，因此每�
 
 ### 11.4 三级发布门禁
 
-| 等级   | 典型条件                                                                                                                         | 行为                                                   |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Green  | 合法数值/文本调整、正常新增定义、已识别字段变化、覆盖率不下降                                                                    | 自动原子提升为当前版本                                 |
-| Yellow | Hero/Ability 删除、ID 重映射、selector 匹配集合异常变化、新数据形态、未知字段、关系/翻译覆盖显著下降、资产版本不匹配或系统性异常 | 保存完整候选与 diff，等待人工 Review；当前版本继续服务 |
-| Red    | Git/manifest 不一致、解析失败、继承循环、关键身份重复、外键断裂、必填规范字段缺失、数据库约束失败                                | 阻止候选发布并告警；当前版本不变                       |
+| 等级   | 典型条件                                                                                                                         | 行为                                  |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Green  | 合法数值/文本调整、正常新增定义、已识别字段变化、覆盖率不下降                                                                    | 无需人工 Review，完整发布仍须显式提升 |
+| Yellow | Hero/Ability 删除、ID 重映射、selector 匹配集合异常变化、新数据形态、未知字段、关系/翻译覆盖显著下降、资产版本不匹配或系统性异常 | 保留候选和差异，完整发布前须人工批准  |
+| Red    | Git/manifest 不一致、解析失败、继承循环、关键身份重复、外键断裂、必填规范字段缺失、数据库约束失败                                | 禁止发布，保留原发布指针和失败证据    |
 
-Yellow 是“数据可能有效，但变化需要人确认”，不是导入失败。Reviewer 可以：
-
-- 接受并提升该候选；
-- 拒绝并记录原因；
-- 修复 mapper/selector 后用新 importer version 重建。
-
-不得通过修改候选表中的规范值来“修正”上游数据。
+人工 Review 只记录批准或拒绝及原因。批准后仍须按[完整发布条件](entity-versions.md#存储导入与同步)校验和提升。若原因在转换器或 selector，修复后用新的导入器版本重建，保留原始候选及证据。
 
 ### 11.5 差异报告
 
-每个候选相对当前版本生成：
+[导入器](../../src/workers/import-catalog.ts)以本次导入前 stg 默认可见的 Catalog 为比较基线。首次导入没有前版。相同幂等键复用原候选及差异，后续改变默认版本不会重新计算旧候选。审阅时需要核对以下证据。
 
 - raw file diff：新增、删除、修改的 path/blob；
 - source-schema diff：新 key、消失 key、scalar/object 形态变化和重复键变化；
 - semantic diff：Hero/Ability/Facet 新增删除、字段变化、ID 映射变化、关系变化、本地化覆盖和资产状态；
 - summary：影响实体数、阻断项、warning、未知项和门禁结论。
 
-diff 必须可机器读取，也必须提供适合人工 Review 的摘要。任何结论都能定位到 dataset version、source path 和 source key。
+[差异命令](../../src/workers/diff-catalog.ts)输出门禁摘要和保存的语义差异。原始文件与来源结构须结合双方固定来源和文件清单复核，每个结论应能定位到 dataset version、source path 和 source key。
 
 ### 11.6 调度与时效目标
 
 - 支持手动刷新和计划任务两种入口，二者调用同一幂等 workflow。
-- 默认建议每 15 分钟 discover 一次上游；无新 commit 时不创建 dataset。
-- Green 更新的运行目标是在上游 commit 可见后 30 分钟内完成自动发布。
+- 建议每 15 分钟检查一次上游。跳过刷新与补图重试的条件见[手动刷新](../operations/catalog-refresh.md#手动刷新)。
+- 启用定时刷新时，目标是在上游 commit 可见后 30 分钟内更新 stg。
 - Yellow/Red 在同一时间窗内生成可审阅报告和通知，但发布时间取决于 Review 或修复。
 - 导入、差异或发布失败不降低当前页面可用性。
 
-该目标是初始运行 SLO，实施阶段应通过真实全量导入 benchmark 校准，而不是把未经测量的耗时写死成成功条件。
+时效目标需通过真实全量导入的测量校准。
 
 ### 11.7 回滚
 
@@ -425,28 +374,11 @@ diff 必须可机器读取，也必须提供适合人工 Review 的摘要。任�
 - 回滚只允许指向仍存在、已验证且 schema 兼容的历史 dataset。
 - 回滚记录操作者/执行来源、原因、from/to version 和时间。
 - 回滚不删除失败候选、diff 或 provenance。
-- 页面在新导入失败期间继续读取旧 head，并显示最近失败摘要。
+- 导入事务失败时保留已有可读版本。事务提交后补图失败不会撤回已导入的 Catalog。
 
 ## 12. 命令与配置
 
-以下接口已实现：
-
-```bash
-pnpm data:source:discover:vpk
-pnpm data:source:lock:vpk --commit <sha>
-pnpm data:import:catalog --lock <lock-file> --no-promote
-pnpm data:extract:assets:vpk
-pnpm data:import:assets
-pnpm data:import:assets --catalog-version <uuid> --no-promote
-pnpm data:audit:assets
-pnpm data:diff:catalog --candidate <dataset-version-id>
-pnpm data:review:catalog --candidate <dataset-version-id> --decision approved --reason <text>
-pnpm data:promote:catalog --candidate <dataset-version-id>
-pnpm data:promote:catalog --candidate <dataset-version-id> --allow-fallback-downgrade
-pnpm data:rollback:catalog --to <dataset-version-id> --reason <text>
-pnpm data:rollback:catalog --to <dataset-version-id> --reason <text> --allow-fallback-downgrade
-pnpm data:refresh:catalog:development
-```
+命令名与绑定环境以 [package.json](../../package.json) 和 [stg 入口](../../src/workers/stg-data.ts)为准。锁定来源、准备图片与补图见[导入手册](../operations/catalog-import.md)。刷新、审阅、提升与回滚的目标库及副作用见[更新手册](../operations/catalog-refresh.md)。
 
 配置至少包括：
 
@@ -496,8 +428,8 @@ Hero与Ability查询按同一Catalog版本读取实体、关系及本地化，�
 - Drizzle schema 与 SQL migration 一致；
 - staging 失败不产生半成品规范版本；
 - Heroes、Abilities 和 bindings 原子提升，不出现 patch tearing；
-- 同一幂等键不会重复写入；并发 refresh 只有一个 promotion；
-- Green 自动提升、Yellow 等待 Review、Red 阻止提升；
+- 同一幂等键的并发刷新复用候选，导入不移动发布指针。
+- 按[三级门禁](#114-三级发布门禁)分别验证审阅状态和显式提升权限。
 - rollback 原子恢复历史版本并保留审计记录；
 - asset blob 的 SHA-256、`bytea`、MIME 与实际宽高一致，相同内容跨对象/版本去重；
 - asset import 覆盖全部 Hero 和全部 accepted Ability，每个 binding 都有 `original`、`w64`、`w128`、`w256`；
@@ -528,7 +460,7 @@ Hero与Ability查询按同一Catalog版本读取实体、关系及本地化，�
 - 当前 Catalog 的全部 Hero 与全部 accepted Ability 都有数据库 icon 及 `original`、`w64`、`w128`、`w256`，最终 display coverage 为 100%。
 - 资产可以通过独立 dataset/head 增加、修改和重新生成，不改变玩法 Catalog 版本身份。
 - 每个 Hero/Ability 详情能定位到来源 commit、path、source key、checksum 和转换版本。
-- Green 更新自动发布；Yellow 不自动发布；Red 与任意失败都不改变 current head。
+- stg 导入后的候选可见性、拒绝后的隐藏及 prd 读取遵循[版本可见性](entity-versions.md#版本可见性)。
 - 可以把 head 原子回滚到兼容的历史目录版本。
 - 三个上游 Git 仓库和本地 Dota 2 VPK 内容始终只读；Medota2 不提交完整快照、提取缓存、数据库 dump 或批量 Valve 资产。
 
@@ -620,12 +552,12 @@ Hero与Ability查询按同一Catalog版本读取实体、关系及本地化，�
 
 ## 按版本浏览与比较
 
-产品支持顶栏全局Release及显式已发布历史Catalog查询，head仅负责默认入口。完整快照、原子导入、Review门禁及资产兼容要求保留；统一版本与端点Diff按[实体版本合同](entity-versions.md)。未发布／Red候选不进入公共版本索引。
+[Release](entity-versions.md#版本与完整状态)固定页面的目录版本。[端点 Diff](entity-versions.md#diff-合同)比较所选版本的状态，导入时的差异报告则用于候选审阅。
 
 ## 7.41f 来源结构兼容
 
 英雄总表既支持旧版内联 DOTAHeroes，也支持新版 #base heroes/npc_dota_hero_*.txt。只解析同一已校验 selector 内的包含文件，拒绝缺失、越界、重复与循环；不从磁盘补读未锁定文件。英雄原始路径／行号随拆分记录。技能同时支持 DOTAAbilities 与英雄对象内 AbilityDefinitions；天赋与关系使用实际英雄来源文件。旧快照解析合同保留，文件搬迁不当作游戏值变化。
 
-本机 local-preview 的 importer_version 追加当前转换代码与依赖文件 SHA-256，避免同一 Git HEAD 下不同未提交实现复用不可变候选。正式导入仍要求干净 checkout。本机更新证据见 [7.41f 更新报告](../work/7.41f-update.md)。
+7.41f 的历史处理过程见[更新报告](../work/7.41f-update.md)。
 
 地图用途的英雄图标与碰撞半径由`src/server/repositories/hero-map-assets.ts`按英雄身份提供。现存Catalog部分hero source record只保存归一化来源摘要，因此hull字段从已登记文件hash核验的固定源读取，支持base继承；不回写不可变Catalog。6944复用已审阅hull规则，6918没有同版本核验时显示未知。用途与图片导入边界见[地图Spec](map-explorer.md#近似地面视野模拟)。

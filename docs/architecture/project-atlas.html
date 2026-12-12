@@ -1328,14 +1328,14 @@
       <nav class="navlist" id="assets"></nav>
       <div class="navfoot">
         读图方式<br />先读图的问题与读法<br />悬停图例 → 聚焦同类<br />点击节点
-        → 理由与文件<br />悬停术语 → 解释概念<br /><br />持续维护的架构总览<br />最近复核：2026-10-07
+        → 理由与文件<br />悬停术语 → 解释概念<br /><br />复核基线见页首
       </div>
     </aside>
     <div id="resize" data-tip="拖动调整目录宽度；双击适配文字"></div>
     <div class="page">
       <main>
         <header class="hero">
-          <div class="eyebrow">MEDOTA2 / PROJECT ATLAS / 2026.10.19</div>
+          <div class="eyebrow">MEDOTA2 / PROJECT ATLAS / 2026.12.12</div>
           <h1>项目现在如何运转</h1>
           <p class="lead">
             一个以可追溯数据为基础的本地图鉴平台：<b
@@ -1343,21 +1343,14 @@
             >
           </p>
           <div class="baseline">
-            发布核验基线：2026-10-19（新加坡） · 功能代码
-            <code>deb95e7</code> · 快照 <code>bee227bd2a53…</code> ·
-            <b>本机与Linux CI通过</b>
+            Mac 工作区 · 基于 <code>3ac1ffa</code> 的本机改动 · 代码锁
+            <code>bee227bd2a53…</code> · <b>新版数据待交接</b>
           </div>
           <p class="note">
-            英雄组合配置、Tab缓存及工作台资源生命周期已合入main。Mac与Linux均通过615单元、32项E2E与视觉、23数据库合同及正式构建／启动；Mac52真实旅程、Linux36小样例旅程，最终无浏览重试。快照未变化，8238对象核验，同SHA候选与main确认通过。页面人工审阅、性能尾部、长期内存和Windows原生验证仍待完成，见<a
-              href="../history/2026-10-19-main-publication.md"
-              >本轮发布验收</a
-            >。
-          </p>
-          <p class="note">
-            本页是项目现状与跨模块架构的可视化 SSOT。配合
-            <a href="../../CONTEXT.md">CONTEXT</a>
-            的稳定术语与模块入口阅读；图下链接通往详细合同和实现。下层变更影响本页时，必须在同一任务中回写对应图、节点、关系与依据，规则见
-            <a href="../README.md#图谱维护约定">图谱维护约定</a>。
+            <a href="../../CONTEXT.md">术语与模块</a> ·
+            <a href="../README.md#事实归属与更新流向">规则归属</a> ·
+            <a href="../current.md">当前工作</a> ·
+            <a href="#workflow">开发与交接</a>。点击图中节点可查看实现和依据。
           </p>
         </header>
         <section id="now">
@@ -1368,26 +1361,37 @@
           </h2>
           <div class="section-body">
             <div class="stats">
-              <div><b>127</b><span>英雄定义〔高〕</span></div>
-              <div><b>2,703</b><span>技能定义〔高〕</span></div>
-              <div><b>339</b><span>命石定义〔高〕</span></div>
-              <div><b>两版</b><span>本机7.41e／7.41f（2026-10-07）</span></div>
+              <div><b>7.42a</b><span>本机 stg 默认版本 · 7028</span></div>
+              <div><b>128</b><span>该构建的英雄定义</span></div>
+              <div><b>4 版</b><span>stg 可切换的 Catalog</span></div>
+              <div><b>7.41f</b><span>本机库的完整发布指针</span></div>
             </div>
             <p class="note">
-              数量来自2026-10-10 16:50:32（新加坡）的
-              <code>pnpm data:status</code> 核验。2026-10-07
-              7.41f／6944已记录用户Review并成为本机默认，7.41e／6918历史保留；两版各127英雄、2703技能、339命石、343单位及匹配地图。完整快照已发布，含两版物品图片、地图、127英雄小地图图标和v3资产接入及14个单位补图；本轮快照不变，8238对象重新核验、本机业务in-sync见<a
-                href="../history/2026-10-10-main-publication.md"
-                >发布验收</a
-              >。来源与字段Diff见<a href="../work/7.41f-update.md">更新报告</a
-              >。技能定义包含天赋、辅助、隐藏及历史定义，不能解读为当前英雄可用技能数。
+              2026 年 12 月 12 日，Mac 的 stg 已额外导入 7.42 和 7.42a。客户端
+              6993 收录 127 位英雄，7028 新增贝格至友。
+              <a href="../work/7.42a-review.md">195 项变化已获批准</a
+              >，召回之石图标待补，7.42 缺同版地图。详见<a
+                href="../work/7.42a-update.md"
+                >收录与缺项</a
+              >。
             </p>
             <p class="quiet-note">
-              <b>实体版本与Diff第一阶段架构已落地。</b
-              >顶栏Release固定完整版本，列表、详情、关系与缓存保持URL上下文；两个端点比较属性、关系、已解析机制与原始结构，并明确缺少覆盖或身份依据的原因。真实三版数据、单位持久化与完整机制验收仍待后续，见<a
-                href="../specs/entity-versions.md"
-                >实体版本合同</a
-              >和<a href="../work/entity-version-diff.md">实施任务</a>。
+              <b>另一台机器能拿到哪些版本？</b>
+              当前代码锁指向的<a
+                href="../history/2026-10-19-main-publication.md"
+                >已交接快照</a
+              >包含 7.41e 和
+              7.41f，清单未含上述两个新构建的来源。要复现新版，需按<a
+                href="#sync-graph"
+                >图 3-3</a
+              >核对实际交付的提交与快照。线上尚未部署。
+            </p>
+            <p class="quiet-note">
+              <b>对局研究已可从英雄详情打开。</b
+              >同一版本可比较两组选择，查看承伤、抵达时间和实测差异。<a
+                href="#research-graph"
+                >图 4-4 展示推演依据</a
+              >。
             </p>
             <div class="statusgrid">
               <div>
@@ -1406,24 +1410,20 @@
               <div>
                 <h3>平台与后续方向</h3>
                 <p>
-                  Mac 已有 10 月 10 日图鉴与全站表格组合发布验收记录；Windows
-                  便携Node22已有单轮浏览、数据库和构建／启动通过，后续仍有预览间歇退出；Node24与退出根因待复验。比赛、玩家、实时对局、replay、远程
-                  production 尚未落地。
+                  <a href="../development-environments.md">环境登记</a>列出
+                  Mac、Windows 与 Linux 的能力和验证记录。Windows
+                  间歇退出和同版游戏行为仍待核实。
                 </p>
               </div>
             </div>
             <p class="note">
-              数据状态引用页首所标时间的核验，图示按当前代码复核。2026-10-10
-              组合检查通过490单元、22fixture旅程、28真实旅程与4项所选数据库合同；桌面／移动E2E共24项最终通过，其中移动语言切换1项flaky，其余首轮通过；6项视觉、正式构建及独立启动通过。最终fixture／真实旅程无flaky。功能代码已推送main，Linux
-              CI首轮地图单元超时，第二次单元通过但英雄长旅程超时，拆分后26fixture／32真实旅程无flaky，限定交互Fixture并拆分后30fixture／36真实旅程无flaky，补齐技能清除与既有目录导航的交互就绪门禁后，2db246f完整30fixture／36真实旅程无flaky，最新修复Linux
-              CI通过30fixture、7既有跳过、无flaky，页面人工审阅与引擎机制核验仍待完成，见<a
-                href="../history/2026-10-10-main-publication.md"
-                >本轮发布验收</a
-              >；Windows
-              Node22后续通过452单元、12fixture／18真实浏览及23数据库合同，构建／独立启动通过，见<a
-                href="../history/2026-10-09-windows-publication.md"
-                >Windows复验</a
-              >。实时状态需重新核验。
+              代码、数据和运行结果分开核验。历史证据见<a
+                href="../history/2026-10-20-ci-incremental.md"
+                >CI 范围与实测</a
+              >、<a href="../history/2026-12-12-frontend-audit.md">前端验收</a
+              >和<a href="../history/2026-12-12-development-storage.md"
+                >开发目录验证</a
+              >。
             </p>
           </div>
         </section>
@@ -1440,7 +1440,6 @@
             <figure
               class="semantic-figure"
               id="data-graph"
-              data-toc="图 2-1 · 不同资料如何变成页面"
               data-diagram-kind="semantic"
             >
               <figcaption>图 2-1 · 不同资料如何变成页面</figcaption>
@@ -1488,9 +1487,6 @@
                   <button
                     class="node"
                     data-key="source"
-                    data-name="固定的游戏定义文件"
-                    data-definition="dota_vpk_updates 的精确提交及文件校验值。"
-                    data-why="保证导入可重复，更新时知道究竟变了什么。"
                     data-detail=""
                     data-files='["src/importers/catalog-source-lock.ts", "src/importers/dota-vpk/hero-adapter.ts"]'
                     data-node-id="data-graph-vpk"
@@ -1505,15 +1501,12 @@
                       保证导入可重复，更新时知道究竟变了什么。</span
                     >
                   </button>
-                  <div class="edge" data-relation="读取并解析">
+                  <div class="edge">
                     <span>读取并解析</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="解析并检查候选"
-                    data-definition="提取字段、关系和文本，检查完整性与差异。"
-                    data-why="阻止解析错误或不完整内容成为当前图鉴。"
                     data-detail="导入兼容旧内联英雄表和新版#base／AbilityDefinitions；只读取已锁定文件，实际路径与行号保留。候选准备对应英雄、技能、单位与物品图片；是否提升当前Catalog仍由图3-2门禁决定。"
                     data-files='["src/workers/import-catalog.ts", "src/importers/dota-vpk/hero-source.ts", "src/domain/catalog-diff.ts", "docs/work/7.41f-update.md"]'
                     data-node-id="data-graph-import"
@@ -1527,17 +1520,14 @@
                       ><b>作用</b> 阻止解析错误或不完整内容成为当前图鉴。</span
                     >
                   </button>
-                  <div class="edge" data-relation="校验后保存">
+                  <div class="edge">
                     <span>校验后保存</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="dataset"
-                    data-name="Hero Catalog"
-                    data-definition="数据库内的一份不可变英雄／技能目录。"
-                    data-why="英雄、技能与关系使用同一版本，保持相互一致。"
-                    data-detail="head仅选择默认入口；Release显式查询曾发布且审阅通过的历史Catalog，完整原子状态及对应来源保留。候选不进入公共版本索引。"
-                    data-files='["src/server/db/schema.ts", "src/server/repositories/heroes.ts", "src/server/services/releases.ts", "docs/specs/entity-versions.md"]'
+                    data-detail="服务端先核对数据库身份，再按该环境的可见范围选择 Catalog。显式 Release 固定所选版本，默认规则见图 4-2。"
+                    data-files='["src/server/catalog-visibility.ts", "docs/specs/entity-versions.md", "src/server/db/schema.ts", "src/server/repositories/heroes.ts", "src/server/services/releases.ts"]'
                     data-node-id="data-graph-catalog"
                     aria-pressed="false"
                   >
@@ -1550,17 +1540,14 @@
                       英雄、技能与关系使用同一版本，保持相互一致。</span
                     >
                   </button>
-                  <div class="edge" data-relation="选择版本后读取">
+                  <div class="edge">
                     <span>选择版本后读取</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="page"
-                    data-name="英雄／技能页面"
-                    data-definition="读取所选版本，组织为可搜索、可浏览的资料。"
-                    data-why="把数据定义变成用户能读懂的属性与关系。"
-                    data-detail="属性以规范ID匹配单个语义图标，冷却／魔耗消除重复符号；计算入口使用同形金色图标。英雄详情左侧主信息与天赋树、中间物品和状态、右侧属性宽屏三列排列，移除属性和天赋Tab；简介复用HoverTooltip。属性面板数值Hover显示同Catalog同等级全英雄排序、分布与整数P分位，柱条用自实现即时提示显示英雄与数值，跨柱条同步提交以保证下一帧切换，同柱条移动不重复提交；成长属性追加每级增量；基线批量读取必要数值列，等级变化记忆化投影，当前配置替换自身样本，Hover不取数。英雄等级名称、1–30级滑块及当前值同行；滑块同步三围、生命／魔法及恢复、攻击、护甲、攻速与魔抗；六项属性每行两项共三行、名称短条数值同行，窄容器单列；示意条每100细线、每1000粗线；血条、蓝条尾端以淡色显示1秒恢复，刻度参照同天赋30级上限加1秒恢复；成长条对比30级，原始基础值按攻击、防御与恢复、移动与视野分组常显。天赋与命石文本的同版技能／属性可悬停查看卡片；技能名点击定位本页技能，非引用区域独立选择，最长完整词匹配及同名消歧。天赋可选／取消，选高层自动升级、降级清理，27–30级依次开放双选；纯状态约束→同版效果适配→属性投影→受控UI，直接三围与数值天赋同步面板，技能／条件及未覆盖效果明确标记。仅已审阅来源计算派生值，技能卡常显全等级参数、冷却、魔耗及升级数值，并高亮当前级；未学习无高亮。技能等级在卡片右上角以横向常显单选切换，与左侧图标名称并排，窄屏在控制区换行；与英雄等级双向约束，共享技能点预算，支持来源特殊门槛、关联与先天技能；选高阶自动升级、降级清理。已适配常驻技能使用当前级投影属性，其他效果提示未覆盖；HeroBuildProvider共享等级、天赋、技能及物品状态；六普通槽以64×48无底框紧凑排列在左，中立物品／附魔两槽在右侧上下排列，档位常显单选置于右侧中立槽上方，左右槽顶底边对齐；八槽读取固定VPK与neutral_items档位池，搜索、简介、价值、消费、A杖三模式／魔晶、银月及全重置即时投影；附魔等级和候选按主属性约束，可保留低档物品搭配高档附魔，条件状态明确可选；HeroBuildProvider共享选择，技能等级→天赋modifier→格式化统一更新参数、描述及升级预览，取消恢复，未解析条件明确缺项；计算边界保留提示。目录标题行右侧整合240px搜索、结果数量与筛选；窄屏换行，重复页头版本信息由统一顶栏提供。技能与命石名称优先读取同版校验文本，缺名时使用固定来源范围的研究补充。历史证据只恢复名称，不提供当前玩法；非正式名称标注用途名。目录协议3重新同步旧缓存与双语搜索词。 计算属性由同一表达式求值并显示公式、代入值和结果，悬停／聚焦联动关联属性与来源；装备对象直接Hover详情及面板贡献；当前状态增加按提供方聚合的搜索添加面板，物品／英雄／中立／建筑／其他单位筛选，来源技能等级可选；状态目录API按指定Catalog延迟读取固定modifier本地化、技能参数和提供者绑定，双端两版20MiB缓存、32项分块；同modifier去重，明确映射效果进入原属性投影，未知效果显示未计入；来源投影先筛生效唯一组，再按槽位／中立／附魔／状态逐步求值，含升级技能联动；六属性条同色深浅分段、负贡献斜纹，Hover双向关联来源与属性，使用已记忆化阶段。物品操作图标仅悬停／聚焦显示，普通物品方形、中立及附魔圆形；六装备44px窄槽两列三行，三种升级配置集中右侧，魔晶与银月左右同行并与装备槽底边对齐、状态为32px圆形悬停对象，移动／距离／视野／基础攻击间隔同行；点槽打开最高760px宽的可搜索浮层，自适应四列紧凑物品卡及48项连续分块；选装与关闭恢复焦点，价值移到标题右侧，中栏收窄以扩大属性栏，未建模技能提示收进属性说明。"
-                    data-files='["src/app/heroes/page.tsx", "src/app/abilities/page.tsx", "src/components/catalog-header.tsx", "src/components/live-catalog.tsx", "src/components/hero-overview.tsx", "src/components/ability-tooltip.tsx", "src/presentation/ability-levels.ts", "src/domain/hero-abilities.ts", "src/presentation/hero-ability-stats.ts", "src/presentation/hero-stats.ts", "src/presentation/hero-stat-rankings.ts", "src/components/hero-stat-rankings.tsx", "src/presentation/hero-stats-expression.ts", "src/components/hero-stats-relations.tsx", "src/components/attribute-icon.tsx", "src/domain/hero-build.ts", "src/presentation/hero-talents.ts", "src/components/hero-talent-tree.tsx", "src/components/hero-reference-text.tsx", "src/components/hero-build-provider.tsx", "src/components/hero-inventory.tsx", "src/components/hero-inventory-picker-panel.tsx", "src/domain/hero-inventory.ts", "src/importers/dota-vpk/inventory-adapter.ts", "src/importers/dota-vpk/neutral-pool.ts", "src/presentation/ability-upgrades.ts", "src/server/services/hero-inventory.ts", "docs/specs/hero-inventory.md", "src/presentation/ability-talents.ts", "src/server/services/game-localization.ts", "src/domain/entity-names.ts", "src/domain/catalog-replica.ts"]'
+                    data-detail="stg 与 prd 按各自可见范围共用版本菜单和详情。英雄详情可进入对局研究，携带当前英雄与版本。顶栏按当前版本跨五类图鉴搜索，英雄表支持多条件筛选和勾选对比。装备槽旁对照实时总值，标签页基线按英雄与版本隔离，恢复前重算。属性提示优先给出单格贡献或本地化公式，原式与适用条件在属性详情展开。属性以规范ID匹配单个语义图标，冷却／魔耗消除重复符号；计算入口使用同形金色图标。英雄详情概览上方的吸顶栏按可见卡片顺序提供技能图标，悬停或聚焦预览当前配装下的技能详情，点击跳至原卡，随正文高亮当前技能，图标被裁切时仅横滚图标区。英雄详情左侧主信息与天赋树、中间物品和状态、右侧属性宽屏三列排列，移除属性和天赋Tab；简介复用HoverTooltip，通用提示从触发区右下角展开，靠近视口边缘时避让。属性面板数值Hover显示同Catalog同等级全英雄排序、分布与整数P分位，柱条用自实现即时提示显示英雄与数值，跨柱条同步提交以保证下一帧切换，同柱条移动不重复提交；成长属性追加每级增量；基线批量读取必要数值列，等级变化记忆化投影，当前配置替换自身样本，Hover不取数。英雄等级名称、1–30级滑块及当前值同行；滑块同步三围、生命／魔法及恢复、攻击、护甲、攻速与魔抗；六项属性每行两项共三行、名称短条数值同行，窄容器单列；示意条每100细线、每1000粗线；血条、蓝条尾端以淡色显示1秒恢复，刻度参照同天赋30级上限加1秒恢复；成长条对比30级，原始基础值按攻击、防御与恢复、移动与视野分组常显。天赋与命石文本的同版技能／属性可悬停查看卡片；技能名点击定位本页技能，非引用区域独立选择，最长完整词匹配及同名消歧。天赋可选／取消，选高层自动升级、降级清理，27–30级依次开放双选；纯状态约束→同版效果适配→属性投影→受控UI，直接三围与数值天赋同步面板，技能／条件及未覆盖效果明确标记。仅已审阅来源计算派生值，技能卡常显全等级参数、冷却、魔耗及升级数值，并高亮当前级；未学习无高亮。技能等级在卡片右上角以横向常显单选切换，与左侧图标名称并排，窄屏在控制区换行；与英雄等级双向约束，共享技能点预算，支持来源特殊门槛、关联与先天技能；选高阶自动升级、降级清理。已适配常驻技能使用当前级投影属性，其他效果提示未覆盖；HeroBuildProvider共享等级、天赋、技能及物品状态；六普通槽以64×48无底框紧凑排列在左，中立物品／附魔两槽在右侧上下排列，档位常显单选置于右侧中立槽上方，左右槽顶底边对齐；八槽读取固定VPK与neutral_items档位池，搜索、简介、价值、消费、A杖三模式／魔晶、银月及全重置即时投影；附魔等级和候选按主属性约束，可保留低档物品搭配高档附魔，条件状态明确可选；HeroBuildProvider共享选择，技能等级→天赋modifier→格式化统一更新参数、描述及升级预览，取消恢复，未解析条件明确缺项；计算边界保留提示。目录标题行右侧整合240px搜索、结果数量与筛选；窄屏换行，重复页头版本信息由统一顶栏提供。技能与命石名称优先读取同版校验文本，缺名时使用固定来源范围的研究补充。历史证据只恢复名称，不提供当前玩法；非正式名称标注用途名。目录协议3重新同步旧缓存与双语搜索词。 计算属性由同一表达式求值并显示公式、代入值和结果，悬停／聚焦联动关联属性与来源；装备对象直接Hover详情及面板贡献；当前状态增加按提供方聚合的搜索添加面板，物品／英雄／中立／建筑／其他单位筛选，来源技能等级可选；状态目录API按指定Catalog延迟读取固定modifier本地化、技能参数和提供者绑定，双端两版20MiB缓存、32项分块；同modifier去重，明确映射效果进入原属性投影，未知效果显示未计入；来源投影先筛生效唯一组，再按槽位／中立／附魔／状态逐步求值，含升级技能联动；六属性条同色深浅分段、负贡献斜纹，Hover双向关联来源与属性，使用已记忆化阶段。物品操作图标仅悬停／聚焦显示，普通物品方形、中立及附魔圆形；六装备44px窄槽两列三行，三种升级配置集中右侧，魔晶与银月左右同行并与装备槽底边对齐、状态为32px圆形悬停对象，移动／距离／视野／基础攻击间隔同行；点槽打开最高760px宽的可搜索浮层，自适应四列紧凑物品卡及48项连续分块；选装与关闭恢复焦点，价值移到标题右侧，中栏收窄以扩大属性栏，未建模技能提示收进属性说明。"
+                    data-files='["docs/specs/semantic-game-ui.md", "docs/specs/entity-versions.md", "src/server/catalog-visibility.ts", "src/development/stg.ts", "src/app/api/catalog/search/route.ts", "src/components/catalog-search.tsx", "src/components/hero-section-nav.tsx", "src/components/ui/hover-tooltip.tsx", "src/components/hero-build-comparison.tsx", "src/components/attribute-summary-details.tsx", "src/presentation/attribute-formula-text.ts", "src/app/heroes/page.tsx", "src/app/abilities/page.tsx", "src/components/catalog-header.tsx", "src/components/live-catalog.tsx", "src/components/hero-overview.tsx", "src/components/ability-tooltip.tsx", "src/presentation/ability-levels.ts", "src/domain/hero-abilities.ts", "src/presentation/hero-ability-stats.ts", "src/domain/hero-stats.ts", "src/app/research/page.tsx", "src/presentation/hero-stat-rankings.ts", "src/components/hero-stat-rankings.tsx", "src/presentation/hero-stats-expression.ts", "src/components/hero-stats-relations.tsx", "src/components/attribute-icon.tsx", "src/domain/hero-build.ts", "src/presentation/hero-talents.ts", "src/components/hero-talent-tree.tsx", "src/components/hero-reference-text.tsx", "src/components/hero-build-provider.tsx", "src/components/hero-inventory.tsx", "src/components/hero-inventory-picker-panel.tsx", "src/domain/hero-inventory.ts", "src/importers/dota-vpk/inventory-adapter.ts", "src/importers/dota-vpk/neutral-pool.ts", "src/presentation/ability-upgrades.ts", "src/server/services/hero-inventory.ts", "docs/specs/hero-inventory.md", "src/presentation/ability-talents.ts", "src/server/services/game-localization.ts", "src/domain/entity-names.ts", "src/domain/catalog-replica.ts"]'
                     data-node-id="data-graph-pages"
                     aria-pressed="false"
                   >
@@ -1580,9 +1567,6 @@
                   <button
                     class="node"
                     data-key="source"
-                    data-name="图片来源"
-                    data-definition="Valve 图片及已声明、固定版本的补充来源。"
-                    data-why="为实体找到可追溯的真实图像。"
                     data-detail="图片来源的客户端版本可能未知，不能借用英雄目录的构建号。"
                     data-files='["src/importers/valve-assets/catalog-assets.ts", "src/importers/valve-assets/unit-assets.ts", "src/importers/valve-assets/item-assets.ts", "drizzle/0011_item_asset_datasets.sql"]'
                     data-node-id="data-graph-images"
@@ -1596,15 +1580,12 @@
                       ><b>作用</b> 为实体找到可追溯的真实图像。</span
                     >
                   </button>
-                  <div class="edge" data-relation="导入">
+                  <div class="edge">
                     <span>导入</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="转换、绑定与检查"
-                    data-definition="生成多尺寸图片，绑定实体并检查覆盖情况。"
-                    data-why="让列表和详情取到合适尺寸，也暴露缺图问题。"
                     data-detail=""
                     data-files='["src/importers/valve-assets/catalog-assets.ts", "src/importers/valve-assets/item-assets.ts", "src/workers/import-item-assets.ts", "src/server/assets/asset-store.ts"]'
                     data-node-id="data-graph-imagebuild"
@@ -1619,15 +1600,12 @@
                       让列表和详情取到合适尺寸，也暴露缺图问题。</span
                     >
                   </button>
-                  <div class="edge" data-relation="入库">
+                  <div class="edge">
                     <span>入库</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="dataset"
-                    data-name="资产版本与图片内容"
-                    data-definition="数据库保存图片对象、变体、字节及实体绑定。"
-                    data-why="图片可单独迭代，页面读取稳定的已入库版本。"
                     data-detail="英雄／技能资产与单位资产各有版本和 head，均绑定对应 Catalog。单位缺图保持明确缺失状态。Windows已获取6944原生小地图图集与全部41个小地图材质；v2修正护盾／受控单位裁切，明确36项用途并核对110个非树对象，两类守卫／监视者／塔／兵营有图。泉水身份已确认但原尺寸1，智慧圣坛专用键仍缺。v3另含devilesk固定提交的两张彩色守卫图，ClientVersion未知且来源独立。完整v3包已作为私有数据远端独立附件发布，回下载SHA-256与707文件通过；同步手册提供取回命令，pnpm sync不自动下载此附件。地图用途导入与UI替换已完成：350图片入库，127英雄及108静态点位按版本绑定，14个缺图单位补充地图用途图；完整业务快照bee227bd已发布并独立回验，pnpm sync可消费已入库资源。智慧圣坛专用图仍缺。"
                     data-files='["src/server/db/schema.ts", "src/server/assets/asset-store.ts"]'
                     data-node-id="data-graph-assets"
@@ -1642,15 +1620,12 @@
                       图片可单独迭代，页面读取稳定的已入库版本。</span
                     >
                   </button>
-                  <div class="edge" data-relation="按版本提供">
+                  <div class="edge">
                     <span>按版本提供</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="page"
-                    data-name="页面中的图片"
-                    data-definition="资源路由读取数据库，页面按版本显示图像。"
-                    data-why="浏览图鉴时不必临时依赖外部图片站点。"
                     data-detail=""
                     data-files='["src/server/repositories/assets.ts", "src/server/repositories/units.ts", "src/server/repositories/items.ts"]'
                     data-node-id="data-graph-imageview"
@@ -1677,9 +1652,6 @@
                     <button
                       class="node"
                       data-key="source"
-                      data-name="与 Catalog 匹配的文件"
-                      data-definition="同一来源提交中的单位、物品定义与本地化文件。"
-                      data-why="防止单位、物品属性和关联对象来自不同版本。"
                       data-detail=""
                       data-files='["src/importers/dota-vpk/unit-snapshot.ts", "src/importers/dota-vpk/item-snapshot.ts", "src/server/repositories/units.ts", "src/server/repositories/items.ts"]'
                       data-node-id="data-graph-unitinput"
@@ -1697,9 +1669,6 @@
                     <button
                       class="node"
                       data-key="source"
-                      data-name="名称研究补充"
-                      data-definition="按实体身份审阅的双语名称、来源证据和用途名标记。"
-                      data-why="恢复可确认的名称，并让无正式名称的定义保持可辨识。"
                       data-detail="资源保留URL、固定commit、文件SHA、客户端版本与内容摘要；当前530个身份仅适用于7.41e/f两个来源提交。340项依据本地化或明确关联恢复，190项标注用途名。同版名称优先；历史证据不覆盖数值、行为、状态或不可变Catalog。"
                       data-files='["src/data/entity-names/supplement.v1.json", "src/domain/entity-names.ts", "docs/specs/semantic-game-ui.md", "docs/history/2026-10-07-name-enrichment.md"]'
                       data-node-id="data-graph-namesupplement"
@@ -1715,15 +1684,12 @@
                       >
                     </button>
                   </div>
-                  <div class="edge" data-relation="核对来源范围后解析">
+                  <div class="edge">
                     <span>核对来源范围后解析</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="解析单位／物品与补充文本"
-                    data-definition="校验原始定义，按来源范围补充名称并构建只读模型。"
-                    data-why="把原始文件转换成页面能够查询的定义。"
                     data-detail="名称读取识别Valve的:n键，保留原始键及明确无后缀键的优先级。物品适配器v4另按固定commit＋物品＋字段读取双语参数名称补充，区分同版说明、审阅注释及字段释义；单位与同名异义按对象审阅，未核验机制保留提示。只读模型provenance记录两类名称资源及内容摘要；未审阅身份不自动拆解内部代码。"
                     data-files='["src/importers/dota-vpk/unit-adapter.ts", "src/importers/dota-vpk/item-adapter.ts", "src/server/services/game-localization.ts", "src/domain/entity-names.ts", "src/domain/item-parameter-labels.ts", "src/data/item-parameters/supplement.v1.json", "docs/specs/item-catalog.md"]'
                     data-node-id="data-graph-unitparse"
@@ -1737,15 +1703,12 @@
                       ><b>作用</b> 把原始文件转换成页面能够查询的定义。</span
                     >
                   </button>
-                  <div class="edge" data-relation="缓存结果">
+                  <div class="edge">
                     <span>缓存结果</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="cache"
-                    data-name="进程内只读副本"
-                    data-definition="服务器在内存保留已解析结果。"
-                    data-why="避免每次浏览都重复读取、解析相同文件。"
                     data-detail="单位和物品定义尚未成为独立数据库 Dataset；进程结束后缓存消失，重新读取仍需要匹配的来源文件。"
                     data-files='["src/importers/dota-vpk/unit-snapshot.ts", "src/importers/dota-vpk/item-snapshot.ts"]'
                     data-node-id="data-graph-unitcache"
@@ -1759,15 +1722,12 @@
                       ><b>作用</b> 避免每次浏览都重复读取、解析相同文件。</span
                     >
                   </button>
-                  <div class="edge" data-relation="查询并展示">
+                  <div class="edge">
                     <span>查询并展示</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="page"
-                    data-name="单位／物品页面与补充说明"
-                    data-definition="展示单位技能与物品效果、价格、配方及缺项提示。"
-                    data-why="让用户知道哪些内容已确认、哪些资料还缺失。"
                     data-detail="目录标题右侧整合240px搜索、数量与筛选，窄屏自然换行；去除重复版本／客户端信息。单位／物品的收录范围与历史活动说明移入标题旁的信息图标HoverTooltip，悬停、焦点、点击和Escape可用；缺项状态保持可见。同6944 Catalog原缺图单位可由v3包明确单位映射补充；只填unavailable，复制完整旧版本，通过已有门禁后提升。related_icon以unit_minimap关系标注地图用途，页面显示地图角标，不冒称肖像；已有关联技能与肖像保留，6918不借用。"
                     data-files='["src/app/units/page.tsx", "src/app/items/page.tsx", "src/components/catalog-header.tsx", "src/components/item-catalog.tsx", "src/server/repositories/units.ts", "src/server/repositories/items.ts", "src/server/assets/map-unit-bindings.ts", "src/components/unit-portrait.tsx"]'
                     data-node-id="data-graph-unitview"
@@ -1790,9 +1750,6 @@
                   <button
                     class="node"
                     data-key="source"
-                    data-name="公开来源／原生地图资源"
-                    data-definition="固定公开快照，或已核对版本与哈希的客户端资源。"
-                    data-why="让底图、实体、地形的版本依据能够被检查。"
                     data-detail=""
                     data-files='["src/importers/dota-map/sloppy.ts", "src/importers/dota-map/native.ts"]'
                     data-node-id="data-graph-mapinput"
@@ -1807,15 +1764,12 @@
                       让底图、实体、地形的版本依据能够被检查。</span
                     >
                   </button>
-                  <div class="edge" data-relation="提取或导入">
+                  <div class="edge">
                     <span>提取或导入</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="提取、转换和校验"
-                    data-definition="整理底图、点位、区域、地形及来源记录。"
-                    data-why="把不同来源格式转成统一的可读取地图包。"
                     data-detail=""
                     data-files='["src/workers/import-local-map.ts", "src/workers/import-public-map.ts"]'
                     data-node-id="data-graph-mapimport"
@@ -1829,15 +1783,12 @@
                       ><b>作用</b> 把不同来源格式转成统一的可读取地图包。</span
                     >
                   </button>
-                  <div class="edge" data-relation="保存为新包">
+                  <div class="edge">
                     <span>保存为新包</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="dataset"
-                    data-name="Map Dataset 文件包"
-                    data-definition="磁盘上的一份不可变地图版本。"
-                    data-why="多个地图版本可并存，逐文件验证完整性。"
                     data-detail="Collection登记地图，顶栏Release选择有依据的对应地图；旧version URL转换到release。没有覆盖或关联歧义时明确提示，不代用其他补丁。"
                     data-files='["src/domain/map/schema.ts", "src/server/map/packages.ts", "src/server/services/releases.ts"]'
                     data-node-id="data-graph-mapdata"
@@ -1851,17 +1802,14 @@
                       ><b>作用</b> 多个地图版本可并存，逐文件验证完整性。</span
                     >
                   </button>
-                  <div class="edge" data-relation="同一版本资源与视野场景">
+                  <div class="edge">
                     <span>同一版本资源与视野场景</span
                     ><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="page"
-                    data-name="地图浏览、寻路与近似视野"
-                    data-definition="加载所选地图，绘制路线和版本绑定的近似视野。"
-                    data-why="支持查看空间关系、比较路线和解释视野遮挡。"
-                    data-detail="紧凑地图工作区：28px顶栏统一Release版本与核验状态，时间行仅占画布宽度并保留来源说明，普通兵筛选在时间左侧，游戏状态／野区／兵线路径以细竖线分组；左侧地形／视野／寻路工具轨（中文64px、英文104px）和属性栏从顶部开始，地形图例去掉顶部外边距；时间下拉压到22px，桌面地图视区增至100dvh减96px；湍流为顶部独立开关，可与导航／高度叠加；缩放移到视口左上问号右侧，点击比例数字复位100%，原右侧空竖栏删除并扩宽画布；200px属性栏；方位、比例尺及交互提示固定于地图视口左下角，距左边和下边各12px，不随相机移动，比例尺随缩放更新实际单位；进入默认金币／经验／拉叠秒数关闭、兵线路径开启、湍流关闭，时间0:00与普通兵完整兵营；悬停或选中营地完整显示金币、经验、拉叠时间、边界、名称和高度，悬停右栏以不占布局、不拦截指针的浮层补充组合与单位数量，离开恢复，预览不重建静态底图；营地拉叠时间在边框上方，金币经验在下方，悬停补全同侧信息；地图移除Z轴文字、右栏保留；选中后右栏保留同一完整营地详情；图层勾选筛选独立纵排放在对象属性下方，点位搜索与列表保留在地图下方。地图各自构建号保留，缺全局版本覆盖不混用其他地图；静态估算及引擎语义限制继续适用。近似视野已接入：选定Dataset含Z树木与验哈希VHCG→原生细采样及接缝子格、revision核对→独立Worker v2比较来源／树木有效高度并逐格检查地形→天辉亮绿（约63%不透明度）／夜魇粉／双方白的独立可见性网格及选点原因。最多8个来源，按阵营独立计算、独立昼夜半径、移动与砍树恢复；开启连续放置侦查守卫，Esc转选中并拖动；来源与查询对齐原生GNV的64单位格中心；英雄按同版本hull与原生64格相交计算占用格，图标等比铺满占格外接边界并随缩放；选中命中覆盖完整图标，金色占格边界画于图标上层，选中模式全画布及拖动保持箭头指针；悬停已放置英雄放大Icon（1.6倍、至少32px）、显示当前情景昼夜视野与所选Catalog初始移速，浮层限制在视口且不拦截指针，放大后的图标仍能选中拖动，离开恢复、添加模式不触发，静态底图和视野结果复用；选中模式更换英雄同步当前来源身份／Icon／昼夜默认值／占地／悬停资料，保留位置阵营和ID；选择来源回显对应英雄，添加预设独立；添加预览不画Icon，屏蔽对象／营地／兵线Hover，Esc恢复；可选岗哨反隐圆及圈内侦查轻量标记（1px半透明细环、2px低透明底描边，10px无边框眼睛徽标；敌方覆盖用金色感叹号警示）、默认斧王及搜索英雄。参数按Release选定Catalog，英雄小地图图标按Catalog/source commit清单和内容hash从本地图片库读取，不替换横版头像head；悬停与拖动实时预览，标记按帧绘制、位置按帧合并，每队一个运行任务并合并最新待算位置，松开提交坐标；左栏14px、四字中文两行，左栏文字与键帽并排、按钮固定56px高度，隐藏键帽保留占位；地图页1/2/3默认切换底图/导航/高度，视野开启时改为侦查/岗哨/英雄放置并将键帽移到右侧对象按钮，关闭后恢复；对象按钮仅放置中高亮，重复当前项取消放置并同步选中状态与预览，Q/W幂等激活视野/寻路，视野排第一、测距删除，输入控件、组合键与输入法输入不触发；Esc退出默认工具，视野选中模式再次Esc关闭并保留来源，空闲地形模式恢复底图；兵营全局情景对双方各路绘制变暗红叉与详情状态；来源单行包含图标编号、昼夜半径和移动／移除，名称及坐标高度等收进HoverTooltip；地图和列表同步多选底色和边框，普通点击单选、Shift点击增选或取消该点、空白点击清空，Delete/Backspace删除当前可见所选并保护输入区；路线对象在地图与列表同步选中，Delete/Backspace删除并清理缓存，空白取消选中回新建且下一次点击才设起点；地面高度图在纹理加载时将原七级存储色映射为高对比显示色，冷紫alpha240、亮红alpha235、亮橙alpha250，图例共享色板，色板签名变化重建已加载纹理和背景缓存；透明/未知像素保留且不改资产hash；所选视野来源置顶显示至少24px轻量青色四角框（1px半透明青线、2px低透明底描边、4px短角）与10px无边框半透明深底青字编号，保留图像锚点和独立的反隐环；左下方向与比例尺提示按内容宽度收缩、长内容保留视口限宽；来源类型下方为单行七图标操作区，Hover显示说明，放置复用上方1/2/3；计算状态收进标题右上角图标，Tooltip提供状态/进度/砍树数；顶部三项阵营选择固定一行，操作、颜色、高地与岗哨标记合并至标题右上角结构化HoverTooltip，计算限制可展开；进入视野显示蓝色高地边缘和紫色更高地面填充，沿用原生细采样及接缝子格；同时显示同版GNV bit16粉紫禁插眼网格（独立于通行性），按分块缓存；视野点新增/移动/拖放统一拒绝禁插眼与未知格，英雄还需通行格，守卫保留合法高台；非法预览红叉且不求解，非法拖放恢复原位；选中模式下守卫及英雄悬停放大且保留锚点、可命中扩大区域，移开恢复；图层列表复用原生资产，所有已开启图层悬停联动同类地图对象，状态不显示计算用时；默认地图含悬停拖动保持箭头，放置/选点用十字；触控板双指滑动平移、捏合围绕指针缩放，实际Ctrl/⌘滑动以2倍基础速度缩放；平移复用四周最多192px的背景缓存，越界重建，动态叠层同步当前相机；持续同向逐步加速且反向/停顿重置；相机每帧合并绘制，缩放读数直接更新DOM；树木/建筑/湍流按32×32格缓存Path2D和外轮廓，只提交可见分块；高频视野状态隔离在独立组件，避免整页重渲染；取消拖动恢复原位，静态底图不重建；场景变化撤掉旧结果并取消，任务序号隔离迟到消息，4份完整结果缓存绑定revision、算法和全部有效输入；全图高度与树木一次准备；默认单来源局部格按16MiB内存和IndexedDB存储，持久键含revision／场景准备版本／算法／格式，全库2048条且每条数组≤32KiB，来源ID不影响复用；砍树只重算相关首阻挡和未知格，恢复直接取默认值，停留后可中断地预热8邻格；取消固定33ms等待、侧栏按显示状态更新、覆盖像素裁剪到来源矩形；合并优先级及格中心与离线基准一致。切版卸载重置，语种切换保持；来源／查询显示地面Z；未知高度不能仅凭XY树圆判阻挡。旧版缺高度保留未知，不借用6944。视野砍树不修改寻路，原范围圈仍是距离参考；模型未校准引擎，不含专用FoW、肉山／飞行、隐身和时间延迟。v3地图包已核验707文件并入库350图片，按6944及地图revision绑定108静态点位、按Catalog/source commit绑定127英雄；塔和兵营保留方向，泉水明确使用HUD图，智慧圣坛仍缺图。彩色守卫采用独立devilesk来源和底部中心锚点；原生像素不染色，图标无阵营或选择外框，悬停／选中保留轻微放大。地图图标库分批提供全部图及变体，HTTP按key/hash只读本地数据库。"
+                    data-detail="兵线收益表列出估算前提，出兵和结算细则可展开。视野英雄与英雄图鉴共用同版搜索词，候选限于可选来源。紧凑地图工作区：28px顶栏统一Release版本与核验状态，时间行仅占画布宽度并保留来源说明，普通兵筛选在时间左侧，游戏状态／野区／兵线路径以细竖线分组；左侧地形／视野／寻路工具轨（中文64px、英文104px）和属性栏从顶部开始，地形图例去掉顶部外边距；时间下拉压到22px，桌面地图视区增至100dvh减96px；湍流为顶部独立开关，可与导航／高度叠加；缩放移到视口左上问号右侧，点击比例数字复位100%，原右侧空竖栏删除并扩宽画布；200px属性栏；方位、比例尺及交互提示固定于地图视口左下角，距左边和下边各12px，不随相机移动，比例尺随缩放更新实际单位；进入默认金币／经验／拉叠秒数关闭、兵线路径开启、湍流关闭，时间0:00与普通兵完整兵营；悬停或选中营地完整显示金币、经验、拉叠时间、边界、名称和高度，悬停右栏以不占布局、不拦截指针的浮层补充组合与单位数量，离开恢复，预览不重建静态底图；营地拉叠时间在边框上方，金币经验在下方，悬停补全同侧信息；地图移除Z轴文字、右栏保留；选中后右栏保留同一完整营地详情；图层勾选筛选独立纵排放在对象属性下方，点位搜索与列表保留在地图下方。地图各自构建号保留，缺全局版本覆盖不混用其他地图；静态估算及引擎语义限制继续适用。近似视野已接入：选定Dataset含Z树木与验哈希VHCG→原生细采样及接缝子格、revision核对→独立Worker v2比较来源／树木有效高度并逐格检查地形→天辉亮绿（约63%不透明度）／夜魇粉／双方白的独立可见性网格及选点原因。最多8个来源，按阵营独立计算、独立昼夜半径、移动与砍树恢复；开启连续放置侦查守卫，Esc转选中并拖动；来源与查询对齐原生GNV的64单位格中心；英雄按同版本hull与原生64格相交计算占用格，图标等比铺满占格外接边界并随缩放；选中命中覆盖完整图标，金色占格边界画于图标上层，选中模式全画布及拖动保持箭头指针；悬停已放置英雄放大Icon（1.6倍、至少32px）、显示当前情景昼夜视野与所选Catalog初始移速，浮层限制在视口且不拦截指针，放大后的图标仍能选中拖动，离开恢复、添加模式不触发，静态底图和视野结果复用；选中模式更换英雄同步当前来源身份／Icon／昼夜默认值／占地／悬停资料，保留位置阵营和ID；选择来源回显对应英雄，添加预设独立；添加预览不画Icon，屏蔽对象／营地／兵线Hover，Esc恢复；可选岗哨反隐圆及圈内侦查轻量标记（1px半透明细环、2px低透明底描边，10px无边框眼睛徽标；敌方覆盖用金色感叹号警示）、默认斧王及搜索英雄。参数按Release选定Catalog，英雄小地图图标按Catalog/source commit清单和内容hash从本地图片库读取，不替换横版头像head；悬停与拖动实时预览，标记按帧绘制、位置按帧合并，每队一个运行任务并合并最新待算位置，松开提交坐标；左栏14px、四字中文两行，左栏文字与键帽并排、按钮固定56px高度，隐藏键帽保留占位；地图页1/2/3默认切换底图/导航/高度，视野开启时改为侦查/岗哨/英雄放置并将键帽移到右侧对象按钮，关闭后恢复；对象按钮仅放置中高亮，重复当前项取消放置并同步选中状态与预览，Q/W幂等激活视野/寻路，视野排第一、测距删除，输入控件、组合键与输入法输入不触发；Esc退出默认工具，视野选中模式再次Esc关闭并保留来源，空闲地形模式恢复底图；兵营全局情景对双方各路绘制变暗红叉与详情状态；来源单行包含图标编号、昼夜半径和移动／移除，名称及坐标高度等收进HoverTooltip；地图和列表同步多选底色和边框，普通点击单选、Shift点击增选或取消该点、空白点击清空，Delete/Backspace删除当前可见所选并保护输入区；路线对象在地图与列表同步选中，Delete/Backspace删除并清理缓存，空白取消选中回新建且下一次点击才设起点；地面高度图在纹理加载时将原七级存储色映射为高对比显示色，冷紫alpha240、亮红alpha235、亮橙alpha250，图例共享色板，色板签名变化重建已加载纹理和背景缓存；透明/未知像素保留且不改资产hash；所选视野来源置顶显示至少24px轻量青色四角框（1px半透明青线、2px低透明底描边、4px短角）与10px无边框半透明深底青字编号，保留图像锚点和独立的反隐环；左下方向与比例尺提示按内容宽度收缩、长内容保留视口限宽；来源类型下方为单行七图标操作区，Hover显示说明，放置复用上方1/2/3；计算状态收进标题右上角图标，Tooltip提供状态/进度/砍树数；顶部三项阵营选择固定一行，操作、颜色、高地与岗哨标记合并至标题右上角结构化HoverTooltip，计算限制可展开；进入视野显示蓝色高地边缘和紫色更高地面填充，沿用原生细采样及接缝子格；同时显示同版GNV bit16粉紫禁插眼网格（独立于通行性），按分块缓存；视野点新增/移动/拖放统一拒绝禁插眼与未知格，英雄还需通行格，守卫保留合法高台；非法预览红叉且不求解，非法拖放恢复原位；选中模式下守卫及英雄悬停放大且保留锚点、可命中扩大区域，移开恢复；图层列表复用原生资产，所有已开启图层悬停联动同类地图对象，状态不显示计算用时；默认地图含悬停拖动保持箭头，放置/选点用十字；触控板双指滑动平移、捏合围绕指针缩放，实际Ctrl/⌘滑动以2倍基础速度缩放；平移复用四周最多192px的背景缓存，越界重建，动态叠层同步当前相机；持续同向逐步加速且反向/停顿重置；相机每帧合并绘制，缩放读数直接更新DOM；树木/建筑/湍流按32×32格缓存Path2D和外轮廓，只提交可见分块；高频视野状态隔离在独立组件，避免整页重渲染；取消拖动恢复原位，静态底图不重建；场景变化撤掉旧结果并取消，任务序号隔离迟到消息，4份完整结果缓存绑定revision、算法和全部有效输入；全图高度与树木一次准备；默认单来源局部格按16MiB内存和IndexedDB存储，持久键含revision／场景准备版本／算法／格式，全库2048条且每条数组≤32KiB，来源ID不影响复用；砍树只重算相关首阻挡和未知格，恢复直接取默认值，停留后可中断地预热8邻格；取消固定33ms等待、侧栏按显示状态更新、覆盖像素裁剪到来源矩形；合并优先级及格中心与离线基准一致。切版卸载重置，语种切换保持；来源／查询显示地面Z；未知高度不能仅凭XY树圆判阻挡。旧版缺高度保留未知，不借用6944。视野砍树不修改寻路，原范围圈仍是距离参考；模型未校准引擎，不含专用FoW、肉山／飞行、隐身和时间延迟。v3地图包已核验707文件并入库350图片，按6944及地图revision绑定108静态点位、按Catalog/source commit绑定127英雄；塔和兵营保留方向，泉水明确使用HUD图，智慧圣坛仍缺图。彩色守卫采用独立devilesk来源和底部中心锚点；原生像素不染色，图标无阵营或选择外框，悬停／选中保留轻微放大。地图图标库分批提供全部图及变体，HTTP按key/hash只读本地数据库。"
                     data-files='["src/components/map/map-viewer.tsx", "src/components/map/camp-hover-card.tsx", "src/components/map/terrain-legend.tsx", "src/app/globals.css", "src/components/map/route-planner.tsx", "src/components/map/header-status.tsx", "src/components/release-navigation.tsx", "src/app/map/page.tsx", "src/domain/map/routing.ts", "src/domain/map/vision.ts", "src/components/map/vision-panel.tsx", "src/components/map/vision-hero-picker.tsx", "src/domain/map/vision-sources.ts", "src/server/map/vision-presets.ts", "src/server/repositories/hero-map-assets.ts", "src/server/map/hero-icons.ts", "src/data/map/hero-minimap-icons.v1.json", "src/workers/import-hero-minimap-assets.ts", "src/components/map/vision-client.ts", "src/components/map/vision.worker.ts", "src/components/map/vision-tile-store.ts", "src/server/map/store.ts", "src/server/map/vision.ts", "tests/journeys/map-vision.spec.ts", "src/workers/sample-map-vision.ts", "docs/work/map-vision-occlusion.md", "docs/specs/map-explorer.md", "src/domain/map/icons.ts", "src/server/map/package-icons.ts", "src/importers/valve-assets/map-package-assets.ts", "src/workers/import-map-icons.ts", "src/components/map/icon-library.tsx", "src/data/map/package-icons.v1.json"]'
                     data-node-id="data-graph-mapview"
                     aria-pressed="false"
@@ -1884,9 +1832,6 @@
                     <button
                       class="node"
                       data-key="source"
-                      data-name="dotaconstants 参考快照"
-                      data-definition="另一个来源保存的英雄资料。"
-                      data-why="提供独立对照，帮助发现差异。"
                       data-detail=""
                       data-files='["src/workers/import-dotaconstants.ts"]'
                       data-node-id="data-graph-ref"
@@ -1902,9 +1847,6 @@
                     ><button
                       class="node"
                       data-key="dataset"
-                      data-name="所选 Catalog 数据"
-                      data-definition="同一比较任务中要核对的规范数据。"
-                      data-why="让对比结果明确归属于某个业务版本。"
                       data-detail=""
                       data-files='["src/workers/compare-heroes.ts"]'
                       data-node-id="data-graph-comparecatalog"
@@ -1919,15 +1861,12 @@
                       >
                     </button>
                   </div>
-                  <div class="edge" data-relation="两份输入一起对照">
+                  <div class="edge">
                     <span>两份输入一起对照</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="比较差异"
-                    data-definition="读取两边的数据，记录不一致项目。"
-                    data-why="为审阅提供证据，保留来源间的分歧。"
                     data-detail=""
                     data-files='["src/workers/compare-heroes.ts"]'
                     data-node-id="data-graph-compare"
@@ -1941,15 +1880,12 @@
                       ><b>作用</b> 为审阅提供证据，保留来源间的分歧。</span
                     >
                   </button>
-                  <div class="edge" data-relation="生成报告">
+                  <div class="edge">
                     <span>生成报告</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="page"
-                    data-name="差异报告"
-                    data-definition="可追溯到版本与字段的核对结果。"
-                    data-why="帮助定位问题，规范字段不会被参考值自动覆盖。"
                     data-detail=""
                     data-files='["src/server/db/schema.ts", "src/workers/compare-heroes.ts"]'
                     data-node-id="data-graph-report"
@@ -1976,9 +1912,6 @@
                   <button
                     class="node"
                     data-key="source"
-                    data-name="同版定义与机制文本"
-                    data-definition="Catalog与固定Git来源、审阅过的文本摘录。"
-                    data-why="保留commit、hash、行号与客户端版本。"
                     data-detail="官方旧提示和面板文本冲突并列记录；社区公式保留待引擎复核标记。"
                     data-files='["src/data/attributes/evidence.v1.json", "src/domain/attribute-mechanics.ts"]'
                     data-node-id="data-graph-attribute-evidence"
@@ -1992,15 +1925,12 @@
                       ><b>作用</b> 保留commit、hash、行号与客户端版本。</span
                     >
                   </button>
-                  <div class="edge" data-relation="构建引用索引">
+                  <div class="edge">
                     <span>构建引用索引</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="cache"
-                    data-name="属性只读模型"
-                    data-definition="按所选Catalog关联四类对象，补充逐项审阅的同版参数名称。"
-                    data-why="支持分页搜索、枚举筛选、机制阅读与双向跳转。"
                     data-detail="最多缓存两版，无独立数据库head；来源缺失不永久缓存。参数名称按commit／技能／字段绑定，查询定义、中英标签、注释及效果说明，保留hash、行号和token；缺少直接标签时，按用户授权由GPT-6-Luna结合变量名与同版技能上下文推定，保存逐项名称、把握程度和理由，并在依据中标注推定性质。英文原变量标题和关系标签另按commit／类型／对象／字段补中文词汇，保留审核绑定、把握程度和理由，英文与身份保持原定义。官方文案优先，字段释义不证明机制，不改变属性身份或数值。普通卡片每批48项，首批额外携带匹配的基础三属性；公式不能跨未审阅提交套用。"
                     data-files='["src/server/repositories/attributes.ts", "src/server/services/attribute-catalog.ts", "src/domain/attribute-parameter-labels.ts", "src/data/attribute-parameters/supplement.v1.json", "src/data/attribute-parameters/unresolved.v1.json", "src/data/attribute-parameters/contextual-labels.tsv", "src/domain/attribute-field-labels.ts", "src/data/attribute-parameters/field-labels.v1.json", "src/data/attribute-parameters/field-bindings.v1.json", "scripts/analysis/build-attribute-field-labels.ts", "scripts/analysis/build-attribute-parameter-labels.ts", "docs/specs/attribute-catalog.md"]'
                     data-node-id="data-graph-attribute-projection"
@@ -2009,7 +1939,8 @@
                     <span class="node-type">来源／投影</span
                     ><strong>属性只读模型</strong
                     ><span class="node-summary"
-                      >按所选Catalog关联四类对象。</span
+                      >按所选 Catalog
+                      关联四类对象，补充审阅过的同版参数名称。</span
                     ><span class="node-why"
                       ><b>作用</b>
                       支持分页搜索、枚举筛选、机制阅读与双向跳转。</span
@@ -2034,7 +1965,6 @@
             <figure
               class="semantic-figure"
               id="cache-graph"
-              data-toc="图 2-2 · 浏览器如何复用和更新目录"
               data-diagram-kind="semantic"
             >
               <figcaption>图 2-2 · 浏览器如何复用和更新目录</figcaption>
@@ -2074,9 +2004,6 @@
                   <button
                     class="node"
                     data-key="page"
-                    data-name="服务端首屏"
-                    data-definition="服务器先返回所选版本的可读目录。"
-                    data-why="让用户不必等待整份本机缓存下载完成。"
                     data-detail=""
                     data-files='["src/app/heroes/page.tsx", "src/app/abilities/page.tsx"]'
                     data-node-id="cache-graph-first"
@@ -2090,15 +2017,12 @@
                       ><b>作用</b> 让用户不必等待整份本机缓存下载完成。</span
                     >
                   </button>
-                  <div class="edge" data-relation="页面启动浏览器逻辑">
+                  <div class="edge">
                     <span>页面启动浏览器逻辑</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="恢复匹配版本的副本"
-                    data-definition="查内存和 IndexedDB，核对实体、语言及版本。"
-                    data-why="只有完整且身份一致的缓存才能继续使用。"
                     data-detail=""
                     data-files='["src/browser/catalog-replica.ts"]'
                     data-node-id="cache-graph-restore"
@@ -2112,15 +2036,12 @@
                       ><b>作用</b> 只有完整且身份一致的缓存才能继续使用。</span
                     >
                   </button>
-                  <div class="edge" data-relation="已有完整副本时">
+                  <div class="edge">
                     <span>已有完整副本时</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="page"
-                    data-name="本机搜索与筛选"
-                    data-definition="完整目录就绪后，本地匹配、排序并分块显示。"
-                    data-why="每次输入不必重新请求列表或翻页数据。"
                     data-detail=""
                     data-files='["src/components/use-live-catalog.ts", "src/components/live-catalog.tsx"]'
                     data-node-id="cache-graph-ready"
@@ -2144,9 +2065,6 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-name="请求缺少的内容块"
-                    data-definition="固定 Catalog／资产版本对，只取缺失块。"
-                    data-why="减少重复传输，同时避免混入其他版本。"
                     data-detail=""
                     data-files='["src/app/api/catalog/replica/route.ts", "src/server/services/catalog-replica.ts"]'
                     data-node-id="cache-graph-fetch"
@@ -2160,15 +2078,12 @@
                       ><b>作用</b> 减少重复传输，同时避免混入其他版本。</span
                     >
                   </button>
-                  <div class="edge" data-relation="接收缺块">
+                  <div class="edge">
                     <span>接收缺块</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="合并并校验完整性"
-                    data-definition="检查块摘要、总数、语言与版本身份。"
-                    data-why="发现损坏或中断时，拒绝把半份目录设为可用。"
                     data-detail=""
                     data-files='["src/browser/catalog-replica.ts", "src/domain/catalog-replica.ts"]'
                     data-node-id="cache-graph-validate"
@@ -2183,15 +2098,12 @@
                       发现损坏或中断时，拒绝把半份目录设为可用。</span
                     >
                   </button>
-                  <div class="edge" data-relation="全部验证通过后保存">
+                  <div class="edge">
                     <span>全部验证通过后保存</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="cache"
-                    data-name="完整本机副本"
-                    data-definition="内存保留结果，可用时在 IndexedDB 中持久化。"
-                    data-why="刷新后继续复用；写入失败仍可使用内存。"
                     data-detail=""
                     data-files='["src/browser/catalog-replica.ts"]'
                     data-node-id="cache-graph-snapshot"
@@ -2214,9 +2126,6 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-name="检查当前版本指针"
-                    data-definition="显式Release固定副本，兼容默认路径才轮询head。"
-                    data-why="历史页面保持版本，用户在顶栏选择更新。"
                     data-detail="显式release不执行head自动切换；搜索、清空、详情、语言与预取保留URL版本。浏览器缓存仍按Catalog、asset、语言和环境隔离。"
                     data-files='["src/components/use-live-catalog.ts", "src/components/release-navigation.tsx", "src/app/api/catalog/head/route.ts", "docs/specs/browser-catalog-cache.md"]'
                     data-node-id="cache-graph-headcheck"
@@ -2230,15 +2139,12 @@
                       ><b>作用</b> 历史页面保持版本，用户在顶栏选择更新。</span
                     >
                   </button>
-                  <div class="edge" data-relation="发现版本变化才执行">
+                  <div class="edge">
                     <span>发现版本变化才执行</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="准备新版后一起切换"
-                    data-definition="有变化时走 B，准备完整副本后刷新页面资料。"
-                    data-why="页面显示和版本标识一起更新，避免新旧混用。"
                     data-detail=""
                     data-files='["src/components/use-live-catalog.ts", "src/browser/catalog-replica.ts"]'
                     data-node-id="cache-graph-switch"
@@ -2264,9 +2170,6 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-name="固定资源身份"
-                    data-definition="环境、run、安全指纹＋Catalog／资产／地图修订＋投影版本。"
-                    data-why="跨环境、跨版本不会误用同一份结果。"
                     data-detail="身份和来源门禁在服务端缓存读取前执行；可变head与来源登记保持请求级读取。"
                     data-files='["src/server/services/resource-scope.ts", "src/server/services/entity-version-diff.ts", "src/browser/resources.ts"]'
                     data-node-id="cache-resource-0"
@@ -2280,15 +2183,12 @@
                       ><b>作用</b> 跨环境、跨版本不会误用同一份结果。</span
                     >
                   </button>
-                  <div class="edge" data-relation="核验后复用">
+                  <div class="edge">
                     <span>核验后复用</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="共享请求调度"
-                    data-definition="同键共享Promise，最多2个请求、后台最多占1个。"
-                    data-why="当前操作可以提升优先级并保留交互余量。"
                     data-detail="失败可重试；卸载组件不接收迟到结果。属性SSR按查询播种，避免重复首查。"
                     data-files='["src/lib/resource-cache.ts", "src/browser/resources.ts", "src/components/attribute-catalog.tsx"]'
                     data-node-id="cache-resource-1"
@@ -2302,16 +2202,13 @@
                       ><b>作用</b> 当前操作可以提升优先级并保留交互余量。</span
                     >
                   </button>
-                  <div class="edge" data-relation="核验后复用">
+                  <div class="edge">
                     <span>核验后复用</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="cache"
-                    data-name="有界版本资源"
-                    data-definition="内存按条数／字节淘汰，IndexedDB按key精确读。"
-                    data-why="反复切换复用资料，容量限制不影响正确返回。"
-                    data-detail="通用内存48MiB／128项；目录持久8份／48MiB；通用持久128份／32MiB。表格热缓存首次渲染同步恢复，列值覆盖全部对象才能排序；超过64列的目录宽表按横向视区挂载，冻结列始终保留。Tab在页面就绪后的空闲时段准备英雄／技能／单位／物品首屏图片，按视口估算且每类最多192对象；清单核验环境、Release和资产版本。复用Next/Image响应式候选，4张一批下载并解码，随后固定currentSrc并释放尺寸监听；独立Image合计512项／24MiB自然尺寸估算成本；首屏预热384项／20MiB、普通已加载图片128项／4MiB分别淘汰，长列表加载不会挤掉其他Tab首屏；不保留旧页面DOM。切换已预热图片直接显示；省流、后台及离线暂停，版本／语言变化取消旧队列。正式模式补充完整路由预取，开发模式仍有首次路由等待。单位页沿用当前内容至目标就绪，移除独立loading占位的回退延迟；英雄／技能切入同步恢复已验证内存目录，水合仍匹配SSR。英雄和单位网格按首屏取48–192项作为本次固定分块；高度测量和追加复用旧块内容及ref；窗口外本地块以可中断transition提交，导航和输入优先，上7屏／下10屏范围保持。已访问英雄页在同环境／Release／语言／Catalog／资产下保留最多5分钟的单个已验证输入快照；不提前创建隐藏React树，避免未提交的响应式图片保留旧组件。返回时同步查询本地目录并渲染组件、恢复URL；从本地投影进入英雄详情及历史后退离开投影时采用完整文档导航，避免本地投影和旧路由树竞态；历史记录按查询重建，副本缺失或过期回到服务器，版本或语言变化销毁准备页。"
+                    data-detail="全局搜索按 Release 并行查询图鉴，逐类限制 5 项，单类失败单列。属性检索区分名称、枚举和关联。通用内存48MiB／128项；目录持久8份／48MiB；通用持久128份／32MiB。表格热缓存首次渲染同步恢复，列值覆盖全部对象才能排序；超过64列的目录宽表按横向视区挂载，冻结列始终保留。Tab在页面就绪后的空闲时段准备英雄／技能／单位／物品首屏图片，按视口估算且每类最多192对象；清单核验环境、Release和资产版本。复用Next/Image响应式候选，4张一批下载并解码，随后固定currentSrc并释放尺寸监听；独立Image合计512项／24MiB自然尺寸估算成本；首屏预热384项／20MiB、普通已加载图片128项／4MiB分别淘汰，长列表加载不会挤掉其他Tab首屏；不保留旧页面DOM。切换已预热图片直接显示；省流、后台及离线暂停，版本／语言变化取消旧队列。正式模式补充完整路由预取，开发模式仍有首次路由等待。单位页沿用当前内容至目标就绪，移除独立loading占位的回退延迟；英雄／技能切入同步恢复已验证内存目录，水合仍匹配SSR。英雄和单位网格按首屏取48–192项作为本次固定分块；高度测量和追加复用旧块内容及ref；窗口外本地块以可中断transition提交，导航和输入优先，上7屏／下10屏范围保持。已访问英雄页在同环境／Release／语言／Catalog／资产下保留最多5分钟的单个已验证输入快照；不提前创建隐藏React树，避免未提交的响应式图片保留旧组件。返回时同步查询本地目录并渲染组件、恢复URL；从本地投影进入英雄详情及历史后退离开投影时采用完整文档导航，避免本地投影和旧路由树竞态；历史记录按查询重建，副本缺失或过期回到服务器，版本或语言变化销毁准备页。"
                     data-files='["src/browser/persistent-resources.ts", "src/components/use-catalog-table-attributes.ts", "src/components/ui/text-width-sample.tsx", "src/components/ui/grouped-table.tsx", "src/components/tab-preload.tsx", "src/browser/viewport-assets.ts", "src/app/api/catalog/viewport/route.ts", "src/components/infinite-list.tsx", "src/components/use-live-catalog.ts", "src/components/use-catalog-viewport.ts"]'
                     data-node-id="cache-resource-2"
                     aria-pressed="false"
@@ -2325,15 +2222,12 @@
                       反复切换复用资料，容量限制不影响正确返回。</span
                     >
                   </button>
-                  <div class="edge" data-relation="核验后复用">
+                  <div class="edge">
                     <span>核验后复用</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="延后重资料"
-                    data-definition="地图场景后台准备；变化证据和审计展开时获取。"
-                    data-why="先显示主要内容，再读取当前操作需要的完整资料。"
                     data-detail="视野等待可取消；场景到达保持底图和寻路输入。变化投影更新返回409并刷新页面。"
                     data-files='["src/app/api/map/vision/route.ts", "src/components/map/use-map-vision-resource.ts", "src/server/services/change-resources.ts", "src/components/deferred-resource.tsx"]'
                     data-node-id="cache-resource-3"
@@ -2372,13 +2266,37 @@
             >03 开发、更新与交接
           </h2>
           <div class="section-body">
-            <p>
-              这三张图分别回答：怎样完成开发任务、怎样采用上游新数据、怎样让另一工作区接手。它们有不同的触发场景。
+            <p>按工作范围选择入口。每张图下方列出规则和实现依据。</p>
+            <div class="statusgrid">
+              <div>
+                <h3><a href="#work-graph">同一工作区</a></h3>
+                <p>
+                  共用分支与服务，各自记录范围。不同文件并行编辑，共用资源的写操作先协调。
+                </p>
+              </div>
+              <div>
+                <h3><a href="#gates-graph">更新游戏数据</a></h3>
+                <p>
+                  核对固定来源和目标库。stg 可见、人工批准与发布指针分别判断。
+                </p>
+              </div>
+              <div>
+                <h3><a href="#sync-graph">另一工作区接手</a></h3>
+                <p>
+                  独立分支和数据库。按代码提交定位数据锁，再核对两端实测摘要。
+                </p>
+              </div>
+            </div>
+            <p class="quiet-note">
+              <a href="../../AGENTS.md">协作规则</a> ·
+              <a href="../README.md#按任务读取">按任务查 Spec</a> ·
+              <a href="../../.agents/skills/medota2-handoff/SKILL.md"
+                >跨机器交接 Skill</a
+              >
             </p>
             <figure
               class="semantic-figure"
               id="work-graph"
-              data-toc="图 3-1 · 一次日常开发怎样完成"
               data-diagram-kind="semantic"
             >
               <figcaption>图 3-1 · 一次日常开发怎样完成</figcaption>
@@ -2417,11 +2335,8 @@
                   <button
                     class="node"
                     data-key="person"
-                    data-name="1 · 明确目标和改动范围"
-                    data-definition="读 Context、相关图谱、合同、当前改动与 Session。"
-                    data-why="避免误改其他任务内容，明确怎样才算完成。"
-                    data-detail="在 .medota2/sessions/ 记录本任务范围。相同文件改动前重新读取最新内容。"
-                    data-files='["AGENTS.md", "CONTEXT.md", "docs/current.md"]'
+                    data-detail="默认读 AGENTS 与 CONTEXT。按任务查 Spec、相关图和实现。接续任务时查 current，核对机器资源时查环境登记。本机范围卡记录接口、已有改动与验收，跨工作区接力使用对应任务页。"
+                    data-files='["docs/README.md", "scripts/documentation/inputs.mjs", "AGENTS.md", "CONTEXT.md", "docs/current.md"]'
                     data-node-id="work-graph-scope"
                     aria-pressed="false"
                   >
@@ -2434,17 +2349,14 @@
                       避免误改其他任务内容，明确怎样才算完成。</span
                     >
                   </button>
-                  <div class="edge" data-relation="按范围修改">
+                  <div class="edge">
                     <span>按范围修改</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="person"
-                    data-name="2 · 在共享工作台修改"
-                    data-definition="共用当前目录、分支和 pnpm dev 预览。"
-                    data-why="让开发者和多个 Session 看到同一工作状态。"
-                    data-detail="日常仅启动所选业务数据库与共享Web；启动前按checkout及Compose身份补清停用容器，测试库按需创建。dev前台终端各持租约，最后一个关闭／Ctrl+C或dev:stop时等待进程结束后移除业务容器及网络，命名卷保留供再次启动恢复；重启与同步旧库核验保留数据库。共享工作台读取development或local-review时，Web/read物理连接首次完整验证，后续仍恢复会话与只读约束；新连接重新验证。变化页每个Catalog用单连接快照读取并按实体索引，临时连接故障提供页内重试，保留导航与URL。独立审阅、test及production保持完整审计。"
-                    data-files='["src/workers/dev.ts", "src/server/environment/contract.ts", "src/server/services/entity-version-diff.ts", "docs/specs/development-workbench.md"]'
+                    data-detail="同一 checkout 的多个终端共用工作台。每个终端持有自己的租约，最后一个退出后释放业务容器和网络，保留命名卷。独立 checkout 需单独配置运行身份与服务，修改 Web 端口无法隔离默认数据库。"
+                    data-files='["docs/development-data-sync-runbook.md", "src/workers/dev.ts", "src/server/environment/contract.ts", "src/server/services/entity-version-diff.ts", "docs/specs/development-workbench.md"]'
                     data-node-id="work-graph-edit"
                     aria-pressed="false"
                   >
@@ -2457,17 +2369,14 @@
                       看到同一工作状态。</span
                     >
                   </button>
-                  <div class="edge" data-relation="保存触发">
+                  <div class="edge">
                     <span>保存触发</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="3 · 页面和小样例更新"
-                    data-definition="Turbopack更新页面，样式仅扫描src；后台面板暂停轮询，相关计算在独立子进程重算。"
-                    data-why="尽早看见错误，旧任务不能覆盖新输入的结果。"
-                    data-detail="运行配置、迁移或脚手架变化需要 pnpm dev:restart，日常数据不会因重启清空。共享Next默认4096 MiB JavaScript老生代预算，保留显式Node配置；Turbopack每次磁盘快照后主动释放可回收编译图，磁盘缓存继续复用。原生内存不计入堆预算，实际总内存需另行测量。Next开发阶段将React调试信息随请求返回，并按Next16.3.3完整文件指纹停用会累积旧任务的异步祖先跟踪；热更新、当前错误栈及请求上下文保留，生产不安装兼容，升级需重新核验。工作台就绪后按3份成功／2份失败和128 MiB预算清理测试附件；失去进程且超过7天的共享测试按中断回收，.resolved可解除已完成诊断的保护期。工作台每6小时尝试构建、测试及同步副本回收，每天盘点各目录容量并报告超额。成功构建保留1份且最多7天，验收后移除重复standalone。同步重复载荷逐文件核验后压缩至共享归档，保留原清单及离线恢复收据；成功发布的干净缓存闲置7天或超过384 MiB才回收，保护未发布数据及活动引用。停机后清理超过1 GiB的开发编译缓存，release锁内清理超过512 MiB的正式编译缓存。来源缓存按固定commit浅获取，工作树只展开运行所需NPC及中英文本；测试批次成功、失败或取消后销毁精确tmpfs栈，退役并解除租约后持锁删除精确编译目录，保护活动租约、.keep、诊断及业务数据。"
-                    data-files='["src/development/sample.ts", "src/components/development-workbench.tsx", "src/workers/dev.ts", "src/app/globals.css", "next.config.ts", "scripts/development/react-debug-memory.mjs", "src/development/preview.ts", "src/development/storage.ts", "src/development/storage-audit.ts", "src/development/data-sync/storage.ts", "src/workers/release.ts", "src/importers/catalog-source-lock.ts", "src/development/test-environment.ts", "src/development/docker-resources.ts", "src/server/environment/data-stack-lifecycle.ts", "docs/specs/development-workbench.md"]'
+                    data-detail="页面由 Turbopack 热更新，样式扫描限定在 src。工作台合并连续保存，把样例计算交给独立子进程，只显示当前输入的结果。后台面板暂停轮询。运行配置或迁移变化后协调重启，编译缓存与测试附件的生命周期见工作台合同。"
+                    data-files='["docs/operations/development.md", "src/development/sample.ts", "src/components/development-workbench.tsx", "src/workers/dev.ts", "src/app/globals.css", "next.config.ts", "scripts/development/react-debug-memory.mjs", "src/development/stg.ts", "playwright.shared.config.ts", "src/workers/storage-clean.ts", "src/development/storage.ts", "src/development/storage-audit.ts", "src/development/data-sync/storage.ts", "src/workers/release.ts", "src/importers/catalog-source-lock.ts", "src/development/test-environment.ts", "src/development/docker-resources.ts", "src/server/environment/data-stack-lifecycle.ts", "docs/specs/development-workbench.md"]'
                     data-node-id="work-graph-feedback"
                     aria-pressed="false"
                   >
@@ -2491,33 +2400,26 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-name="4 · 按改动范围检查"
-                    data-definition="按任务文件规划，专项检查与有效结果增量复用。"
-                    data-why="用相关检查验证结果；输入变动会使旧结果过期。"
-                    data-detail="局部任务用相同的--files集合规划和执行。登记的展示组件／翻译资源走已有专项；英雄配装、物品与状态服务按已核对下游消费者选择模块单测及旅程，未知／删除／新增职责保守扩大；只改旅程文件时执行完整选定文件，删除及混合产品范围保守扩大；CI按明确范围估算1至6个浏览分片，每台1个worker，浏览器安装与测试镜像下载重叠；按当前完整用例与固定历史耗时统一平衡，test-list回查确保无遗漏／重复；同片共用一次fixture准备与Web服务，按范围预热；阶段计时区分数据库、发现、Web与回收。本机真实旅程最多2个worker，与低优先级构建→受控fixture浏览→数据库合同通道重叠；基准等待两条通道结束。收到中断先保存interrupted／cancelling，清理结束才写cancelled，未确认清理不能视为完成。菜单与提示按钮的首次交互等待自身事件就绪标记；表格几何交互等待完整所选列就绪，列菜单覆盖整列表头留白处的悬停和内部焦点；手工API探针关闭连接，防止跨用例复用空闲TCP，不增加请求重试；浏览按目录、版本、变化、语言等明确流程选择；英雄目录／技能详情的展示依赖及品牌图片触发桌面与移动视觉合同，快照映射到所属spec并去重。源CSS变更额外执行正式构建，覆盖开发与生产编译器差异；fixture最终输入校验先于成功收据与租约释放，变化记录stale；两测试入口统一解析可选前置分隔符，CI收集两类浏览附件。纯静态任务不等待全局检查锁，类型缓存仍单独加锁。同轮只重试失败用例一次用于诊断，failOnFlakyTests使flaky同样阻塞，失败收据包含该用例供定向修复；代码、数据或完整计划变化使结果过期。组合交付检查完整范围。2026-10-20已完成Mac真实数据与Ubuntu六片86身份验证；配装／物品／地图固定范围分别3／3／1片，170／184／94秒。地图fixture三项全部条件跳过，真实交互证据来自Mac；完整266秒尚未证明稳定提速，失败与边界见CI增量验收。"
-                    data-files='["scripts/development/check-plan.mjs", "src/workers/run-check.ts", "src/development/check-scheduling.ts", "src/development/browser-shards.ts", "scripts/development/browser-durations.json", "src/workers/run-shared-tests.ts", "src/development/test-environment.ts", "src/development/test-runner-args.ts", "tests/unit/development-check-plan.test.ts", "tests/unit/shared-test-evidence.test.ts", "docs/specs/development-workbench.md", "docs/history/2026-10-20-publication-optimization.md", "docs/history/2026-10-20-ci-incremental.md"]'
+                    data-detail="pnpm test 与 pnpm check 共用规划和单测记录。按产品职责和实际导入选择用例，逐文件核对输入摘要。只运行缺少有效结果的文件，全部命中时跳过 Vitest。显式全量用 pnpm test:all。浏览和数据库检查仍核验实际状态。"
+                    data-files='["scripts/documentation/check.mjs", "docs/specs/development-workbench.md", "scripts/development/check-plan.mjs", "src/workers/run-check.ts", "src/development/check-units.ts", "tests/unit/development-check-runner.test.ts", "src/development/check-scheduling.ts", "src/development/browser-shards.ts", "scripts/development/browser-durations.json", "src/workers/run-shared-tests.ts", "src/development/test-environment.ts", "src/development/test-runner-args.ts", "tests/unit/development-check-plan.test.ts", "tests/unit/shared-test-evidence.test.ts", "docs/history/2026-10-20-publication-optimization.md", "docs/history/2026-10-20-ci-incremental.md"]'
                     data-node-id="work-graph-check"
                     aria-pressed="false"
                   >
                     <span class="node-type">程序处理</span
                     ><strong>4 · 按改动范围检查</strong
                     ><span class="node-summary"
-                      >按任务文件规划，专项检查与有效结果增量复用。</span
+                      >按改动选择检查，逐个复用已验证的单测文件。</span
                     ><span class="node-why"
-                      ><b>作用</b>
-                      用相关检查验证结果；输入变动会使旧结果过期。</span
+                      ><b>作用</b> 减少重复运行，输入变化后及时补验。</span
                     >
                   </button>
-                  <div class="edge" data-relation="通过后交付证据">
+                  <div class="edge">
                     <span>通过后交付证据</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="person"
-                    data-name="5 · 回写图谱与事实"
-                    data-definition="更新事实权威页，并同步受影响图的节点、关系与依据。"
-                    data-why="让图谱与实现一致，接手者能找到当前规则和验证边界。"
-                    data-detail="行为回 Spec，决定回 ADR，机器事实回环境登记；同步图谱后重跑相关文档检查。Session记录受影响图ID与结果，无影响时说明理由；漏改图谱则任务未完成。"
+                    data-detail="行为由对应 Spec 定义，操作步骤由运行手册维护，决策及其适用范围写入 ADR。图谱呈现关系，点击详情与目录直接读取图中的文字。交付前核对引用、状态与图意。"
                     data-files='["docs/README.md", "AGENTS.md", "docs/architecture/project-atlas.html"]'
                     data-node-id="work-graph-document"
                     aria-pressed="false"
@@ -2531,15 +2433,12 @@
                       让图谱与实现一致，接手者能找到当前规则和验证边界。</span
                     >
                   </button>
-                  <div class="edge" data-relation="形成可审阅结果">
+                  <div class="edge">
                     <span>形成可审阅结果</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="approval"
-                    data-name="6 · 用户审阅结果"
-                    data-definition="查看可运行结果、改动范围和必要验证。"
-                    data-why="确认任务是否达到预期，并决定需要的后续操作。"
                     data-detail="提交、推送或部署的明确授权要求按任务执行；已有有效授权可复用，不能把机器检查通过当用户验收。"
                     data-files='["AGENTS.md"]'
                     data-node-id="work-graph-review"
@@ -2577,7 +2476,6 @@
             <figure
               class="semantic-figure"
               id="gates-graph"
-              data-toc="图 3-2 · 游戏数据更新后如何采用新版"
               data-diagram-kind="semantic"
             >
               <figcaption>图 3-2 · 游戏数据更新后如何采用新版</figcaption>
@@ -2585,10 +2483,11 @@
                 上游定义变了，什么时候让图鉴显示新数据？
               </div>
               <p class="figure-purpose">
-                普通数值变化应能快速跟进；来源、解析或关系出现异常时，保住当前可用的图鉴。下方例子用于解释场景，不是本轮实际发生的数据变更。
+                刷新先保存候选。stg
+                可在补齐全部图片和地图前查看合格候选。发布指针的切换另有完整性和审阅要求。
               </p>
               <div class="reading-rule">
-                分支流程图：运行刷新、准备新版、按检查结果进入一条分支。每个分支最下方写明用户实际看到什么。
+                按上游来源、导入结果与门禁颜色，分别核对开发可见性和提升条件。
               </div>
               <div class="legend">
                 <small>节点类型 · 悬停高亮</small
@@ -2618,9 +2517,6 @@
                 <button
                   class="node"
                   data-key="source"
-                  data-name="上游定义可能已更新"
-                  data-definition="dota_vpk_updates 发布新的游戏定义提交。"
-                  data-why="作为项目获取新版玩法资料的来源。"
                   data-detail="项目跟随上游仓库可见提交，不能保证 Valve 到第三方仓库发布之间的时延。"
                   data-files='["src/importers/catalog-source-lock.ts"]'
                   data-node-id="gates-graph-upstream"
@@ -2634,39 +2530,33 @@
                     ><b>作用</b> 作为项目获取新版玩法资料的来源。</span
                   >
                 </button>
-                <div class="edge" data-relation="需要跟进时">
+                <div class="edge">
                   <span>需要跟进时</span><b aria-hidden="true">→</b>
                 </div>
                 <button
                   class="node"
                   data-key="person"
-                  data-name="开发者运行刷新入口"
-                  data-definition="开发环境命令：pnpm data:refresh:catalog:development。"
-                  data-why="明确启动一次发现、固定来源和导入流程。"
-                  data-detail="本次只核对实现，没有运行刷新或改变业务版本；没有确认定时刷新任务正在运行。"
-                  data-files='["src/workers/refresh-catalog.ts", "package.json"]'
+                  data-detail="刷新按当前 stg 身份选库。若来源提交未变且已有单位图片指针及物品图片批次，跳过刷新。是否补齐所有物品图还需核验。"
+                  data-files='["docs/operations/catalog-refresh.md", "src/workers/stg-data.ts", "src/workers/refresh-catalog.ts", "package.json"]'
                   data-node-id="gates-graph-trigger"
                   aria-pressed="false"
                 >
                   <span class="node-type">开发者／Agent 操作</span
                   ><strong>开发者运行刷新入口</strong
                   ><span class="node-summary"
-                    >开发环境命令：pnpm data:refresh:catalog:development。</span
+                    >开发环境命令：pnpm data:refresh:catalog。</span
                   ><span class="node-why"
                     ><b>作用</b> 明确启动一次发现、固定来源和导入流程。</span
                   >
                 </button>
-                <div class="edge" data-relation="发现新提交后">
-                  <span>发现新提交后</span><b aria-hidden="true">→</b>
+                <div class="edge">
+                  <span>需要导入或补图时</span><b aria-hidden="true">→</b>
                 </div>
                 <button
                   class="node"
                   data-key="task"
-                  data-name="准备并检查候选版本"
-                  data-definition="解析定义与关系、准备图片，并比较当前目录。"
-                  data-why="识别未知变化与完整性问题，再决定能否采用。"
-                  data-detail="准备过程可能提前失败，不保证每次失败都有完整持久化候选。"
-                  data-files='["src/workers/import-catalog.ts", "src/importers/dota-vpk/hero-source.ts", "src/domain/catalog-diff.ts", "docs/work/7.41f-update.md"]'
+                  data-detail="按导入前 stg 默认可见版本计算差异。事务保存候选和英雄技能图片，单位与物品图片另行准备。来源或解析失败可能在事务提交之前中断。"
+                  data-files='["docs/specs/hero-catalog-v2.md", "src/workers/import-catalog.ts", "src/importers/dota-vpk/hero-source.ts", "src/domain/catalog-diff.ts", "docs/work/7.41f-update.md"]'
                   data-node-id="gates-graph-candidate"
                   aria-pressed="false"
                 >
@@ -2681,8 +2571,8 @@
                 </button>
               </div>
               <div class="quiet-note">
-                来源提交未变 → 刷新结束。出现变化 →
-                准备候选；过程提前失败也进入“阻止更新”。
+                候选成功导入且具备英雄与技能图片批次后，stg 可以显示 Green
+                和待审 Yellow。拒绝、Red 和失败导入不可选。
               </div>
               <div class="branch-entry">↓ 以下三种处理结果互斥</div>
               <div class="decision-grid">
@@ -2692,29 +2582,24 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-name="程序尝试提升当前版本"
-                    data-definition="绿色、全部实体就绪且未指定 --no-promote 时调用提升函数。"
-                    data-why="允许已识别的正常变化自动进入图鉴。"
-                    data-detail="统一核对固定来源、英雄／技能／命石／关系／双语文本、单位定义与图片状态、物品定义、地图及资源后，数据库再检查图片覆盖率；绿色结论本身不保证提升成功。"
-                    data-files='["src/workers/import-catalog.ts", "drizzle/0006_cross_catalog_asset_coverage_guard.sql"]'
+                    data-detail="Green 无需额外审阅。只有显式提升并通过完整版本检查和数据库约束，才会修改目标库的发布指针。"
+                    data-files='["src/workers/promote-catalog.ts", "docs/specs/entity-versions.md", "src/workers/import-catalog.ts", "drizzle/0006_cross_catalog_asset_coverage_guard.sql"]'
                     data-node-id="gates-graph-green"
                     aria-pressed="false"
                   >
                     <span class="node-type">程序处理</span
-                    ><strong>程序尝试提升当前版本</strong
+                    ><strong>保存无需审阅的候选</strong
                     ><span class="node-summary"
-                      >绿色、全部实体就绪且未指定 --no-promote
-                      时调用提升函数。</span
+                      >导入通过后可在 stg 选择该版本。</span
                     ><span class="node-why"
-                      ><b>作用</b> 允许已识别的正常变化自动进入图鉴。</span
+                      ><b>作用</b> 开发者可以先检查变化与缺项。</span
                     >
                   </button>
-                  <div class="down-arrow">↓ 图片完整性等约束也通过</div>
+                  <div class="down-arrow">↓ 准备全部资料并显式提升</div>
                   <div class="visible-result">
-                    <b>用户看到新版图鉴</b
-                    ><span>英雄、技能、单位、物品、地图和关系一起切换。</span>
+                    <b>提升成功才更新发布指针</b
+                    ><span>核对同版定义、图片、关系、本地化及匹配地图。</span>
                   </div>
-                  <p class="footnote">显式使用 --no-promote 则只准备候选。</p>
                 </div>
                 <div class="decision hold" data-outcome="yellow">
                   <div class="decision-tag">待审阅 · Yellow</div>
@@ -2722,9 +2607,6 @@
                   <button
                     class="node"
                     data-key="approval"
-                    data-name="人工判断并记录决定"
-                    data-definition="开发者提供差异，用户决定批准或拒绝。"
-                    data-why="未知字段、删除等变化需要结合实际语义判断。"
                     data-detail="审阅命令记录决定和原因，不自动改变当前版本；不能直接改写候选规范值来掩盖问题。"
                     data-files='["src/workers/review-catalog.ts", "docs/adr/0003-catalog-refresh-gates.md"]'
                     data-node-id="gates-graph-review"
@@ -2739,29 +2621,26 @@
                       未知字段、删除等变化需要结合实际语义判断。</span
                     >
                   </button>
-                  <div class="down-arrow">↓ 批准才继续；拒绝则保留旧版</div>
+                  <div class="down-arrow">↓ 批准后可申请提升</div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="批准后执行提升"
-                    data-definition="通过提升入口再次检查候选与资产约束。"
-                    data-why="让审阅决定经过数据库保护后才影响页面。"
-                    data-detail="data:review:catalog记录审阅；data:promote:catalog核对完整Release后提升，包括本地化、单位、物品与地图资源。两者均需按命令合同提供参数。"
-                    data-files='["src/workers/promote-catalog.ts", "src/server/release-readiness.ts"]'
+                    data-detail="记录审阅决定与提升是两个操作。当前管理命令固定指向默认 development 库。先确认候选、实例身份与状态目录匹配，其他实例的候选不能直接套用这些命令。"
+                    data-files='["docs/operations/catalog-refresh.md", "package.json", "src/workers/promote-catalog.ts", "src/server/release-readiness.ts"]'
                     data-node-id="gates-graph-promote"
                     aria-pressed="false"
                   >
                     <span class="node-type">程序处理</span
-                    ><strong>批准后执行提升</strong
+                    ><strong>获准后显式提升</strong
                     ><span class="node-summary"
                       >通过提升入口再次检查候选与资产约束。</span
                     ><span class="node-why"
-                      ><b>作用</b> 让审阅决定经过数据库保护后才影响页面。</span
+                      ><b>作用</b> 确保目标库切换前已核对全部资料。</span
                     >
                   </button>
                   <div class="visible-result">
-                    <b>提升成功后显示新版</b
-                    ><span>等待、拒绝或提升失败时继续旧版。</span>
+                    <b>提升成功才更新发布指针</b
+                    ><span>等待、拒绝或提升失败时保留原发布指针。</span>
                   </div>
                 </div>
                 <div class="decision stop" data-outcome="blocked">
@@ -2770,9 +2649,6 @@
                   <button
                     class="node"
                     data-key="person"
-                    data-name="停止更新，定位并修复"
-                    data-definition="查看来源、失败阶段或程序错误，再重建／重试。"
-                    data-why="防止不完整或无法解释的数据成为当前版。"
                     data-detail="红色候选不能提升；解析、来源或数据库异常也可能在候选保存前中断。"
                     data-files='["src/workers/import-catalog.ts", "src/importers/dota-vpk/hero-source.ts", "src/domain/catalog-diff.ts", "docs/work/7.41f-update.md"]'
                     data-node-id="gates-graph-repair"
@@ -2794,11 +2670,11 @@
                 </div>
               </div>
               <div class="meaning-block">
-                <b>本图的“发布”：</b
-                >切换本工作区所选数据库的当前目录版本。要交给另一台电脑，再走图
-                3-3。<br /><b>现状：</b
-                >相关代码和命令已实现；未确认定时任务运行。此前核验库内只有一个
-                Catalog 版本。
+                <b>提升改变所选数据库内的发布指针。</b>
+                stg 的默认版本仍按可见构建排序。跨机器数据交接见<a
+                  href="#sync-graph"
+                  >图 3-3</a
+                >，线上部署另行授权。
               </div>
               <div class="inspector" aria-live="polite">
                 点击节点查看具体实现文件及边界。图例只突出同类节点，不筛选代码或执行命令。
@@ -2812,20 +2688,27 @@
                 <a href="../../docs/specs/hero-catalog-v2.md"
                   >Catalog 更新合同</a
                 >
+                ·
+                <a href="../specs/entity-versions.md#版本可见性">版本可见性</a>
+                ·
+                <a href="../operations/catalog-refresh.md#运行合同"
+                  >命令目标库</a
+                >
                 · <a href="../../src/workers/import-catalog.ts">导入实现</a>
               </div>
             </figure>
             <figure
               class="semantic-figure"
               id="sync-graph"
-              data-toc="图 3-3 · 代码与完整业务数据的交接"
               data-diagram-kind="semantic"
             >
               <figcaption>图 3-3 · 代码与完整业务数据的交接</figcaption>
               <div class="story-title">一台电脑做完，另一台怎样接着开发？</div>
               <p class="figure-purpose">
-                例如在 Windows 导入地图、补图并修改代码后，到 Mac
-                继续工作。接收端需要同一份代码与完整业务数据，才能复现相同产品状态；两个方向均适用。
+                两端平时可以使用不同分支和快照。需要复现同一状态时，发送方交付精确提交与完整数据，接收方逐项核对。固定历史提交请按<a
+                  href="../development-data-sync-runbook.md#新环境接入"
+                  >分步接入</a
+                >保留所选代码。
               </p>
               <div class="reading-rule">
                 交接图：先读 A 的步骤，再看 B 保存什么，最后读
@@ -2860,11 +2743,8 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-name="1 · 固定候选并验证"
-                    data-definition="固定全部代码和数据候选，按远端基线执行检查。"
-                    data-why="让通过结果对应这次发布的准确内容。"
-                    data-detail="先核对依赖归属和远端；快照不变时本机真实检查与候选分支fixture CI并行，全部通过才快进main；数据变化沿用完整路径。MEDOTA2_RELEASE_COLD=1使本机构建跳过成品复用，并在release锁内清空生产编译缓存；完整计时包含重新构建及独立启动验收。浏览预热目录／首条详情及客户端脚本块，并准备固定Release表格列目录及一个列值的只读GET／POST；不播种浏览器缓存，保留原请求、复用断言与时限。输入变化停止后续检查；并行编辑应提前使用独立工作区。"
-                    data-files='["src/workers/push.ts", "src/development/publication/candidate.ts", "src/workers/run-check.ts", "tests/helpers/warm-browser-server.ts"]'
+                    data-detail="先预览整个候选，核对远端目标和授权。发布会纳入全部未提交内容。混有其他任务时，先整合交付范围。候选包含代码树、环境配置和完整业务内容。"
+                    data-files='["docs/development-data-sync-runbook.md", "src/workers/push.ts", "src/development/publication/candidate.ts", "src/workers/run-check.ts", "tests/helpers/warm-browser-server.ts"]'
                     data-node-id="sync-graph-commit"
                     aria-pressed="false"
                   >
@@ -2880,9 +2760,6 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-name="2 · 发布完整业务快照"
-                    data-definition="一致性导出、上传私有仓库、独立回取核验。"
-                    data-why="让另一机器能拿到同一份业务内容。"
                     data-detail="包含数据库、图片、固定来源、完整地图集合；发布时内容ID须与验证候选相同。相同快照复用，增量回验只补缺失对象。"
                     data-files='["src/development/data-sync/publish.ts", "src/development/data-sync/snapshot.ts"]'
                     data-node-id="sync-graph-publish"
@@ -2900,11 +2777,8 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-name="3 · 推送并确认CI"
-                    data-definition="检查数据lock，快进main，再核对同一提交的CI证据。"
-                    data-why="让代码明确指向已核验、可获取的数据快照。"
-                    data-detail="CI为core矩阵与按范围估算的1至6个浏览分片，每台1个worker；core的static与runtime使用独立主机并行，分别运行静态／全量单元和数据库／基准／构建，只生成非空通道，完整10作业，通道并集仍为原core，浏览同片共用fixture租约与Web服务；main只复用同SHA、同基线的成功候选，直接推送或证据缺失补跑全部所选门禁，候选及直接推送保留入口与汇总，main已验证同SHA成功候选时跳过空汇总。提交与导出前执行静态预检；失败收据提供定向复验入口，旅程在本机覆盖fixture与真实数据。明确失败取消另一侧并等待清理，CI仅取消本轮精确候选；只读传输暂时不可用时先短重试，再保留最多60秒恢复窗口让本机检查继续，未知结果仍禁止发布，证书／权限错误立即阻塞。阶段收据记录并行耗时、读取恢复及失败类别；推送结果不确定先回读远端，push --resume只续接CI。取消、跳过、失败或缺失均不算完成。"
-                    data-files='["src/workers/push.ts", "src/development/publication/workflow.ts", "dev-data.lock.json"]'
+                    data-detail="代码中的 lock 绑定经独立核验的数据提交。快照未变时，候选 CI 与本机真实数据验证可以并行。合入前重新核对远端基线，推进或分叉时先整合并重新验证。"
+                    data-files='["docs/specs/development-data-sync.md", "src/workers/push.ts", "src/development/publication/workflow.ts", "dev-data.lock.json"]'
                     data-node-id="sync-graph-lockpush"
                     aria-pressed="false"
                   >
@@ -2925,9 +2799,6 @@
                   <button
                     class="node"
                     data-key="store"
-                    data-name="代码仓库"
-                    data-definition="保存应用代码和 dev-data.lock.json。"
-                    data-why="决定接收端使用什么代码及哪份数据。"
                     data-detail=""
                     data-files='["src/workers/push.ts", "dev-data.lock.json"]'
                     data-node-id="sync-graph-code"
@@ -2945,9 +2816,6 @@
                   <button
                     class="node"
                     data-key="store"
-                    data-name="私有数据仓库"
-                    data-definition="保存不可变业务快照、清单和内容对象。"
-                    data-why="承载代码仓库之外的数据库内容和大文件。"
                     data-detail=""
                     data-files='["src/development/data-sync/publish.ts", "src/development/data-sync/bundle.ts"]'
                     data-node-id="sync-graph-data"
@@ -2979,23 +2847,20 @@
                     C · 接收工作区<small>例如 Mac</small>
                   </div>
                   <div class="command">
-                    <span>开发者发起消费</span><code>pnpm sync</code>
+                    <span>新版入口先预检</span><code>pnpm sync --plan</code>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="4 · 拉代码与固定依赖"
-                    data-definition="pnpm sync 快进拉取代码，再安装锁定依赖。"
-                    data-why="让接收端的代码与工具依赖匹配目标基线。"
-                    data-detail="执行 git pull --ff-only 和 pnpm install --frozen-lockfile；代码分叉等问题会停止流程。"
-                    data-files='["scripts/development/sync.mjs"]'
+                    data-detail="先确认入口支持计划参数，旧脚本会忽略参数并执行同步。计划仅使用本机缓存。跟进上游时 pnpm sync 可用 --expect 绑定完整代码 SHA。实际执行刷新上游，有本地改动、领先、分叉或目标不符时停止，精确快进后安装冻结依赖。"
+                    data-files='[".agents/skills/medota2-handoff/SKILL.md", "docs/development-data-sync-runbook.md", "tests/unit/development-sync.test.ts", "scripts/development/sync.mjs"]'
                     data-node-id="sync-graph-pull"
                     aria-pressed="false"
                   >
                     <span class="node-type">程序处理</span
-                    ><strong>4 · 拉代码与固定依赖</strong
+                    ><strong>4 · 核对上游与交接提交</strong
                     ><span class="node-summary"
-                      >pnpm sync 快进拉取代码，再安装锁定依赖。</span
+                      >比对本地 HEAD、缓存的上游与两个提交中的 lock。</span
                     ><span class="node-why"
                       ><b>作用</b> 让接收端的代码与工具依赖匹配目标基线。</span
                     >
@@ -3004,9 +2869,6 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-name="5 · 保护本地改动并核验目标"
-                    data-definition="保存未导出的业务改动，获取并核对目标快照。"
-                    data-why="避免丢失本地数据或应用缺损、不兼容内容。"
                     data-detail="不同快照的业务记录不自动合并。0010活动快照可按固定旧schema与迁移摘要只读核验；无未保存改动时在独立0011候选恢复新快照。未知结构或旧库未导出改动仍停止，须用匹配代码处理。"
                     data-files='["src/workers/data-sync.ts", "src/development/data-sync/restore.ts"]'
                     data-node-id="sync-graph-verify"
@@ -3025,11 +2887,8 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-name="6 · 准备并切换活动版本"
-                    data-definition="按组件变化复用数据库或恢复独立候选，再切换依赖。"
-                    data-why="完整核验后才让本机服务使用目标数据。"
-                    data-detail="数据库摘要、schema和环境一致可复用已验证库；地图及来源仍分别校验。按代码／数据变化和服务状态启动或重启；旧库保留。"
-                    data-files='["src/workers/data-sync.ts", "src/development/data-sync/restore.ts", "src/development/data-sync/startup.ts"]'
+                    data-detail="独立工作区各自持有身份与租约。库内容、用途与结构符合复用条件时仍需分别校验来源和地图。切换后按任务比对实际内容及所选版本。"
+                    data-files='["src/development/data-sync/status.ts", "src/workers/data-sync.ts", "src/development/data-sync/restore.ts", "src/development/data-sync/startup.ts"]'
                     data-node-id="sync-graph-apply"
                     aria-pressed="false"
                   >
@@ -3049,8 +2908,9 @@
               <div class="handoff-result">
                 <b>目标：同一代码与数据版本下，图鉴、图片和地图一致</b>
                 <p>
-                  用 pnpm data:status
-                  核验目标与实际内容，再浏览关键页面。可以自行选择何时同步，离线工作区可以落后。
+                  各端运行 pnpm
+                  data:status，比较约定代码提交、目标快照、实测数据库与地图摘要。工作区和库实例的身份应各自独立。单端
+                  in-sync 不能确认另一端状态。
                 </p>
               </div>
               <div class="evidence-grid">
@@ -3062,14 +2922,12 @@
                   </p>
                 </div>
                 <div>
-                  <b>已有证据</b>
+                  <b>两端都做了导入</b>
                   <p>
-                    Mac 在本页标注时间核验为
-                    in-sync，代码与37表完整快照已发布；本轮复用已有不可变快照，6342对象哈希复核通过，见<a
-                      href="../history/2026-10-08-main-publication.md"
-                      >本轮发布验收</a
-                    >。Windows
-                    已有恢复与导出回验记录，Node22已有单轮浏览及构建／启动通过，但预览间歇退出仍待定位；Node24、云端完整验收待完成。
+                    保留各自的业务候选与来源，在已接纳的基线上依次重放需要的改动，再导出并核验整合快照。详见<a
+                      href="../specs/development-data-sync.md#并行开发与基线竞争"
+                      >基线竞争</a
+                    >。
                   </p>
                 </div>
               </div>
@@ -3101,7 +2959,6 @@
             <figure
               class="semantic-figure"
               id="entity-graph"
-              data-toc="图 4-1 · 英雄、技能、命石、物品与属性关系"
               data-diagram-kind="semantic"
             >
               <figcaption>图 4-1 · 英雄、技能、命石、物品与属性关系</figcaption>
@@ -3138,9 +2995,6 @@
                     <button
                       class="node"
                       data-key="entity"
-                      data-name="Hero · 英雄"
-                      data-definition="身份：目录版本 + hero_id。"
-                      data-why="保存英雄自身属性，不依赖某一套技能槽。"
                       data-detail=""
                       data-files='["src/domain/heroes.ts", "src/server/db/schema.ts"]'
                       data-node-id="entity-graph-hero"
@@ -3155,15 +3009,12 @@
                         保存英雄自身属性，不依赖某一套技能槽。</span
                       >
                     </button>
-                    <div class="edge" data-relation="可关联 0 到多条">
+                    <div class="edge">
                       <span>可关联 0 到多条</span><b aria-hidden="true">→</b>
                     </div>
                     <button
                       class="node"
                       data-key="relation"
-                      data-name="英雄—技能关系"
-                      data-definition="记录槽位、类型、顺序和是否当前使用。"
-                      data-why="区分“当前装备”与“天赋／关联／升级授予”等不同关系。"
                       data-detail="对应 hero_ability_bindings；同一英雄与技能之间可以存在不同类型或槽位的多条关系。"
                       data-files='["src/server/db/schema.ts", "src/domain/abilities.ts"]'
                       data-node-id="entity-graph-binding"
@@ -3178,15 +3029,12 @@
                         区分“当前装备”与“天赋／关联／升级授予”等不同关系。</span
                       >
                     </button>
-                    <div class="edge" data-relation="每条指向 1 个">
+                    <div class="edge">
                       <span>每条指向 1 个</span><b aria-hidden="true">→</b>
                     </div>
                     <button
                       class="node"
                       data-key="entity"
-                      data-name="Ability · 技能"
-                      data-definition="身份：目录版本 + internal_name。"
-                      data-why="无当前英雄绑定的技能也能保留和查询。"
                       data-detail="数值技能 ID 可空且不唯一，不能当技能主键；定义还包括天赋、隐藏辅助和历史记录。"
                       data-files='["src/domain/abilities.ts", "src/server/db/schema.ts"]'
                       data-node-id="entity-graph-ability"
@@ -3210,9 +3058,6 @@
                     <button
                       class="node"
                       data-key="entity"
-                      data-name="Hero · 英雄"
-                      data-definition="身份：目录版本 + hero_id。"
-                      data-why="保存英雄自身属性，不依赖某一套技能槽。"
                       data-detail=""
                       data-files='["src/domain/heroes.ts", "src/server/db/schema.ts"]'
                       data-node-id="entity-graph-facetowner"
@@ -3227,15 +3072,12 @@
                         保存英雄自身属性，不依赖某一套技能槽。</span
                       >
                     </button>
-                    <div class="edge" data-relation="拥有 0 到多个">
+                    <div class="edge">
                       <span>拥有 0 到多个</span><b aria-hidden="true">→</b>
                     </div>
                     <button
                       class="node"
                       data-key="entity"
-                      data-name="Facet · 命石"
-                      data-definition="身份：版本 + hero_id + facet_key。"
-                      data-why="表达属于某英雄的一项命石定义及状态。"
                       data-detail=""
                       data-files='["src/domain/abilities.ts", "src/server/db/schema.ts"]'
                       data-node-id="entity-graph-facet"
@@ -3249,15 +3091,12 @@
                         ><b>作用</b> 表达属于某英雄的一项命石定义及状态。</span
                       >
                     </button>
-                    <div class="edge" data-relation="可有 0 到多条">
+                    <div class="edge">
                       <span>可有 0 到多条</span><b aria-hidden="true">→</b>
                     </div>
                     <button
                       class="node"
                       data-key="relation"
-                      data-name="命石—技能关系"
-                      data-definition="记录某命石与某技能的显式连接。"
-                      data-why="保留命石对技能的关联，并约束双方版本一致。"
                       data-detail=""
                       data-files='["src/server/db/schema.ts"]'
                       data-node-id="entity-graph-facetbinding"
@@ -3272,15 +3111,12 @@
                         保留命石对技能的关联，并约束双方版本一致。</span
                       >
                     </button>
-                    <div class="edge" data-relation="每条指向 1 个">
+                    <div class="edge">
                       <span>每条指向 1 个</span><b aria-hidden="true">→</b>
                     </div>
                     <button
                       class="node"
                       data-key="entity"
-                      data-name="Ability · 技能"
-                      data-definition="身份：目录版本 + internal_name。"
-                      data-why="无当前英雄绑定的技能也能保留和查询。"
                       data-detail="数值技能 ID 可空且不唯一，不能当技能主键；定义还包括天赋、隐藏辅助和历史记录。"
                       data-files='["src/domain/abilities.ts", "src/server/db/schema.ts"]'
                       data-node-id="entity-graph-facetability"
@@ -3318,9 +3154,6 @@
                   <button
                     class="node"
                     data-key="entity"
-                    data-name="Item · 物品组件"
-                    data-definition="独立internal_name，属性由所选Catalog固定来源确定。"
-                    data-why="物品可独立搜索、阅读效果并浏览升级路径。"
                     data-detail="图纸、中立物品与附魔都是物品分类；存在于来源不等于当前对局可获得。"
                     data-files='["src/domain/items.ts", "src/importers/dota-vpk/item-snapshot.ts"]'
                     data-node-id="entity-graph-item"
@@ -3335,15 +3168,12 @@
                       物品可独立搜索、阅读效果并浏览升级路径。</span
                     >
                   </button>
-                  <div class="edge" data-relation="作为配方组件">
+                  <div class="edge">
                     <span>作为配方组件</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="relation"
-                    data-name="物品合成关系"
-                    data-definition="图纸关联可选组件方案与一个合成结果。"
-                    data-why="保留重复组件、替代方案、图纸价格和特殊条件提示。"
                     data-detail="ItemRequirements与ItemResult来自同一固定版本；未知目标不生成链接，不推测星号条件。"
                     data-files='["src/importers/dota-vpk/item-adapter.ts", "src/app/items/[internal-name]/page.tsx"]'
                     data-node-id="entity-graph-recipe"
@@ -3358,17 +3188,14 @@
                       保留重复组件、替代方案、图纸价格和特殊条件提示。</span
                     >
                   </button>
-                  <div class="edge" data-relation="合成为">
+                  <div class="edge">
                     <span>合成为</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="entity"
-                    data-name="Item · 物品成品"
-                    data-definition="与组件共用物品身份和版本规则。"
-                    data-why="详情提供配方与反向合成跳转，并保持Release。"
-                    data-detail="顶栏物品位于单位之后；独立物品图片批次绑定Catalog，列表、悬停、详情与配方链接使用原生图标；通用物品Diff待接入。"
-                    data-files='["src/app/items/page.tsx", "src/components/item-catalog.tsx", "docs/specs/item-catalog.md"]'
+                    data-detail="7028 候选中 3 件物品可在 CDN 缺图时读取已核对的同名 PNG。原图按固定提交和文件哈希验证，完整图片批次才能启用。顶栏物品位于单位之后；独立物品图片批次绑定Catalog，列表、悬停、详情与配方链接使用原生图标；通用物品Diff待接入。"
+                    data-files='["src/app/items/page.tsx", "src/components/item-catalog.tsx", "docs/specs/item-catalog.md","src/importers/valve-assets/item-supplements.ts","src/workers/import-item-assets.ts"]'
                     data-node-id="entity-graph-itemresult"
                     aria-pressed="false"
                   >
@@ -3389,9 +3216,6 @@
                   <button
                     class="node"
                     data-key="entity"
-                    data-name="英雄／技能／单位／物品"
-                    data-definition="保留基础值、成长、技能参数与条件。"
-                    data-why="数值与枚举标签可进入对应属性，完整引用补足未在摘要展示的字段。"
                     data-detail="来源值不自动求和；对象专属参数按类型、对象、字段隔离。四类目录标题右侧可切换网格／表格；表格每对象一行、属性成列，全部列按完整筛选结果升降序，数值按实际值、多级值逐级比较、缺失末尾。view/sort/order随URL恢复且不进入数据查询；共用GroupedTable吸顶表头、24对象分块与横向滚动，单位网格仍保留原有数组呈现。英雄／技能优先完整浏览器副本，在线回退补齐固定版本cursor后启用排序。标题首行可配置同版全部属性字段，列选择／顺序／精度按类型持久化且可重置；英雄默认18个普通列与末尾角色二级表头，核心／辅助／爆发／控制／耐久／逃生／推进／先手8个数值子列，缺省角色为0并独立排序，旧角色列配置原位展开；默认分类升序、三围与成长相邻；列宽以内容为主、长表头换行，表头上下3px，吸顶按整行高度对齐并完整覆盖背景；首列默认冻结，列菜单在同一项切换冻结与取消，冻结至任意列并持久化，合并不跨冻结边界；悬停菜单覆盖列头不占宽，按下立即反馈、180ms长按拖动调整顺序。数值默认自动去尾零，也可逐列指定小数位；属性悬浮卡读取同版公式、范围与当前数值的基础贡献。"
                     data-files='["src/components/attribute-link.tsx", "src/components/catalog-view-switch.tsx", "src/components/entity-catalog-table.tsx", "src/components/catalog-table-projections.tsx", "src/components/catalog-table-column-settings.tsx", "src/components/catalog-table-header.tsx", "src/components/attribute-summary-details.tsx", "src/app/api/catalog/table-attributes/route.ts", "src/app/api/attributes/preview/route.ts", "src/presentation/catalog-table.ts", "src/presentation/catalog-table-columns.ts", "src/server/repositories/attributes.ts"]'
                     data-node-id="entity-graph-attribute-owners"
@@ -3406,15 +3230,12 @@
                       数值与枚举标签可进入对应属性，完整引用补足未在摘要展示的字段。</span
                     >
                   </button>
-                  <div class="edge" data-relation="通过字段引用">
+                  <div class="edge">
                     <span>通过字段引用</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="relation"
-                    data-name="属性引用"
-                    data-definition="对象＋字段＋值＋条件＋来源。"
-                    data-why="从属性查到使用它的对象，再返回详情。"
                     data-detail="全部链接保持Release和语言；不同版本的引用不混合。"
                     data-files='["src/domain/attributes.ts", "src/components/attribute-catalog.tsx"]'
                     data-node-id="entity-graph-attribute-reference"
@@ -3428,15 +3249,12 @@
                       ><b>作用</b> 从属性查到使用它的对象，再返回详情。</span
                     >
                   </button>
-                  <div class="edge" data-relation="关联到">
+                  <div class="edge">
                     <span>关联到</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="entity"
-                    data-name="Attribute · 属性"
-                    data-definition="稳定语义ID或对象专属参数ID；数值、枚举与组合标记分别建模。"
-                    data-why="独立阅读含义、适用范围、机制及证据。"
                     data-detail="目录统计显示当前筛选数／所选版本全部属性与专属参数数，搜索框约240px；用途说明位于标题信息图标提示。顶栏属性位于物品之后；力量、敏捷、智力同组，施法后摇紧随施法前摇。属性包括数值、枚举和组合标记，枚举逐值解释并筛选关联对象。描述与VPK说明按完整长术语优先链接到同版实体；魔法／物理／纯粹伤害与明确驱散措辞定位对应枚举解释。英文校验词边界，歧义词整段保持原文，不解除重复候选冲突；保留原文和证据等级。字段审计与缺项入口保留，通用机器Diff尚未接入。"
                     data-files='["src/app/attributes/page.tsx", "src/app/attributes/[id]/page.tsx", "src/components/attribute-text.tsx", "src/presentation/attribute-text.ts", "docs/specs/attribute-catalog.md"]'
                     data-node-id="entity-graph-attribute"
@@ -3462,17 +3280,9 @@
                 <a href="../../src/domain/abilities.ts">领域类型</a>
               </div>
             </figure>
-            <p class="quiet-note">
-              <b>实体版本与Diff第一阶段架构已落地。</b
-              >顶栏Release固定完整版本，列表、详情、关系与缓存保持URL上下文；两个端点比较属性、关系、已解析机制与原始结构，并明确缺少覆盖或身份依据的原因。真实三版数据、单位持久化与完整机制验收仍待后续，见<a
-                href="../specs/entity-versions.md"
-                >实体版本合同</a
-              >和<a href="../work/entity-version-diff.md">实施任务</a>。
-            </p>
             <figure
               class="semantic-figure"
               id="versions-graph"
-              data-toc="图 4-2 · 数据内容、来源证据和版本选择"
               data-diagram-kind="semantic"
             >
               <figcaption>图 4-2 · 数据内容、来源证据和版本选择</figcaption>
@@ -3493,9 +3303,6 @@
                   <button
                     class="node"
                     data-key="choice"
-                    data-name="全局Release切换器"
-                    data-definition="URL固定Catalog／地图读上下文，覆盖独立声明。"
-                    data-why="顶栏切换影响列表、详情、关系和缓存。"
                     data-detail="游戏补丁、客户端、来源commit和dataset保持独立；同补丁唯一地图可关联，缺项不补猜。"
                     data-files='["src/domain/releases.ts", "src/server/services/releases.ts", "src/components/release-navigation.tsx", "docs/specs/entity-versions.md"]'
                     data-node-id="versions-graph-release"
@@ -3509,15 +3316,12 @@
                       ><b>作用</b> 顶栏切换影响列表、详情、关系和缓存。</span
                     >
                   </button>
-                  <div class="edge" data-relation="读取两个完整端点">
+                  <div class="edge">
                     <span>读取两个完整端点</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="task"
-                    data-name="结构化实体Diff"
-                    data-definition="按稳定身份比较属性、关系、已解析机制和原文。"
-                    data-why="A→C直接比较终点，撤回或还原不会累积。"
                     data-detail="KV比较去除行号与唯一键顺序，文件声明搬迁按同英雄／技能匹配；真实天赋槽位变化保留。缺来源、未知结构、地图身份歧义与实现升级分别报告；原始VPK报告可单独核对物品与完整单位定义。"
                     data-files='["src/domain/entity-version-diff.ts", "src/server/services/entity-version-diff.ts", "src/workers/report-vpk-diff.ts", "docs/specs/entity-versions.md"]'
                     data-node-id="versions-graph-diff"
@@ -3531,16 +3335,13 @@
                       ><b>作用</b> A→C直接比较终点，撤回或还原不会累积。</span
                     >
                   </button>
-                  <div class="edge" data-relation="变化与来源可审阅">
+                  <div class="edge">
                     <span>变化与来源可审阅</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="page"
-                    data-name="版本变化页"
-                    data-definition="按机制、英雄、物品、其他显示紧凑变化表格、实体卡与影响排序。"
-                    data-why="合并对象列并连续虚拟滚动；来源和影响依据通过图标提示查看。"
-                    data-detail="变化页筛选菜单与搜索在客户端交互就绪前禁用，避免初始化吞掉输入。标题行搜索／筛选在同一比较端点内使用已加载数据本地更新、原生history同步URL；标题行同时提供起始与终点版本菜单，默认上一版到最新默认Release；切换任一端点重新读取比较，保留筛选、语言和URL恢复；机制、英雄、物品、其他独立表格，英雄rowSpan合并并在组内吸顶，全页连续序号。DataTable/TableCell统一所有表格的首列冻结、图钉配置连续冻结范围和合并内容定位，横向冻结与纵向吸顶同步，布局变化时缓存尺寸、吸顶区间固定原内容并保留等高占位；GroupedTable按完整内容身份合并横纵相邻单元格，跨组矩形共同纳入虚拟块；TableHeaderCell固定原表头内容并保留原列宽，合并内容避让表头；复用未变化块与稳定观察器；变化页只负责业务内容；方向、幅度和实际差值优先同行；差值为有效终点减起点，逐等级、相同差值收紧、百分比属性用百分点，零基线可显示，未知数值保留—；表内图标随字号缩放、英雄头像至1.25em且不超行高；对象和改动项通过GroupedTable的widthSample按完整筛选结果测量真实字体与图标宽度；EntityReferenceWidthSample只提供无交互外观，去重并限定长名称宽度；列宽写入CSS变量，虚拟块增减不重新测量，腾出的空间全部给详情；前后值继续分配稳定宽度。EntityReference共用图标和简述卡，EntityText行内图标随字号缩放且不超行高；卡内属性经attributeId绑定同版实体，AttributeLink复用行内图标、简述及详情链接，HoverTooltip支持保留父卡的嵌套属性卡与逐层Escape，关闭卡内焦点恢复对应触发器；异步内容或锚点尺寸变化重新定位，关闭释放观察器；所有悬浮卡按内容自然收紧，无固定最小宽度，纯说明最大520px、属性面板最大720px；属性各列名称与数值分别对齐，说明随实际宽度换行；窄屏单列，避免固定卡宽留下右侧空白。来源及原始资料使用HoverTooltip。变化方向按字段语义判断，幅度按可比端点计算，排序结合控制／冷却／资源作用、比较尺度、天赋条件与整件价格；组间最大影响；对象内先按改动项稳定实体身份聚合，改动项按最大影响排序、同项跨方向连续以复用rowSpan；项内再按削弱／增强／持平分段、段内影响降序，筛选后重算两层优先级，以红绿灰浅底色与段间留白区分，不加外框，标题显示各类数量，未知明确待判断。共享useInfiniteList按tbody分组、上7屏下10屏预取及等高回收。官方说明和资产仍绑定固定版本，主表只展示当前语言；未知脚本机制及地图身份保留待核验。"
+                    data-detail="两端双语名和别称按身份合并，分级增减、待判断、文字调整独立计数和筛选。窄屏提供前后对照及证据入口。变化页筛选菜单与搜索在客户端交互就绪前禁用，避免初始化吞掉输入。标题行搜索／筛选在同一比较端点内使用已加载数据本地更新、原生history同步URL；标题行同时提供起始与终点版本菜单，默认上一版到最新默认Release；切换任一端点重新读取比较，保留筛选、语言和URL恢复；机制、英雄、物品、其他独立表格，英雄rowSpan合并并在组内吸顶，全页连续序号。DataTable/TableCell统一所有表格的首列冻结、图钉配置连续冻结范围和合并内容定位，横向冻结与纵向吸顶同步，布局变化时缓存尺寸、吸顶区间固定原内容并保留等高占位；GroupedTable按完整内容身份合并横纵相邻单元格，跨组矩形共同纳入虚拟块；TableHeaderCell固定原表头内容并保留原列宽，合并内容避让表头；复用未变化块与稳定观察器；变化页只负责业务内容；方向、幅度和实际差值优先同行；差值为有效终点减起点，逐等级、相同差值收紧、百分比属性用百分点，零基线可显示，未知数值保留—；表内图标随字号缩放、英雄头像至1.25em且不超行高；对象和改动项通过GroupedTable的widthSample按完整筛选结果测量真实字体与图标宽度；EntityReferenceWidthSample只提供无交互外观，去重并限定长名称宽度；列宽写入CSS变量，虚拟块增减不重新测量，腾出的空间全部给详情；前后值继续分配稳定宽度。EntityReference共用图标和简述卡，EntityText行内图标随字号缩放且不超行高；卡内属性经attributeId绑定同版实体，AttributeLink复用行内图标、简述及详情链接，HoverTooltip支持保留父卡的嵌套属性卡与逐层Escape，关闭卡内焦点恢复对应触发器；异步内容或锚点尺寸变化重新定位，关闭释放观察器；所有悬浮卡按内容自然收紧，无固定最小宽度，纯说明最大520px、属性面板最大720px；属性各列名称与数值分别对齐，说明随实际宽度换行；窄屏单列，避免固定卡宽留下右侧空白。来源及原始资料使用HoverTooltip。变化方向按字段语义判断，幅度按可比端点计算，排序结合控制／冷却／资源作用、比较尺度、天赋条件与整件价格；组间最大影响；对象内先按改动项稳定实体身份聚合，改动项按最大影响排序、同项跨方向连续以复用rowSpan；项内再按削弱／增强／持平分段、段内影响降序，筛选后重算两层优先级，以红绿灰浅底色与段间留白区分，不加外框，标题显示各类数量，未知明确待判断。共享useInfiniteList按tbody分组、上7屏下10屏预取及等高回收。官方说明和资产仍绑定固定版本，主表只展示当前语言；未知脚本机制及地图身份保留待核验。"
                     data-files='["src/app/changes/page.tsx", "src/components/changes-filters.tsx", "src/components/changes-results.tsx", "src/components/changes-table.tsx", "src/components/ui/data-table.tsx", "src/components/ui/grouped-table.tsx", "src/components/ui/table-sticky-cells.ts", "src/components/ui/table-frozen-columns.ts", "src/components/ui/table-cell-spans.ts", "src/components/entity-reference.tsx", "src/presentation/entity-preview.ts", "src/components/attribute-link.tsx", "src/components/ui/hover-tooltip.tsx", "src/components/catalog-header.tsx", "src/presentation/change-impact.ts", "src/presentation/entity-changes.ts", "src/server/services/release-changes.ts", "src/data/patch-notes/7.41f.json", "src/app/api/releases/diff/route.ts", "tests/unit/entity-changes.test.ts", "tests/journeys/releases.spec.ts"]'
                     data-node-id="versions-graph-diffview"
                     aria-pressed="false"
@@ -3593,9 +3394,6 @@
                   <button
                     class="node"
                     data-key="evidence"
-                    data-name="Source Snapshot · 来源快照"
-                    data-definition="精确仓库提交、文件清单、校验值及来源版本。"
-                    data-why="确定实际读取了哪份输入，能追溯和复现。"
                     data-detail=""
                     data-files='["src/server/db/schema.ts", "src/importers/catalog-source-lock.ts"]'
                     data-node-id="versions-graph-source"
@@ -3609,15 +3407,12 @@
                       ><b>作用</b> 确定实际读取了哪份输入，能追溯和复现。</span
                     >
                   </button>
-                  <div class="edge" data-relation="被导入记录引用">
+                  <div class="edge">
                     <span>被导入记录引用</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="evidence"
-                    data-name="Import Run · 导入记录"
-                    data-definition="一次执行的代码／转换器版本、阶段和校验结果。"
-                    data-why="说明是谁用什么实现处理数据，以及在哪里失败。"
                     data-detail=""
                     data-files='["src/workers/worker-utils.ts", "src/server/db/schema.ts"]'
                     data-node-id="versions-graph-run"
@@ -3632,15 +3427,12 @@
                       说明是谁用什么实现处理数据，以及在哪里失败。</span
                     >
                   </button>
-                  <div class="edge" data-relation="生成或复用版本">
+                  <div class="edge">
                     <span>生成或复用版本</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="dataset"
-                    data-name="Catalog Dataset · 目录版本"
-                    data-definition="英雄、技能、命石、关系与目录内本地化的不可变内容。"
-                    data-why="保存可重用的完整业务版本，避免覆盖旧结果。"
                     data-detail=""
                     data-files='["src/server/db/schema.ts", "src/workers/import-catalog.ts"]'
                     data-node-id="versions-graph-catalog"
@@ -3659,47 +3451,40 @@
               </div>
               <div class="graph-lane">
                 <div class="lane-label">
-                  B · 版本选择：每一类指针都有自己的目标
+                  B · 页面、资产、地图和交接快照各自选择
                 </div>
                 <div class="chain">
                   <button
                     class="node"
                     data-key="choice"
-                    data-name="Catalog current head"
-                    data-definition="默认英雄／技能入口的数据库指针。"
-                    data-why="提升与回滚改变默认入口，保留显式历史查询。"
-                    data-detail="head管理选择与浏览器页面选择职责独立；公共Release只包含已发布且通过审阅的Catalog。"
-                    data-files='["src/server/db/schema.ts", "src/workers/promote-catalog.ts", "src/workers/rollback-catalog.ts"]'
+                    data-detail="stg 可读取符合条件的成功候选，按数字构建号降序选择。prd 与 test 只读取已发布且审阅通过或无需审阅的版本。"
+                    data-files='["docs/specs/entity-versions.md", "src/server/catalog-visibility.ts", "src/server/db/schema.ts", "src/workers/promote-catalog.ts", "src/workers/rollback-catalog.ts"]'
                     data-node-id="versions-graph-head"
                     aria-pressed="false"
                   >
                     <span class="node-type">版本选择</span
-                    ><strong>Catalog current head</strong
+                    ><strong>Catalog 默认选择</strong
                     ><span class="node-summary"
-                      >默认英雄／技能入口的数据库指针。</span
+                      >stg 按可见构建排序，prd 与测试库使用发布指针。</span
                     ><span class="node-why"
-                      ><b>作用</b>
-                      提升与回滚改变默认入口，保留显式历史查询。</span
+                      ><b>作用</b> 未指定版本时按库身份选择默认入口。</span
                     >
                   </button>
-                  <div class="edge" data-relation="指向 1 个目录版本">
+                  <div class="edge">
                     <span>指向 1 个目录版本</span><b aria-hidden="true">→</b>
                   </div>
                   <button
                     class="node"
                     data-key="dataset"
-                    data-name="被选中的 Catalog"
-                    data-definition="Release显式选择已发布完整Catalog。"
-                    data-why="同一页面与跨页面关联都携带固定版本。"
-                    data-detail="URL release支持恢复和分享，两个标签页可分别读取不同版本；顶栏只公开完整Catalog，历史地图URL转换为唯一对应完整版本。新版本先核对全部实体。"
-                    data-files='["src/server/services/releases.ts", "src/server/repositories/heroes.ts", "src/components/release-navigation.tsx"]'
+                    data-detail="显式地址在不同标签页中独立。查询历史地图别名时要求有唯一对应版本。地图缺项单独显示。"
+                    data-files='["docs/specs/entity-versions.md", "src/server/services/releases.ts", "src/server/repositories/heroes.ts", "src/components/release-navigation.tsx"]'
                     data-node-id="versions-graph-chosen"
                     aria-pressed="false"
                   >
                     <span class="node-type">版本化数据</span
                     ><strong>被选中的 Catalog</strong
                     ><span class="node-summary"
-                      >Release显式选择已发布完整Catalog。</span
+                      >Release 固定当前环境可见的 Catalog。</span
                     ><span class="node-why"
                       ><b>作用</b> 同一页面与跨页面关联都携带固定版本。</span
                     >
@@ -3710,9 +3495,6 @@
                 <button
                   class="node"
                   data-key="choice"
-                  data-name="按 Catalog 保存的资产 head"
-                  data-definition="英雄／技能、单位与物品图片各有独立选择指针。"
-                  data-why="更新图片时保留明确的 Catalog 绑定。"
                   data-detail=""
                   data-files='["src/server/db/schema.ts"]'
                   data-node-id="versions-graph-assetheads"
@@ -3726,15 +3508,12 @@
                     ><b>作用</b> 更新图片时保留明确的 Catalog 绑定。</span
                   >
                 </button>
-                <div class="edge" data-relation="各自指向对应资产版本">
+                <div class="edge">
                   <span>各自指向对应资产版本</span><b aria-hidden="true">→</b>
                 </div>
                 <button
                   class="node"
                   data-key="dataset"
-                  data-name="对应的 Asset Dataset"
-                  data-definition="一份图片绑定清单及其引用的对象和变体。"
-                  data-why="独立迭代图片，同时复用已保存图片内容。"
                   data-detail=""
                   data-files='["src/server/assets/asset-store.ts", "src/server/repositories/assets.ts"]'
                   data-node-id="versions-graph-assetversion"
@@ -3753,9 +3532,6 @@
                 <button
                   class="node"
                   data-key="choice"
-                  data-name="Map Collection + 页面 version"
-                  data-definition="集合列出可用地图与默认项，页面参数可选明确版本。"
-                  data-why="多版地图同时可访问，未知版本明确拒绝。"
                   data-detail=""
                   data-files='["src/server/map/packages.ts", "src/server/map/store.ts"]'
                   data-node-id="versions-graph-collection"
@@ -3769,15 +3545,12 @@
                     ><b>作用</b> 多版地图同时可访问，未知版本明确拒绝。</span
                   >
                 </button>
-                <div class="edge" data-relation="选出本次使用的地图">
+                <div class="edge">
                   <span>选出本次使用的地图</span><b aria-hidden="true">→</b>
                 </div>
                 <button
                   class="node"
                   data-key="dataset"
-                  data-name="所选 Map Dataset"
-                  data-definition="版本独立的地图文件包。"
-                  data-why="把底图、实体、地形和来源作为同一地图整体读取。"
                   data-detail=""
                   data-files='["src/domain/map/schema.ts", "src/server/map/packages.ts"]'
                   data-node-id="versions-graph-map"
@@ -3796,9 +3569,6 @@
                 <button
                   class="node"
                   data-key="choice"
-                  data-name="dev-data.lock.json"
-                  data-definition="代码中固定目标数据提交、快照及结构摘要。"
-                  data-why="让别的工作区知道要复现哪份业务状态。"
                   data-detail=""
                   data-files='["dev-data.lock.json", "src/development/data-sync/protocol.ts"]'
                   data-node-id="versions-graph-lock"
@@ -3812,15 +3582,12 @@
                     ><b>作用</b> 让别的工作区知道要复现哪份业务状态。</span
                   >
                 </button>
-                <div class="edge" data-relation="固定目标交接快照">
+                <div class="edge">
                   <span>固定目标交接快照</span><b aria-hidden="true">→</b>
                 </div>
                 <button
                   class="node"
                   data-key="dataset"
-                  data-name="Development Snapshot"
-                  data-definition="数据库、图片、固定来源和全部地图的交接快照。"
-                  data-why="把完整业务状态带到另一工作区。"
                   data-detail=""
                   data-files='["src/development/data-sync/snapshot.ts", "src/development/data-sync/bundle.ts"]'
                   data-node-id="versions-graph-snapshot"
@@ -3852,7 +3619,6 @@
             <figure
               class="semantic-figure"
               id="layers-graph"
-              data-toc="图 4-3 · 代码按什么职责组织"
               data-diagram-kind="semantic"
             >
               <figcaption>图 4-3 · 代码按什么职责组织</figcaption>
@@ -3869,9 +3635,6 @@
                 <button
                   class="node"
                   data-key="module"
-                  data-name="任务入口 · workers"
-                  data-definition="组织导入、刷新、检查、同步等明确任务。"
-                  data-why="把耗时处理和写入流程放在可追踪的独立入口。"
                   data-detail="src/development/ 提供开发与同步能力；src/workers/ 提供命令入口。两者职责不同，不能把整个 workers 目录视为同一种业务。"
                   data-files='["src/workers/import-catalog.ts", "src/workers/dev.ts", "src/workers/data-sync.ts", "src/development/data-sync/restore.ts"]'
                   data-node-id="layers-graph-workers"
@@ -3888,9 +3651,6 @@
                 ><button
                   class="node"
                   data-key="module"
-                  data-name="来源适配 · importers"
-                  data-definition="按来源读取、解析和转换原始定义或资源。"
-                  data-why="把不同来源格式映射到项目能够使用的结构。"
                   data-detail=""
                   data-files='["src/importers/dota-vpk/hero-adapter.ts", "src/importers/dota-vpk/unit-adapter.ts", "src/importers/dota-vpk/item-adapter.ts", "src/importers/valve-assets/catalog-assets.ts", "src/importers/dota-map/native.ts"]'
                   data-node-id="layers-graph-importers"
@@ -3906,11 +3666,8 @@
                 ><button
                   class="node"
                   data-key="module"
-                  data-name="领域规则 · domain"
-                  data-definition="定义实体、关系、数据协议和计算规则。"
-                  data-why="让导入、查询与交互复用同一业务语义。"
-                  data-detail=""
-                  data-files='["src/domain/heroes.ts", "src/domain/abilities.ts", "src/domain/units.ts", "src/domain/items.ts", "src/domain/attributes.ts", "src/domain/attribute-mechanics.ts", "src/domain/map/routing.ts"]'
+                  data-detail="英雄属性投影同时供图鉴和推演使用。对局研究另有独立的时间轴、策略与实测核对。"
+                  data-files='["src/domain/hero-stats.ts","src/domain/research/timeline.ts","src/domain/research/studies.ts","src/domain/research/evidence.ts","src/domain/heroes.ts", "src/domain/abilities.ts", "src/domain/units.ts", "src/domain/items.ts", "src/domain/attributes.ts", "src/domain/attribute-mechanics.ts", "src/domain/map/routing.ts"]'
                   data-node-id="layers-graph-domain"
                   aria-pressed="false"
                 >
@@ -3924,9 +3681,6 @@
                 ><button
                   class="node"
                   data-key="module"
-                  data-name="数据访问与展示服务 · server"
-                  data-definition="读取数据库或文件，并组织过滤、搜索和语义资料。"
-                  data-why="页面不必自己理解数据库表与每一种来源格式。"
                   data-detail="repositories 承担读取；services 组织搜索、过滤与展示投影。属性索引合并同版Catalog、单位和物品字段，并由分页API供目录读取；机制证据与公式固定来源提交。地图服务读取文件包。"
                   data-files='["src/server/repositories/heroes.ts", "src/server/repositories/units.ts", "src/server/repositories/items.ts", "src/server/repositories/attributes.ts", "src/server/services/attribute-catalog.ts", "src/server/services/catalog-replica.ts", "src/server/map/store.ts"]'
                   data-node-id="layers-graph-query"
@@ -3943,9 +3697,6 @@
                 ><button
                   class="node"
                   data-key="module"
-                  data-name="存储合同 · db／文件 schema"
-                  data-definition="定义数据库表与约束，以及地图、快照文件格式。"
-                  data-why="让内容保存与读取遵循同一结构和版本规则。"
                   data-detail="数据库承载 Catalog 和图片；地图是文件包。实际数据位于运行环境，代码目录保存结构与存取实现。"
                   data-files='["src/server/db/schema.ts", "drizzle", "src/domain/map/schema.ts", "src/development/data-sync/protocol.ts"]'
                   data-node-id="layers-graph-storage"
@@ -3961,9 +3712,6 @@
                 ><button
                   class="node"
                   data-key="module"
-                  data-name="页面与浏览器交互 · app／components"
-                  data-definition="处理页面路由、展示、筛选和地图交互。"
-                  data-why="将领域资料转成用户能够理解和操作的界面。"
                   data-detail="顶栏语言与Release共用所有页面。src/i18n统一注册语种、消息、Intl格式化和来源映射；应用游戏术语由official-terms.json绑定官方VPK token及精确版本/文件哈希，按所选Catalog读取的资料优先；proxy与Provider按URL→cookie→默认解析。应用语言独立于资料locale，Canvas与DOM同步，寻路计算保持语言无关。单选下拉复用CompactSelect，多选共用CompactFilterMenu，两者共享useCompactMenu的同步开合、顶层浮层与仅打开时监听事件，目录副本仍按Catalog、asset和资料locale隔离。"
                   data-files='["src/app/heroes/page.tsx", "src/components/live-catalog.tsx", "src/i18n/config.ts", "src/i18n/provider.tsx", "src/i18n/messages.ts", "src/i18n/official-terms.json", "src/i18n/zh-CN.json", "src/proxy.ts", "docs/specs/global-i18n.md", "src/components/ui/compact-select.tsx", "src/components/ui/compact-filter-menu.tsx", "src/components/ui/use-compact-menu.ts", "src/components/map/vision-hero-picker.tsx", "src/app/changes/page.tsx", "src/browser/catalog-replica.ts", "src/components/map/route-client.ts"]'
                   data-node-id="layers-graph-web"
@@ -4033,6 +3781,94 @@
                 >
               </div>
             </figure>
+            <figure
+              class="semantic-figure"
+              id="research-graph"
+              data-diagram-kind="semantic"
+            >
+              <figcaption>图 4-4 · 从游戏资料到对局推演</figcaption>
+              <div class="story-title">同一个英雄换一种选择，会改变什么？</div>
+              <p class="figure-purpose">
+                从英雄详情进入研究页。先看哪些值有版本依据，再看哪些结果取决于假设。点开下方三项可追到实现。
+              </p>
+              <div class="module-grid">
+                <button
+                  class="node"
+                  data-key="module"
+                  data-detail="生命和魔抗按来源提交选择系数。7028 候选保留独立研究记录，地图构建未知时手填距离。英雄属性读取固定版本。可选地标来自同构建地图，也可手填距离。"
+                  data-files='["src/domain/attribute-rules.ts", "src/data/patch-notes/7.42a.manifest.json", "src/app/research/page.tsx", "src/domain/hero-stats.ts"]'
+                  data-node-id="research-graph-input"
+                  aria-pressed="false"
+                >
+                  <span class="node-type">第 1 步</span><strong>共同起点</strong
+                  ><span class="node-summary">同一版本的英雄、等级和目标。</span
+                  ><span class="node-why"
+                    >两组选择共享可比较的条件。</span
+                  ></button
+                ><button
+                  class="node"
+                  data-key="module"
+                  data-detail="每个事件保留起因。中途保存时要带上待发生的事件，才能接着往下推。"
+                  data-files='["src/domain/research/timeline.ts", "src/domain/research/studies.ts"]'
+                  data-node-id="research-graph-time"
+                  aria-pressed="false"
+                >
+                  <span class="node-type">第 2 步</span
+                  ><strong>选择与反应</strong
+                  ><span class="node-summary"
+                    >改变属性或等待时间，从同一局面出发。</span
+                  ><span class="node-why"
+                    >对手看到英雄后，才决定是否封锁。</span
+                  ></button
+                ><button
+                  class="node"
+                  data-key="module"
+                  data-detail="同条件观测单独保留。局部结果无法直接说明胜率。"
+                  data-files='["src/domain/research/evidence.ts", "src/app/research/research.tsx"]'
+                  data-node-id="research-graph-evidence"
+                  aria-pressed="false"
+                >
+                  <span class="node-type">第 3 步</span
+                  ><strong>结果与实测</strong
+                  ><span class="node-summary"
+                    >比较承伤、抵达时间和时间余量。</span
+                  ><span class="node-why">查出预测从哪一步开始偏离观测。</span>
+                </button>
+              </div>
+              <div class="dependency-list">
+                <div class="dependency-row">
+                  <b>生命和护甲</b
+                  ><span class="dependency-verb">一起决定 →</span
+                  ><b>满血承伤估计</b>
+                </div>
+                <div class="dependency-row">
+                  <b>移速、距离和出发时间</b
+                  ><span class="dependency-verb">一起决定 →</span
+                  ><b>何时被发现、何时抵达</b
+                  ><small
+                    >假设匀速移动，在半程被发现。对手只能根据发现信号作出反应。</small
+                  >
+                </div>
+                <div class="dependency-row">
+                  <b>抵达、封锁和时限</b
+                  ><span class="dependency-verb">比较先后 →</span
+                  ><b>还剩多少时间</b
+                  ><small
+                    >封锁和时限取较早的一刻。与抵达同时发生时，保留待核对。</small
+                  >
+                </div>
+              </div>
+              <div class="inspector" aria-live="polite">
+                点击上方步骤查看数据来源、实现和限制。
+              </div>
+              <div class="figure-sources">
+                <b>核对依据</b>
+                <a href="../specs/strategy-research.md">研究记录与实测</a> ·
+                <a href="../../tests/unit/strategy-research.test.ts"
+                  >跨研究测试</a
+                >
+              </div>
+            </figure>
           </div>
         </section>
         <section id="sources">
@@ -4043,7 +3879,7 @@
           </h2>
           <div class="section-body">
             <p>
-              最近内容复核：2026-10-07（Asia/Singapore）。业务数量与机器状态是带日期的核验记录，核验时间见页首；架构图随实现持续维护。节点类型是阅读辅助，图例只高亮同类节点。〔高〕表示页首时间的命令直接核对，文档记录注明其时间与限制。
+              图谱依据页首列出的工作区核对。业务数量、平台能力和验证结果以各条记录中的时间、代码及数据基线为准。
             </p>
             <table>
               <thead>
@@ -4101,17 +3937,21 @@
                     <a href="../../docs/development-data-sync-runbook.md"
                       >同步手册</a
                     >
+                    ·
+                    <a href="../../.agents/skills/medota2-handoff/SKILL.md"
+                      >交接 Skill</a
+                    >
                     · <a href="../../package.json">命令入口</a>
                   </td>
                 </tr>
               </tbody>
             </table>
             <p class="note">
-              复现本轮状态核对：<code>git status --short</code>、<code
-                >git log -1</code
-              >、<code>pnpm data:status</code>。该核验属于
-              GofurMacM4Max128GB，不代表其他机器或此刻状态。本文件随代码仓库交接，来源链接相对于仓库目录；直接维护本文件，output/
-              中的旧附件与生成器不再作为维护源。
+              按<a href="../development-data-sync-runbook.md#并行开发与接手"
+                >交接手册</a
+              >复核接收端的代码与快照。按<a href="../README.md#图谱维护约定"
+                >图谱维护约定</a
+              >直接编辑此页。
             </p>
           </div>
         </section>
@@ -4135,7 +3975,7 @@
       figs.forEach((f) => {
         let a = document.createElement("a");
         a.href = "#" + f.id;
-        a.textContent = f.dataset.toc;
+        a.textContent = f.querySelector("figcaption").textContent.trim();
         assets.append(a);
       });
       const keys = [...new Set($$("figure .node").map((n) => n.dataset.key))];
@@ -4172,11 +4012,14 @@
           box.replaceChildren();
           let heading = document.createElement("b");
           heading.className = "inspect-title";
-          heading.textContent = n.dataset.name;
+          // The diagram and the inspector share the same visible copy.
+          const labelText = (selector) =>
+            n.querySelector(selector).textContent.trim().replace(/\s+/g, " ");
+          heading.textContent = labelText("strong");
           box.append(heading);
           for (const [label, value] of [
-            ["是什么", n.dataset.definition],
-            ["为什么需要", n.dataset.why],
+            ["是什么", labelText(".node-summary")],
+            ["为什么需要", labelText(".node-why").replace(/^作用\s*/, "")],
             ["实现边界", n.dataset.detail],
           ]) {
             if (!value) continue;
@@ -4366,7 +4209,7 @@
         版本指针:
           "记录当前要使用哪一份已保存的数据。更新和回滚改变选择，历史内容仍可保留。",
         候选版本:
-          "已准备出来、等待校验或审阅的新数据。候选存在不代表用户页面已经采用它。",
+          "已准备出来、等待校验或审阅的新数据。stg 可以查看符合条件的候选，提升另有要求。",
         独立候选:
           "接收快照时单独恢复并核验的数据库。核验成功后再切换本机服务的选择，旧数据库保留用于恢复。",
         快照: "一份被固定并可校验的内容记录。它用于复现明确版本，实际涵盖什么资料需看该类快照的清单。",
@@ -4390,7 +4233,7 @@
           "数据集。一次完整、可定位的业务版本；已保存的内容不原地覆盖，通过选择指针切换使用版本。",
         Collection:
           "地图集合。列出可用地图版本及默认项，不把不同地图的数据合并。",
-        head: "默认版本指针。显式Release独立选择历史内容；回滚改变默认入口。",
+        head: "发布指针。prd 默认读取该指针，stg 根据当前可见的构建排序。",
         commit:
           "Git 提交标识。精确指向一份代码或来源内容；分支名和“最新”不能代替它。",
         Git: "记录文件历史的版本管理系统。项目用固定提交锁定代码与来源，便于追溯和复现。",
@@ -4422,9 +4265,8 @@
           "来源快照。记录实际读取的仓库、提交、文件和校验值，让数据能回溯到原始输入。",
         "Import Run":
           "一次导入执行。记录实现版本、输入、校验和错误等证据，可生成或复用一个业务版本。",
-        "Current head":
-          "默认版本选择指针。它与用户页面Release独立，负责受门禁控制的提升和回滚。",
-        Green: "绿色门禁。变化符合已识别规则，允许既有数据流程原子提升候选。",
+        "Current head": "Catalog 发布指针。提升和回滚受数据库门禁保护。",
+        Green: "绿色门禁。无需人工审阅，提升仍需校验完整性并显式执行。",
         Yellow:
           "黄色门禁。数据可能有效，但存在需要人工判断的变化，保留候选等待审阅。",
         Red: "红色门禁。完整性或结构校验失败，阻止发布并保留正在服务的版本。",

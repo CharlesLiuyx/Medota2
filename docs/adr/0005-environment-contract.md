@@ -2,11 +2,13 @@
 
 <!-- superseded-by: 0007-shared-development-workbench.md -->
 
+> 当前工作台的 Web 地址按工作区分配。本文最初按数据库用途划分浏览器入口的方式已由 [ADR 0007](0007-shared-development-workbench.md#现行适用范围)替代。不同数据库的物理隔离和身份验证继续适用。
+
 - 状态：Accepted
 - 日期：2026-08-31
 - 关联：[Medota2 Domain Context](../../CONTEXT.md)、[项目技术选型与数据处理架构](../architecture/technology-selection.md)、[ADR 0001：Hero Catalog 使用单一原子版本边界](0001-hero-catalog-version-boundary.md)、[ADR 0004：Hero 与 Ability 图标使用数据库资产数据集](0004-database-icon-asset-datasets.md)、[ADR 0006：使用 Run-scoped Harness 隔离自动验证](0006-run-scoped-verification.md)
 
-2026-10-07范围说明：本ADR的数据库身份、权限与操作门禁仍有效；本地development Web物理连接身份复用由[ADR0007](0007-shared-development-workbench.md)部分替代，每次session baseline仍恢复，其他环境与写入仍完整验证。现行说明见[环境合同](../architecture/environment-contract-details.md)。
+2026-10-07范围说明：本ADR的数据库身份、权限与操作门禁仍有效；本地工作台 development 和 local-review 的 Web 物理连接身份复用由[ADR0007](0007-shared-development-workbench.md)部分替代，每次session baseline仍恢复，其他环境与写入仍完整验证。现行说明见[环境合同](../architecture/environment-contract-details.md)。
 
 本 ADR 定义环境身份信任根；测试运行与持久数据栈的后续物理隔离由 ADR 0006 扩展，不改变这里的 attestation 与 capability 决策。
 
