@@ -311,7 +311,7 @@ export async function runTestSuite(
       await runStep(
         "production-build",
         "pnpm",
-        ["exec", "next", "build", "--webpack"],
+        ["exec", "next", "build", "--turbopack"],
         { ...testEnvironment, MEDOTA2_PROCESS_ROLE: "web" },
       );
       await runProductionSmoke(context, manifest, testEnvironment, (child) => {

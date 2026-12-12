@@ -2,7 +2,8 @@ import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { z } from "zod";
 
-export const syncRoot = () => resolve(".medota2/data-sync");
+export const syncRoot = () =>
+  resolve(/* turbopackIgnore: true */ ".medota2/data-sync");
 export const workspaceSchema = z
   .object({
     version: z.literal(1),
@@ -48,7 +49,7 @@ export type ActiveSnapshot = z.infer<typeof activeSchema>;
 
 export function assertOwnedPath(path: string, root = syncRoot()): string {
   const full = resolve(path),
-    base = resolve(root);
+    base = resolve(/* turbopackIgnore: true */ root);
   const suffix = relative(base, full);
   if (
     suffix === ".." ||
@@ -59,7 +60,10 @@ export function assertOwnedPath(path: string, root = syncRoot()): string {
   let current = base;
   for (const part of ["", ...suffix.split(sep).filter(Boolean)]) {
     if (part) current = resolve(current, part);
-    if (existsSync(current) && lstatSync(current).isSymbolicLink())
+    if (
+      existsSync(/* turbopackIgnore: true */ current) &&
+      lstatSync(current).isSymbolicLink()
+    )
       throw new Error("Data sync paths cannot traverse symbolic links.");
   }
   return full;

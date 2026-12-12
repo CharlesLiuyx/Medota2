@@ -16,7 +16,7 @@ export function ensureMedota2StateDirectory(): string {
   const directory = getMedota2StateDirectory();
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   assertNoSymbolicLinkComponents(
-    resolve(process.cwd(), DEFAULT_STATE_DIRECTORY),
+    resolve(/* turbopackIgnore: true */ process.cwd(), DEFAULT_STATE_DIRECTORY),
     directory,
   );
   const metadata = lstatSync(directory);
@@ -29,7 +29,9 @@ export function ensureMedota2StateDirectory(): string {
       "The Medota2 state directory must be a real directory owned by the current user.",
     );
   }
-  protectPrivateDirectory(resolve(process.cwd(), DEFAULT_STATE_DIRECTORY));
+  protectPrivateDirectory(
+    resolve(/* turbopackIgnore: true */ process.cwd(), DEFAULT_STATE_DIRECTORY),
+  );
   protectPrivateDirectory(directory);
   return directory;
 }

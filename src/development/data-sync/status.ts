@@ -15,7 +15,7 @@ import { atomicJson } from "./files";
 import { type SnapshotManifest } from "./protocol";
 import { mapDigest } from "./maps";
 const exec = promisify(execFile);
-export async function syncStatus() {
+export async function inspectSyncStatus() {
   const workspace = readSyncWorkspace();
   const lock = await readDataLock();
   const active = readActiveSnapshot();
@@ -70,7 +70,7 @@ export async function syncStatus() {
             : codeDirty
               ? "code-modified"
               : "in-sync";
-  const report = {
+  return {
     version: 1,
     workspace,
     codeCommit,
@@ -82,6 +82,10 @@ export async function syncStatus() {
     problems,
     checkedAt: new Date().toISOString(),
   };
+}
+
+export async function syncStatus() {
+  const report = await inspectSyncStatus();
   await atomicJson(resolve(syncRoot(), "verification.json"), report);
   return report;
 }

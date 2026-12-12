@@ -2375,8 +2375,8 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-detail="页面由 Turbopack 热更新，样式扫描限定在 src。工作台合并连续保存，把样例计算交给独立子进程，只显示当前输入的结果。后台面板暂停轮询。运行配置或迁移变化后协调重启，编译缓存与测试附件的生命周期见工作台合同。"
-                    data-files='["docs/operations/development.md", "src/development/sample.ts", "src/components/development-workbench.tsx", "src/workers/dev.ts", "src/app/globals.css", "next.config.ts", "scripts/development/react-debug-memory.mjs", "src/development/stg.ts", "playwright.shared.config.ts", "src/workers/storage-clean.ts", "src/development/storage.ts", "src/development/storage-audit.ts", "src/development/data-sync/storage.ts", "src/workers/release.ts", "src/importers/catalog-source-lock.ts", "src/development/test-environment.ts", "src/development/docker-resources.ts", "src/server/environment/data-stack-lifecycle.ts", "docs/specs/development-workbench.md"]'
+                    data-detail="用 pnpm run doctor 检查工具、浏览器、数据库版本与迁移。页面由 Turbopack 热更新，样式扫描限定在 src。工作台合并连续保存，把样例计算交给独立子进程，只显示当前输入的结果。后台面板暂停轮询。运行配置或迁移变化后协调重启，编译缓存与测试附件的生命周期见工作台合同。"
+                    data-files='["docs/operations/development.md", "scripts/development/doctor.mjs", "src/development/doctor.ts", "docker/postgres.yml", "src/development/sample.ts", "src/components/development-workbench.tsx", "src/workers/dev.ts", "src/app/globals.css", "next.config.ts", "scripts/development/react-debug-memory.mjs", "src/development/stg.ts", "playwright.shared.config.ts", "src/workers/storage-clean.ts", "src/development/storage.ts", "src/development/storage-audit.ts", "src/development/data-sync/storage.ts", "src/workers/release.ts", "src/importers/catalog-source-lock.ts", "src/development/test-environment.ts", "src/development/docker-resources.ts", "src/server/environment/data-stack-lifecycle.ts", "docs/specs/development-workbench.md"]'
                     data-node-id="work-graph-feedback"
                     aria-pressed="false"
                   >
@@ -2400,7 +2400,7 @@
                   <button
                     class="node"
                     data-key="task"
-                    data-detail="没有改动时跳过检查。普通界面与计算按实际依赖选择单测。共享入口用单机冒烟验证图鉴身份与导入失败后的可用性。迁移和权限变化保留完整数据库合同。界面细节交用户审阅，用 pnpm check --extended 定向诊断。"
+                    data-detail="没有改动时跳过检查。Node 基线变更覆盖运行时、冒烟和构建。普通界面与计算按实际依赖选择单测。共享入口用单机冒烟验证图鉴身份与导入失败后的可用性。迁移和权限变化保留完整数据库合同。界面细节交用户审阅，用 pnpm check --extended 定向诊断。"
                     data-files='["scripts/documentation/check.mjs", "docs/specs/development-workbench.md", "scripts/development/check-plan.mjs", "scripts/development/ci-plan.mjs", ".github/workflows/verify.yml", "src/workers/run-check.ts", "src/development/check-units.ts", "tests/unit/development-check-runner.test.ts", "src/development/check-scheduling.ts", "src/development/browser-shards.ts", "scripts/development/browser-durations.json", "src/workers/run-shared-tests.ts", "src/development/test-environment.ts", "src/development/test-runner-args.ts", "tests/unit/development-check-plan.test.ts", "tests/unit/shared-test-evidence.test.ts", "docs/history/2026-10-20-publication-optimization.md", "docs/history/2026-10-20-ci-incremental.md"]'
                     data-node-id="work-graph-check"
                     aria-pressed="false"

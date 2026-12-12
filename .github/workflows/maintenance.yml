@@ -1,0 +1,32 @@
+name: Toolchain maintenance
+
+on:
+  schedule:
+    - cron: "17 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+      - name: Review direct and transitive security advisories
+        run: pnpm audit
+      - name: Review runtime and database releases on the first Monday
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ "${{ github.event_name }}" == workflow_dispatch || "$(date -u +%d)" < 08 ]]; then
+            node scripts/development/versions.mjs
+          fi

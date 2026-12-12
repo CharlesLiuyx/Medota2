@@ -1,0 +1,14 @@
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: medota2
+      POSTGRES_USER: medota2_owner
+    ports:
+      - "127.0.0.1:${MEDOTA2_POSTGRES_PORT:?managed stack port is required}:5432"
+    healthcheck:
+      # The image's initialization server is Unix-only; wait for the final TCP server.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U medota2_owner -d medota2"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

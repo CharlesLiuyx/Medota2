@@ -37,6 +37,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - name: Plan affected checks and verify promotion evidence
         id: plan
         env:
@@ -68,19 +71,18 @@ jobs:
           fetch-depth: 0
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.7.0
           run_install: false
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.16.0
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Restore pnpm policy and registry cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/pnpm
-          key: pnpm-policy-${{ runner.os }}-${{ runner.arch }}-11.7.0-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/verify.yml') }}
+          key: pnpm-policy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/verify.yml') }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -90,9 +92,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .medota2/check-cache
-          key: checks-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('pnpm-lock.yaml', 'scripts/development/**') }}-${{ github.sha }}
+          key: checks-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package.json', 'pnpm-lock.yaml', 'scripts/development/**') }}-${{ github.sha }}
           restore-keys: |
-            checks-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('pnpm-lock.yaml', 'scripts/development/**') }}-
+            checks-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package.json', 'pnpm-lock.yaml', 'scripts/development/**') }}-
 
       - name: Run selected core lane
         env:
@@ -149,19 +151,18 @@ jobs:
           fetch-depth: 0
       - uses: pnpm/action-setup@v4
         with:
-          version: 11.7.0
           run_install: false
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.16.0
+          node-version-file: .nvmrc
           cache: pnpm
 
       - name: Restore pnpm policy and registry cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/pnpm
-          key: pnpm-policy-${{ runner.os }}-${{ runner.arch }}-11.7.0-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/verify.yml') }}
+          key: pnpm-policy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.github/workflows/verify.yml') }}
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

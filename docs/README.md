@@ -67,6 +67,7 @@
 | --------------------------------------------------------------------------- | ---------- | -------------------------------------------------- |
 | [按需检查优化验收](history/2026-10-07-incremental-checks.md)                | reference  | 范围映射、单项重试、静态并行与耗时证据             |
 | [环境验证归档](history/2026-10-20-environment-evidence.md)                  | historical | 10 月工具版本、工作区与平台验证证据                |
+| [开发工具链升级验收](history/2026-12-12-toolchain.md)                       | reference  | 同输入编译器对照、独立运行和数据库回验             |
 | [增量单测与范围验证](history/2026-12-12-incremental-tests.md)               | reference  | 用例精简、缓存命中、失败重跑与组合检查证据         |
 | [工程入口与交接验证](history/2026-12-12-engineering-handoff.md)             | reference  | 默认读取量、图谱交互、临时 Git 同步与来源核验      |
 | [开发目录与测试附件验收](history/2026-12-12-development-storage.md)         | reference  | 快速重启、测试附件、历史证据恢复与占用实测         |

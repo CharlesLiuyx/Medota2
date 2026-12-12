@@ -1,8 +1,10 @@
+import { parseArgs } from "node:util";
 import { spawn } from "node:child_process";
 import { loadLocalEnv } from "@/config/env";
 import { normalizeNodePath } from "@/development/command";
 import { createHash } from "node:crypto";
-import { access, cp, mkdir, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { access, cp, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -18,7 +20,10 @@ import {
   automaticStorageCleanup,
   managedStoragePath,
 } from "@/development/storage";
-import { assertStandaloneBoundary } from "../../scripts/development/build-output.mjs";
+import {
+  assertStandaloneBoundary,
+  copyStandalone,
+} from "../../scripts/development/build-output.mjs";
 
 const retainedArtifacts: string[] = [];
 
@@ -26,10 +31,15 @@ async function main(): Promise<void> {
   // Match push/check preparation before hashing the environment. The build and
   // smoke still receive the same isolated fixture overrides below.
   loadLocalEnv();
-  if (process.argv.slice(2).some((arg) => arg !== "--build-only"))
-    throw new Error(
-      "Usage: pnpm release [--build-only]. Remote deployment is not configured; this command prepares and checks the Web artifact.",
-    );
+  const { values } = parseArgs({
+    options: {
+      "build-only": { type: "boolean" },
+      benchmark: { type: "string" },
+    },
+  });
+  const bundler = values.benchmark ?? "turbopack";
+  if (bundler !== "turbopack" && bundler !== "webpack")
+    throw new Error("--benchmark requires turbopack or webpack");
   const coldSetting = process.env.MEDOTA2_RELEASE_COLD;
   if (coldSetting !== undefined && !["0", "1"].includes(coldSetting))
     throw new Error("MEDOTA2_RELEASE_COLD must be 0 or 1.");
@@ -42,7 +52,9 @@ async function main(): Promise<void> {
       "src",
       "public",
       "drizzle",
+      ".nvmrc",
       "package.json",
+      "pnpm-workspace.yaml",
       "pnpm-lock.yaml",
       "next.config.ts",
       "tsconfig.json",
@@ -59,6 +71,7 @@ async function main(): Promise<void> {
       .update(
         JSON.stringify({
           input,
+          bundler,
           node: process.version,
           platform: process.platform,
           arch: process.arch,
@@ -83,6 +96,7 @@ async function main(): Promise<void> {
     const manifestPath = resolve(root, "manifest.json");
     const previous = await readJson<{ status: string }>(manifestPath);
     if (
+      !values.benchmark &&
       !cold &&
       previous?.status === "passed" &&
       (await access(resolve(artifact, ".next-release/BUILD_ID"))
@@ -137,14 +151,16 @@ async function main(): Promise<void> {
           DOTA_MAP_DATA_PATH: "",
           NEXT_TELEMETRY_DISABLED: "1",
         };
-        await run("pnpm", ["exec", "next", "build", "--webpack"], buildEnv);
+        const started = performance.now();
+        await run("pnpm", ["exec", "next", "build", `--${bundler}`], buildEnv);
+        const buildMs = Math.round(performance.now() - started);
         // Standalone tracing can include dotenv files. The release artifact must
         // receive runtime configuration at deployment, never package local secrets.
         const standalone = resolve(dist, "standalone");
         await removeDotEnv(standalone);
         await assertStandaloneBoundary(standalone, ".next-release");
         await rm(artifact, { recursive: true, force: true });
-        await cp(standalone, artifact, { recursive: true, dereference: true });
+        await copyStandalone(standalone, artifact);
         await cp(
           resolve(dist, "static"),
           resolve(artifact, ".next-release/static"),
@@ -166,8 +182,10 @@ async function main(): Promise<void> {
           throw new Error(
             "Standalone artifact unexpectedly contains local state.",
           );
-        const smokeRoot = resolve(root, "smoke");
-        await rm(smokeRoot, { recursive: true, force: true });
+        // A child of the checkout can accidentally import the developer's node_modules.
+        const smokeRoot = await mkdtemp(
+          resolve(tmpdir(), "medota2-standalone-"),
+        );
         try {
           await cp(artifact, smokeRoot, { recursive: true, dereference: true });
           const smokeState = resolve(smokeRoot, ".medota2/runtime");
@@ -189,6 +207,7 @@ async function main(): Promise<void> {
               cwd: smokeRoot,
               env: {
                 ...buildEnv,
+                NODE_PATH: "",
                 MEDOTA2_STATE_DIRECTORY: ".medota2/runtime",
                 PORT: String(port),
                 HOSTNAME: "127.0.0.1",
@@ -278,6 +297,8 @@ async function main(): Promise<void> {
           unit: "web",
           key,
           input,
+          bundler,
+          buildMs,
           builtAt: new Date().toISOString(),
           node: process.version,
           platform: process.platform,
@@ -317,7 +338,6 @@ async function main(): Promise<void> {
     ).catch(async (error: unknown) => {
       // A failed check must not leave another full copy of the build behind.
       await rm(artifact, { recursive: true, force: true });
-      await rm(resolve(root, "smoke"), { recursive: true, force: true });
       throw error;
     });
     pendingManifest = undefined;

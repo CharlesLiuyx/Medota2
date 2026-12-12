@@ -1,9 +1,11 @@
+import { createRequire } from "node:module";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { relative, resolve } from "node:path";
 import { expect, it } from "vitest";
 import {
   assertStandaloneBoundary,
+  copyStandalone,
   isLocalBuildPath,
   pruneBuildTraces,
 } from "../../scripts/development/build-output.mjs";
@@ -88,4 +90,31 @@ it("handles both separators and retains an active build under local state", () =
     ),
   ).toBe(true);
   expect(isLocalBuildPath("../shared/runtime.js", ".next-release")).toBe(false);
+});
+
+it("ships traced scoped dependencies outside pnpm and rejects ambiguous versions", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "medota2-portable-"));
+  try {
+    const standalone = resolve(root, "standalone"),
+      output = resolve(root, "app");
+    const writePackage = async (version: string) => {
+      const path = resolve(
+        standalone,
+        "node_modules/.pnpm",
+        "dep@" + version,
+        "node_modules/@scope/dep",
+      );
+      await mkdir(path, { recursive: true });
+      await writeFile(resolve(path, "index.js"), "module.exports = 42");
+    };
+    await writePackage("1");
+    await copyStandalone(standalone, output);
+    expect(createRequire(resolve(output, "server.js"))("@scope/dep")).toBe(42);
+    await writePackage("2");
+    await expect(
+      copyStandalone(standalone, resolve(root, "another")),
+    ).rejects.toThrow("@scope/dep");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

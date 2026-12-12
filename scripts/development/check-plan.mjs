@@ -19,7 +19,7 @@ export function changedFiles(base) {
 
 export const unitSpec = /^tests\/unit\/.*\.test\.tsx?$/;
 const toolchain =
-  /^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|.*config\.(?:ts|mjs|json)|\.github\/workflows\/|scripts\/development\/|src\/testing\/|src\/development\/|src\/workers\/(?:dev|data-sync|storage-clean|run-test|run-check|prepare-stg|stg-data|typecheck|run-shared|bench|release))/;
+  /^(\.nvmrc$|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|.*config\.(?:ts|mjs|json)|\.github\/workflows\/|scripts\/development\/|src\/testing\/|src\/development\/|src\/workers\/(?:dev|data-sync|storage-clean|run-test|run-check|prepare-stg|stg-data|typecheck|run-shared|bench|release))/;
 const foundation =
   /^(src\/(?:domain|lib|config)\/|tests\/(?:fixtures|helpers)\/)/;
 const data =
@@ -90,6 +90,16 @@ const toolingTests = new Map();
 for (const [sources, tests] of [
   [
     [
+      ".github/workflows/maintenance.yml",
+      "scripts/development/doctor.mjs",
+      "scripts/development/versions.mjs",
+      "scripts/development/versions.d.mts",
+      "src/development/doctor.ts",
+    ],
+    ["toolchain"],
+  ],
+  [
+    [
       ".github/workflows/verify.yml",
       "scripts/development/ci-plan.mjs",
       "scripts/development/ci-plan.d.mts",
@@ -152,6 +162,8 @@ const engine = /^src\/(?:importers|domain|lib)\/|^tests\/fixtures\/vpk\//;
 const environment =
   /^src\/(?:server\/(?:environment|catalog-visibility)|domain\/environment|config\/|testing\/)|^docker|^drizzle\//;
 const settings = [
+  ".nvmrc",
+  "pnpm-workspace.yaml",
   "package.json",
   "pnpm-lock.yaml",
   "tsconfig.json",
@@ -186,7 +198,6 @@ const unitInputs = [
   "tests/unit",
   ".github/workflows/verify.yml",
   "vitest.config.ts",
-  "pnpm-workspace.yaml",
 ];
 // These producers already have reviewed tests below. Keep the rest of the
 // product plan (journeys, integration and benchmarks) independent of this list.
@@ -446,7 +457,7 @@ export function createPlan(inputPaths, { extended = false } = {}) {
     (path) =>
       (!path.startsWith("scripts/documentation/") ||
         focusedUnitScopes.has(path)) &&
-      /^(src\/|public\/brand\/|tests\/|scripts\/|drizzle\/|docker|.*config\.|package\.json|pnpm-(?:lock|workspace)\.yaml|\.github\/)/.test(
+      /^(\.nvmrc$|src\/|public\/brand\/|tests\/|scripts\/|drizzle\/|docker|.*config\.|package\.json|pnpm-(?:lock|workspace)\.yaml|\.github\/)/.test(
         path,
       ),
   );

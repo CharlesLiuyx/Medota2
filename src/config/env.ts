@@ -215,7 +215,7 @@ export function getRequiredPath(
         " is required. Configure it in .env; source paths are never hard-coded.",
     );
   }
-  return resolve(process.cwd(), value);
+  return resolve(/* turbopackIgnore: true */ process.cwd(), value);
 }
 
 export function getOptionalPath(
@@ -223,7 +223,9 @@ export function getOptionalPath(
 ): string | null {
   loadLocalEnv();
   const value = configurationValue(key)?.trim();
-  return value ? resolve(process.cwd(), value) : null;
+  return value
+    ? resolve(/* turbopackIgnore: true */ process.cwd(), value)
+    : null;
 }
 
 export function getOptionalValue(

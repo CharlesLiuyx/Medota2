@@ -295,7 +295,7 @@ export async function readDataLockFile(
   path = resolve("dev-data.lock.json"),
 ): Promise<unknown | null> {
   try {
-    return JSON.parse(await readFile(path, "utf8"));
+    return JSON.parse(await readFile(/* turbopackIgnore: true */ path, "utf8"));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;

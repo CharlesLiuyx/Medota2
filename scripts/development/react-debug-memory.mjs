@@ -10,13 +10,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 // Keep the adaptation in memory: never rewrite installed or production modules.
 const fingerprints = {
   "app-page-experimental.runtime.dev.js":
-    "8292778996dbc3d6601f67beb6133474af1dac76674010827976c0b5d6e5bebd",
+    "04de37095af585400bb6f8fcebbbcd8ea828a851b3bbfc4a6a8bc4d6063ffdae",
   "app-page-turbo-experimental.runtime.dev.js":
-    "94a9498b621aa9b819e5d6c302b2a5380aea36afcf05ef9c6e93aad7b47cfd24",
+    "91e71f6d1aa02f9c36ef177e8d92fb168b08e8db980922c6f915b402c4ff4a22",
   "app-page-turbo.runtime.dev.js":
-    "07ef32c3a1fe260ed1d60b32ae02b35adeede10b6d01d3df07b4fe5d24cdf5ea",
+    "c5105b659f036294413e85d7e230f0b3224172184abc40f53b1a71cd9f43dae1",
   "app-page.runtime.dev.js":
-    "756f10f63e4fc0d03a0fced75a98932c828bf2a996586bd60da1972417a496a7",
+    "990cdde481ce432f03c93580562fa58ee1982d7212355a690e5263afccbe5452",
 };
 const activation =
   "destroy:function(asyncId){pendingOperations.delete(asyncId)}}).enable()";
@@ -44,11 +44,13 @@ export function installReactDebugMemoryCompat(phase) {
   if (phase !== "phase-development-server") return;
   if (globalThis[marker]) return;
   if (typeof nodeModule.registerHooks !== "function")
-    throw new Error("The development memory fix requires Node 22.15+ or 24+.");
+    throw new Error(
+      "The development memory fix requires the Node version pinned in .nvmrc.",
+    );
   const require = nodeModule.createRequire(import.meta.url);
   const packagePath = require.resolve("next/package.json");
   const version = JSON.parse(readFileSync(packagePath, "utf8")).version;
-  if (version !== "16.3.3")
+  if (version !== "16.5.1")
     throw new Error(
       `Review the React development memory compatibility before using Next ${version}.`,
     );

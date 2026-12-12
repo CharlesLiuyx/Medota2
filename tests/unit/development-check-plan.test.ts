@@ -42,6 +42,8 @@ describe("checks selected by risk", () => {
       ["src/workers/push.ts", "publication"],
       ["src/workers/run-check.ts", "development-check-runner"],
       [".github/workflows/verify.yml", "ci-promotion"],
+      ["scripts/development/doctor.mjs", "toolchain"],
+      [".github/workflows/maintenance.yml", "toolchain"],
     ]) {
       const plan = createPlan([path]);
       expect(task(plan, "unit").args, path).toContain(
@@ -84,6 +86,13 @@ describe("checks selected by risk", () => {
         ids(createPlan([path, "src/components/hero-card.tsx"])),
         path,
       ).toContain("database-contract");
+    }
+  });
+
+  it("checks the app and invalidates evidence on a standalone runtime upgrade", () => {
+    const plan = createPlan([".nvmrc"]);
+    for (const id of ["types", "unit", "database", "e2e", "build"]) {
+      expect(task(plan, id).inputs).toContain(".nvmrc");
     }
   });
 

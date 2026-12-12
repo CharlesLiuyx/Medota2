@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
   // Refresh still reads the current published dataset immediately.
   experimental: {
     staleTimes: { dynamic: 300, static: 300 },
-    // HTTP warmups never attach an HMR socket; Next 16.3.3 retains their channels.
+    // HTTP warmups never attach an HMR socket; avoid retaining their channels.
     // Keep React debug information in the request payload instead.
     reactDebugChannel: false,
     // Persist first, then release the Rust compilation graph even on large hosts.
@@ -25,7 +25,8 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     "/*": [".env*", ".git/**/*", ...localStateExcludes()],
   },
-  serverExternalPackages: ["pg"],
+  // Bundle the driver so a standalone copy needs no machine-specific pg alias.
+  transpilePackages: ["pg"],
   allowedDevOrigins: ["127.0.0.1"],
   typescript: nextTsconfigPath
     ? {

@@ -664,6 +664,8 @@ async function serve(): Promise<void> {
             ".env.local",
             ".env.development",
             ".env.development.local",
+            ".nvmrc",
+            "pnpm-workspace.yaml",
             "package.json",
             "pnpm-lock.yaml",
             "next.config.ts",

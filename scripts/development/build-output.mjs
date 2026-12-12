@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { cp, readdir, readFile, writeFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 
 const slash = (path) => path.replaceAll("\\", "/");
@@ -23,7 +23,7 @@ export function isLocalBuildPath(file, dist) {
   );
 }
 
-/** Next 16.3.3 applies trace exclusions to native Windows paths incorrectly. */
+/** Guard native Windows paths independently of upstream glob matching. */
 export async function pruneBuildTraces({ projectDir, distDir }) {
   const dist = slash(relative(projectDir, distDir));
   let traces = 0;
@@ -64,6 +64,50 @@ export async function assertStandaloneBoundary(standalone, dist) {
       throw new Error(
         `Standalone artifact contains local state: ${entry.name}`,
       );
+}
+
+// pnpm resolves transitive imports beside the real package in its virtual store.
+// Dereferencing only top-level links loses that lookup path. Copy each traced
+// package once as ordinary files, including on Windows without symlink rights.
+export async function copyStandalone(root, output) {
+  const modules = resolve(root, "node_modules");
+  const store = resolve(modules, ".pnpm");
+  const packages = new Map();
+  async function collect(path, scope = "") {
+    for (const entry of await readdir(path, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      const file = resolve(path, entry.name);
+      if (entry.name.startsWith("@") && !scope) {
+        await collect(file, entry.name + "/");
+        continue;
+      }
+      const name = scope + entry.name;
+      if (packages.has(name))
+        throw new Error(`Cannot flatten multiple traced versions of ${name}`);
+      packages.set(name, file);
+    }
+  }
+  await collect(modules);
+  const entries = await readdir(store, { withFileTypes: true }).catch(
+    (error) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    },
+  );
+  for (const entry of entries) {
+    if (entry.isDirectory() && entry.name !== "node_modules")
+      await collect(resolve(store, entry.name, "node_modules"));
+  }
+  await cp(root, output, {
+    recursive: true,
+    dereference: true,
+    filter: (path) => path !== modules,
+  });
+  for (const [name, source] of packages)
+    await cp(source, resolve(output, "node_modules", name), {
+      recursive: true,
+      dereference: true,
+    });
 }
 
 /** @type {import('next').NextAdapter} */

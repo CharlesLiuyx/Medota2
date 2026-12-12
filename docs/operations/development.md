@@ -4,7 +4,7 @@
 
 ## 启动与配置
 
-根据 [package.json](../../package.json) 的 engines 和 packageManager 使用 Node 和 pnpm。另需 Git、Docker，浏览测试需要项目锁定的 Playwright Chromium。同机已有另一份 checkout 或要恢复业务快照时，先按[接手流程](../development-data-sync-runbook.md#并行开发与接手)选工作区。
+Node 采用 [.nvmrc](../../.nvmrc) 指定版本。用 nvm 时在仓库根执行 `nvm install` 和 `nvm use`。Windows 原生环境用对应的 Node 发行版。按 [package.json](../../package.json) 的 packageManager 安装该 Node 环境的 pnpm，可运行 `npm install -g "$(node -p 'require("./package.json").packageManager')"`。另需 Git、Docker，浏览测试需要项目锁定的 Playwright Chromium。同机已有另一份 checkout 或要恢复业务快照时，先按[接手流程](../development-data-sync-runbook.md#并行开发与接手)选工作区。
 
 首次启动共享开发工作台：
 
@@ -37,13 +37,25 @@ pnpm dev:sample              # 在终端执行同一个小样例
 
 开发服务器还应用两项内存兼容措施：React调试信息随请求返回，关闭等待浏览器连接的独立调试通道；仅在Next开发阶段，用Node同步模块加载钩子停止React Flight的可选异步祖先跟踪。该跟踪会通过`previous`／`awaited`保留长寿命任务的历史。热更新、当前错误栈、普通异步钩子和请求AsyncLocalStorage继续运行；开发工具中的深层异步调用历史不再采集。正式构建与正式启动不安装该钩子。
 
-兼容入口为`scripts/development/react-debug-memory.mjs`，只匹配Next16.3.3的四个已核对SHA256的开发AppPage runtime，在内存中替换单一调试钩子的激活，不写node_modules。Node最低22.15，使用`module.registerHooks`；本仓库接受22.15及以上22系列或24及以上版本。升级Next时若版本／文件指纹不匹配，先核验上游修复，重复访问与热更新测试后移除或重新审阅兼容；不得只更新哈希绕过检查。回归入口：`pnpm test tests/unit/react-debug-memory.test.ts`，覆盖真实框架模块、长寿命异步任务、请求上下文、其他钩子及生产隔离。
+兼容入口为`scripts/development/react-debug-memory.mjs`，只匹配Next 16.5.1的四个已核对SHA256的开发AppPage runtime，在内存中替换单一调试钩子的激活，不写node_modules。使用 Node 26 的 `module.registerHooks`。升级Next时若版本／文件指纹不匹配，先核验上游修复，重复访问与热更新测试后移除或重新审阅兼容；不得只更新哈希绕过检查。回归入口：`pnpm test tests/unit/react-debug-memory.test.ts`，覆盖真实框架模块、长寿命异步任务、请求上下文、其他钩子及生产隔离。
 
 遇到`ENV_CONNECT_FAILED`时先查开发日志中的`connectionFailure`：timeout包含连接池等待超时，unreachable表示连接中断或不可达，capacity表示数据库连接容量耗尽；不能仅凭错误标题判断数据库已停止。变化页可直接点击“重试”，导航及URL参数保留。连接池／环境合同代码修改后需`pnpm dev:restart`更新全局复用实例；不要通过增大等待超时掩盖重复读取。用 `pnpm data:status` 核对本机内容，结果写入本机核验报告。
 
 跨工作区的数据获取、恢复和发布见[同步运行手册](../development-data-sync-runbook.md)，协议见[同步 Spec](../specs/development-data-sync.md)。已实现 Windows 原生启动、进程与 ACL 适配；平台验证状态、推荐环境及待解决异常以[环境登记册](../development-environments.md)为准。
 
 Windows 使用系统 Node、项目指定 pnpm 和 Docker Compose；进程直接调用 pnpm 的 JavaScript 入口，`pnpm-workspace.yaml` 的 `shellEmulator` 支持脚本中的环境变量赋值，不要求 Git Bash。
+
+## 环境自检与维护
+
+`pnpm run help` 列出常用命令。首次安装前可用 `node scripts/development/doctor.mjs` 查看缺项。开发服务就绪后在另一终端运行 `pnpm run doctor`。显式写 run 可调用仓库脚本，省略时会进入包管理器自带命令。
+
+- `pnpm run doctor --json` 核对本机版本、直接依赖、Docker 服务、Compose、无头 Chromium 启动、开发库身份及迁移。遇到缺项仅提示修复操作。
+- `pnpm run doctor --deep --json` 增加业务内容、来源、地图与空间核验，适合接手及升级后运行。大快照需要读取整库。code-modified 说明内容核对通过且本地有代码改动。日常开发无需每次启动执行。
+- `pnpm tools:versions` 查询 Node、pnpm、Next.js 和 PostgreSQL 的官方发布索引。每周一的[维护任务](../../.github/workflows/maintenance.yml)审计锁定依赖，每月首个周一和手动触发时检查版本。安全公告触发失败，版本差异显示提醒。升级时在目标平台复验，保留原始失败和重试记录。
+- 数据库补丁在 [docker/postgres.yml](../../docker/postgres.yml) 统一指定。先核对本机状态与快照、隔离恢复和测试，再协调停机，保留可恢复的卷副本。查阅各补丁的迁移说明，按实际索引和扩展确定额外操作。重新启动后核对身份、迁移、业务和地图摘要。换大版本须另做迁移设计。
+- 构建对照依次使用 `pnpm release --benchmark webpack` 和 `pnpm release --benchmark turbopack`。每种先设 `MEDOTA2_RELEASE_COLD=1` 冷跑，随后取消该变量再执行一次。核对产物 manifest 的 input 相同，比较 buildMs、进程树内存及 app 目录体积。两次都执行独立启动和资源边界检查。
+
+开发与正式构建默认使用 Turbopack。对照数据、内存代价及首次失败见[工具链升级验收](../history/2026-12-12-toolchain.md)。
 
 ## 开发和线上环境
 
@@ -101,7 +113,7 @@ pnpm test:clean             # 清理本工具持有的测试栈及退役编译�
 
 `check` 选中的浏览流程自动附带 `--retries=1`：首轮通过的用例保持结果，只重试失败项一次，HTML 报告与日志保留首次失败，flaky 仍会阻断检查。手工API request使用独立短连接，避免跨用例复用空闲TCP；不增加请求重试。直接执行 `pnpm test:journeys` 时仍默认不重试；可显式传 `--retries=1`。持续失败先看具体断言与trace；修复后重新规划受影响文件，避免无输入变化就反复整组重跑。产品检查通过后若只补文档，使用文档文件范围运行check。纯静态任务可直接运行，不排队等待其他任务的浏览检查；类型增量缓存仍由types锁保护。
 
-`check` 按文件与功能选择少量 E2E、已有针对性单测、静态检查和必要构建。纯文档运行格式与 `pnpm docs:check`，不启动产品数据库或浏览器；普通页面逻辑改动不跑全量构建；源CSS新增、修改或删除会执行正式构建，核对开发Turbopack与生产webpack的编译差异。类型检查使用独立的 `tsconfig.check.json` 和 TypeScript 增量缓存，避免开发服务重新生成 `.next` 类型时相互干扰；框架生成的路由约束由正式构建检查。工具链变化会扩大范围，完整验证仍可显式运行：
+`check` 按文件与功能选择少量 E2E、已有针对性单测、静态检查和必要构建。纯文档运行格式与 `pnpm docs:check`，不启动产品数据库或浏览器；普通页面逻辑改动不跑全量构建；源CSS新增、修改或删除会执行正式构建，核对 Turbopack 在开发和生产模式下的编译差异。类型检查使用独立的 `tsconfig.check.json` 和 TypeScript 增量缓存，避免开发服务重新生成 `.next` 类型时相互干扰；框架生成的路由约束由正式构建检查。工具链变化会扩大范围，完整验证仍可显式运行：
 
 ```bash
 pnpm typecheck

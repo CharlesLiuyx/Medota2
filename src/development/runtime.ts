@@ -288,7 +288,8 @@ export async function fingerprint(
       files.add(path);
     }
   }
-  for (const input of inputs) await visit(resolve(workspace, input));
+  for (const input of inputs)
+    await visit(resolve(/* turbopackIgnore: true */ workspace, input));
   const hash = createHash("sha256");
   // Read in bounded batches, preserving the original sorted byte stream.
   const sorted = [...files].sort();

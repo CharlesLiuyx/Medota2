@@ -13,6 +13,8 @@
 
 ## Mac 元数据与应用开发
 
+- 2026-12-12 在 `48b9439` 工作区升级到 [.nvmrc](../.nvmrc) 和 [packageManager](../package.json) 指定的 Node 与 pnpm。PostgreSQL 18.7 原库身份、迁移、37 张业务表、地图与发布指针复核通过，锁定快照另在独立库恢复并校验。编译器实测与复现步骤见[维护手册](operations/development.md#环境自检与维护)。
+
 - 2026-12-12 在 `3ac1ffa` 的共享工作区使用 Node 26.8.1、Playwright 1.62.1，见[开发目录验证](history/2026-12-12-development-storage.md)及[前端验证](history/2026-12-12-frontend-audit.md)。[本机版本资料](work/7.42a-update.md)与代码提交内的共享数据锁分别核对。
 - 可按任务定位相邻的 GameTracking-Dota2、dota_vpk_updates、dotaconstants。再次使用时核对固定 Git 对象与校验和。[地图资产接入](history/2026-10-09-map-assets-integration.md)只证明资产包消费与页面接入。
 - 2026-10-10 本机 Linux arm64 浏览容器已验证锁定的 Chromium fixture 视觉，见[环境与版本](history/2026-10-20-environment-evidence.md)。2026-10-20 Mac 真实数据与 Ubuntu 24.04 x64 CI 的范围和工具版本见[CI 验收](history/2026-10-20-ci-incremental.md)。
@@ -21,7 +23,7 @@
 
 - 2026-10 的 Windows 11 26200 使用原生终端与 Docker Desktop，WSL2 作为 Docker 后端。备用 Docker VMM 的 vsock 故障、工具版本及本机路径见[原核验](history/2026-10-20-environment-evidence.md#windows-客户端与平台验证)。
 - 2026-10-08 核验客户端 6944、SourceRevision 11085649 与 Source 2 Viewer CLI 20.0，完成地图及 HUD 素材提取。仅在同构建证据范围内使用，见[原生来源](repositories/local-dota-map.md)。Workshop 与游戏 Lua 能力仍待核验。
-- 便携 Node 22.23.3 有应用、数据库、浏览与构建[单轮验收](history/2026-10-09-windows-publication.md)，后续预热曾退出。系统 Node 24.19.0 数据子进程曾异常，当前针对该组合启用 `--jitless`。升级时复验导出和恢复。待办见[Windows 任务](work/windows-native-validation.md)。
+- 便携 Node 22.23.3 有应用、数据库、浏览与构建[单轮验收](history/2026-10-09-windows-publication.md)，后续预热曾退出。系统 Node 24.19.0 数据子进程曾异常，当前针对该组合启用 `--jitless`。Node 26 基线仍待 Windows 原生复验工作台、独立产物、导出和恢复。待办见[Windows 任务](work/windows-native-validation.md)。
 
 ## 推荐与交接
 

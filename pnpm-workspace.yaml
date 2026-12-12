@@ -5,4 +5,7 @@ allowBuilds:
   unrs-resolver: true
 minimumReleaseAgeExclude:
   - tsx@4.23.13
-  - zod@4.5.4
+# drizzle-kit still loads the retired ESM loader. Reuse its supported esbuild
+# binary for that loader until upstream drops @esbuild-kit/core-utils.
+overrides:
+  "@esbuild-kit/core-utils@3.3.2>esbuild": 0.25.12

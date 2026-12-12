@@ -9,5 +9,6 @@ export function assertStandaloneBoundary(
   standalone: string,
   dist: string,
 ): Promise<void>;
+export function copyStandalone(root: string, output: string): Promise<void>;
 declare const adapter: NextAdapter;
 export default adapter;

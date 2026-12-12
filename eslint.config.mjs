@@ -39,6 +39,7 @@ export default defineConfig([
     },
   },
   globalIgnores([
+    "output/**",
     ".next/**",
     ".next-e2e/**",
     ".next-preview/**",

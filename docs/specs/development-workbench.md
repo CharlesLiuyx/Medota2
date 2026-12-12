@@ -28,9 +28,9 @@
 
 ## 即时反馈
 
-- 开发编译保留Turbopack磁盘缓存，每次快照落盘后以`full`模式回收可释放的编译图；避免大内存机器长期保留全部中间状态。共享工作台默认给Next子进程4096 MiB JavaScript老生代预算，保留已有`NODE_OPTIONS`及显式堆配置；沿用Next超过堆上限80%时的请求后自动重启。该预算不等于整个进程的内存硬上限，原生编译内存、Buffer与瞬时峰值需单独测量。正式webpack构建启用内存优化，继续执行类型及构建门禁。
-- Next开发服务器的React调试信息随请求返回，避免没有HMR连接的预热／HTTP探针留下待连接通道。Next16.3.3的React Flight异步祖先跟踪会累积长寿命任务的`previous`／`awaited`历史；仅开发阶段通过Node同步模块加载钩子停用此可选调试跟踪，保留普通async hooks、请求AsyncLocalStorage、当前错误栈和热更新。四种开发AppPage runtime均受版本与完整SHA256约束，不修改安装文件；生产阶段不安装。兼容身份不匹配必须复验上游修复后移除或重新审阅，不能无依据扩展匹配。Node 支持范围由 [package.json](../../package.json) 的 engines 规定。
-- 页面、组件和样式由 Next.js Turbopack 的 Fast Refresh 更新；共享工作台与浏览测试使用相同开发编译器。正式发布构建继续使用既有 webpack 路径。
+- 开发编译保留Turbopack磁盘缓存，每次快照落盘后以`full`模式回收可释放的编译图；避免大内存机器长期保留全部中间状态。共享工作台默认给Next子进程4096 MiB JavaScript老生代预算，保留已有`NODE_OPTIONS`及显式堆配置；沿用Next超过堆上限80%时的请求后自动重启。该预算不等于整个进程的内存硬上限，原生编译内存、Buffer与瞬时峰值需单独测量。Webpack 对照构建启用内存优化。两种编译器都执行类型及构建检查。
+- Next开发服务器的React调试信息随请求返回，避免没有HMR连接的预热／HTTP探针留下待连接通道。Next 16.5.1的React Flight异步祖先跟踪会累积长寿命任务的`previous`／`awaited`历史；仅开发阶段通过Node同步模块加载钩子停用此可选调试跟踪，保留普通async hooks、请求AsyncLocalStorage、当前错误栈和热更新。四种开发AppPage runtime均受版本与完整SHA256约束，不修改安装文件；生产阶段不安装。兼容身份不匹配必须复验上游修复后移除或重新审阅，不能无依据扩展匹配。Node 支持范围由 [package.json](../../package.json) 的 engines 规定。
+- 页面、组件和样式由 Next.js Turbopack 的 Fast Refresh 更新；共享工作台与浏览测试使用相同开发编译器。常规构建、全量诊断和发布构建默认使用 Turbopack。
 - Tailwind 只扫描 `src/`；文档、测试及业务数据锁的保存不触发全站样式重编译。新增位于 `src/` 外的界面模板时须显式登记样式来源。
 - 开发面板在隐藏标签页暂停轮询，恢复可见时立即读取最新状态；同一面板最多一个请求在途，状态未变不重绘，结果版本变化仍刷新当前页面。
 - 解析、领域规则、共享库或 fixture 的文件变化，会合并到一次小样例任务；短时间连续保存使用 180 ms 合并窗口。
@@ -45,6 +45,12 @@
 工作台的 Web/read 物理连接仅在首次借用时完整核验。每次借用的会话保护、连接重建与其他角色的审计遵循[数据库合同](../architecture/environment-contract-details.md#environment-contract)。权限、迁移及连接实现变化后需重启工作台。
 
 连接池空闲断线不终止Web进程；读取中断废弃故障连接，后续请求重连。错误仅保留timeout／unreachable／capacity／unknown分类，不暴露数据库URL、驱动原文或凭据。变化页的预期连接失败显示页内重试入口并保留全局导航，重试保持URL条件；根布局版本索引读取失败退回未验证状态。身份不符、权限漂移、非法版本与程序错误仍按原合同处理。
+
+## 开发环境自检
+
+Node 版本以 [.nvmrc](../../.nvmrc) 为准，三类 CI 作业读取同一文件。pnpm 取 [package.json](../../package.json) 的 packageManager。开发库和隔离测试库继承[同一镜像](../../docker/postgres.yml)，卷、凭据与用途各自独立。单独更新运行时版本时，检查规划覆盖类型、单测、数据库、冒烟与构建。运行时和包管理器参与证据摘要。
+
+[自检](../../scripts/development/doctor.mjs)逐项校验直接依赖、Docker、Chromium 和工作台选定的本机库。用 Web 只读能力验证身份、版本和迁移。深度模式比较实际业务摘要、来源和地图，复用数据状态计算，不写入状态回执。问题只报告类别与建议，不输出原始异常、URL、凭据。JSON 包含 version、ok 和 checks，任一失败退出码为 1。
 
 ## 按需验证与 CI
 
@@ -132,7 +138,9 @@ CI 按事件和分支取消过期运行。手工诊断不会取消推送验证�
 
 Web 产物放在 `.medota2/releases/<content-key>/`，同一输入复用构建与启动检查。正式产物是该目录下的 `app/`，使用 `.next-release` 缓存构建。显式设置`MEDOTA2_RELEASE_COLD=1`会跳过已验收产物复用，并在release锁内清空`.next-release`（含编译缓存），重新构建与独立启动验收；该执行开关不改变产物身份，成功manifest记录cold。只接受未设置、0或1，非法值直接失败。产物排除本机缓存、状态目录和 dotenv 文件；启动验收使用单独副本注入测试配置，结束后清理。部署时需注入相应运行配置。当前尚无远程部署目标，命令不会发布到外部平台。未来计算组件能独立交付时再增加发布单元。
 
-`next.config.ts` 注册 `scripts/development/build-output.mjs` 的构建完成钩子，在 Next 复制 standalone 前过滤 `.nft.json` 中的本地状态、其他构建、缓存及测试输出引用，路径统一为正斜杠判断，保留当前 dist 的运行文件和正式依赖。此步骤兼容 Next 16.3.3 在 Windows 上排除 glob 与原生路径匹配失败的问题；不修改安装的 Next 包。`release` 在复制前移除 dotenv 并检查产物边界，复制时解引用已追踪的依赖链接为普通文件，避免 Windows 创建符号链接权限要求。失败时清理该次 `app/` 与 smoke 副本，保留构建缓存和小型配置以便诊断。运行及验收入口仍为 `pnpm release`；成功产物含 `manifest.json`，只有目录存在不能视为通过。
+`next.config.ts` 注册 `scripts/development/build-output.mjs` 的构建完成钩子，在 Next 复制 standalone 前过滤 `.nft.json` 中的本地状态、其他构建、缓存及测试输出引用，路径统一为正斜杠判断，保留当前 dist 的运行文件和正式依赖。此步骤防止 Windows 原生路径漏过排除规则；不修改安装的 Next 包。`release` 在复制前移除 dotenv 并检查产物边界，将 pnpm 已追踪的依赖按包名复制为普通目录，发现多份同名依赖时拒绝覆盖。用系统临时目录和空 NODE_PATH 验证独立启动，防止项目依赖掩盖缺包。失败时清理该次 `app/` 与 smoke 副本，保留构建缓存和小型配置以便诊断。运行及验收入口仍为 `pnpm release`；成功产物含 `manifest.json`，只有目录存在不能视为通过。
+
+默认构建器为 Turbopack，pg 编入服务端产物。编译器忽略仅在本机运行时读取的路径，保留文件归属与身份检查。构建器属于产物身份。`--benchmark` 强制实际运行指定编译器，记录 buildMs 和 bundler，沿用构建锁、输入复核与独立启动验收。冷构建仍由 `MEDOTA2_RELEASE_COLD` 控制。
 
 ## 自动保留与日志容量
 

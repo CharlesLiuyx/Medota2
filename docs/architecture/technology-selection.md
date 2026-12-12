@@ -92,18 +92,18 @@ Web 进程只负责查询、呈现和控制面。VPK 导入、回放解析、批
 
 ## 7. 参考技术栈
 
-MVP 通过 `packageManager` 字段、精确 dependency 版本和 `pnpm-lock.yaml` 固定工具链；升级时仍应选择对应维护线的安全补丁并运行完整验收。
+项目通过 `packageManager` 字段、精确 dependency 版本和 `pnpm-lock.yaml` 固定工具链；升级时仍应选择对应维护线的安全补丁并运行完整验收。
 
 | 层次          | MVP 选择                                                               | 用途                                           |
 | ------------- | ---------------------------------------------------------------------- | ---------------------------------------------- |
-| 运行时        | Node.js 24 LTS，package 最低 `22.12`                                   | Web、TypeScript Worker 和测试                  |
+| 运行时        | Node.js 26 LTS，精确版本见 [.nvmrc](../../.nvmrc)                      | Web、TypeScript Worker 和测试                  |
 | 包管理        | pnpm 11                                                                | 安装、脚本与可复现依赖                         |
-| 全栈框架      | Next.js 16.3                                                           | App Router、Server Components、Route Handlers  |
-| UI            | React 19.2、TypeScript 6 strict                                        | 页面、交互和共享类型                           |
+| 全栈框架      | Next.js 16.5                                                           | App Router、Server Components、Route Handlers  |
+| UI            | React 19.3、TypeScript 6 strict                                        | 页面、交互和共享类型                           |
 | 样式          | Tailwind CSS 4                                                         | 响应式布局和主题                               |
 | 组件          | 本地源码组件、Lucide Icons；需要通用 primitive 时再引入 shadcn/ui 源码 | 可控的基础 UI 与图标                           |
 | 表格          | MVP 卡片不引入表格依赖；出现表格视图时评估 TanStack Table              | 避免未使用依赖                                 |
-| 数据库        | PostgreSQL 18.2                                                        | 唯一持久化数据库                               |
+| 数据库        | PostgreSQL 18，见[共用镜像](../../docker/postgres.yml)                 | 唯一持久化数据库                               |
 | 驱动          | `pg` / node-postgres 8                                                 | 连接池、事务、参数化查询                       |
 | 批量写入      | `pg-copy-streams`                                                      | 在同一 `pg` 连接与事务中执行 `COPY FROM STDIN` |
 | 数据访问      | Drizzle ORM 0.45 + 参数化 SQL                                          | schema 与常规查询类型；复杂查询保持显式 SQL    |
