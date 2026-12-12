@@ -237,7 +237,7 @@ const documentationInputs = [
 const mapOnly =
   /^(?:src\/(?:domain\/map\/|importers\/dota-map\/|components\/map\/|presentation\/map-labels\.ts|server\/map\/(?:packages|navigation|vision|map-template)\.ts)|src\/workers\/(?:index-maps|extract-map-vpk|extract-local-map|import-public-map|import-local-map|import-map|enrich-map-economy|sample-map-vision)\.ts|tests\/unit\/map(?:[.-]))/;
 const mapScope =
-  /^(?:src\/(?:domain\/map\/|importers\/dota-map\/|components\/map\/|presentation\/map-labels\.ts|server\/map\/|app\/(?:api\/)?map)|src\/workers\/[^/]*map|tests\/unit\/map(?:[.-]))/;
+  /^(?:public\/map-wisdom\.svg$|src\/(?:domain\/map\/|importers\/dota-map\/|components\/map\/|presentation\/map-labels\.ts|server\/map\/|app\/(?:api\/)?map)|src\/workers\/[^/]*map|tests\/unit\/map(?:[.-]))/;
 const unitScope =
   /(?:^src\/(?:domain\/units\.ts|importers\/dota-vpk\/unit-(?:adapter|snapshot)\.ts|server\/repositories\/units\.ts|workers\/import-unit-assets\.ts|app\/units\/|components\/unit)|unit-(?:assets|ability-icons)|tests\/unit\/unit-)/;
 const mapTests = [
@@ -467,7 +467,7 @@ export function createPlan(inputPaths, { extended = false } = {}) {
     (path) =>
       (!path.startsWith("scripts/documentation/") ||
         focusedUnitScopes.has(path)) &&
-      /^(\.nvmrc$|src\/|public\/brand\/|tests\/|scripts\/|drizzle\/|docker|.*config\.|package\.json|pnpm-(?:lock|workspace)\.yaml|\.github\/)/.test(
+      /^(\.nvmrc$|src\/|public\/brand\/|public\/map-wisdom\.svg$|tests\/|scripts\/|drizzle\/|docker|.*config\.|package\.json|pnpm-(?:lock|workspace)\.yaml|\.github\/)/.test(
         path,
       ),
   );

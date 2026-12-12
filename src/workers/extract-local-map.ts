@@ -13,6 +13,7 @@ import {
 import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { argument, fileSha256, listFiles } from "@/importers/dota-map/files";
+import { verifiedMapPackage } from "@/importers/dota-map/native";
 import { parseSteamInf } from "@/importers/dota-vpk/steam";
 const exec = promisify(execFile);
 async function main() {
@@ -66,7 +67,7 @@ async function main() {
   };
   try {
     const verification = await run(["-i", mapVpk, "--vpk_verify"]);
-    if (!/^Success\.\r?$/m.test(verification))
+    if (!verifiedMapPackage(verification))
       throw new Error("Source 2 Viewer did not confirm VPK hash verification");
     for (const folder of ["overview", "entities", "raw", "hulls", "hull-dumps"])
       await mkdir(resolve(staging, folder));

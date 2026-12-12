@@ -1,6 +1,18 @@
 import { parseEntityDump } from "./adapter";
 import type { MapPackage, MapPoint } from "@/domain/map/schema";
 
+// The caller also requires a successful CLI exit. A progress line alone is insufficient.
+export function verifiedMapPackage(output: string) {
+  const lines = output.trimEnd().split(/\r?\n/);
+  return (
+    lines.at(-1) === "Success." ||
+    (lines.at(-1) === "[100.00%] Verified the package." &&
+      lines.some((line) =>
+        /^\[\s*\d+\.\d+%\] Verified the package checksums\.$/.test(line),
+      ))
+  );
+}
+
 export function sameSteamInf(a: string, b: string) {
   for (const text of [a, b]) {
     const keys = new Set<string>();
@@ -90,6 +102,62 @@ export function nativeMapEntities(dumps: Map<string, string>) {
     ].sort(),
   };
 }
+/** Match auxiliary markers by entity identity and rounded coordinates. Never use a nearby height. */
+export function auxiliaryPoints(reference: MapPoint[], active: MapPoint[]) {
+  const used = new Set<string>();
+  const result: MapPoint[] = [];
+  for (const p of reference) {
+    if (p.kind !== "other" || p.sourceClass === "npc_dota_filler") continue;
+    const good = p.properties.team === "good";
+    const side = good ? "radiant" : "dire";
+    const matches = active.filter((q) => {
+      if (Math.round(q.x) !== p.x || Math.round(q.y) !== p.y || q.z === null)
+        return false;
+      if (p.sourceClass === "path_corner")
+        return (
+          q.sourceClass === p.sourceClass &&
+          q.properties.targetname?.replace(/^\[PR#\]/, "") === p.properties.name
+        );
+      if (p.sourceClass === "ent_dota_neutral_item_stash")
+        return q.sourceClass === p.sourceClass;
+      if (!good && p.properties.team !== "bad") return false;
+      if (p.sourceClass === "info_player_start")
+        return (
+          q.sourceClass === "info_player_start_" + p.properties.team + "guys"
+        );
+      if (p.sourceClass === "info_courier_spawn")
+        return (
+          q.sourceClass.replace(/_[1-5]$/, "") === "info_courier_spawn_" + side
+        );
+      return (
+        p.sourceClass === "npc_dota_spawner" &&
+        q.sourceClass ===
+          "npc_dota_spawner_" + p.properties.team + "_" + p.properties.lane
+      );
+    });
+    const [q] = matches;
+    if (matches.length !== 1 || used.has(q.id))
+      throw Error("Ambiguous or missing native marker: " + p.id);
+    used.add(q.id);
+    const team =
+      p.sourceClass === "path_corner"
+        ? p.properties.name.includes("_badguys_")
+          ? "dire"
+          : p.properties.name.includes("_goodguys_")
+            ? "radiant"
+            : p.properties.name === "roshan_midpoint"
+              ? "neutral"
+              : "unknown"
+        : p.sourceClass === "ent_dota_neutral_item_stash"
+          ? q.team
+          : side;
+    if (team === "unknown" || (q.team !== "unknown" && q.team !== team))
+      throw Error("Conflicting marker team: " + p.id);
+    result.push({ ...q, label: p.label, team });
+  }
+  return result;
+}
+
 /** Project each PHYS convex hull independently; do not substitute its AABB. */
 export function campHulls(
   dump: string,

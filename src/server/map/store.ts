@@ -3,6 +3,8 @@ import { readUnitSnapshot } from "@/server/repositories/units";
 import { pinnedVpkRoots } from "@/importers/dota-vpk/source-roots";
 import "server-only";
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { insideFile } from "@/importers/dota-map/files";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { VISION_SCENE_FORMAT } from "@/domain/map/vision";
@@ -19,10 +21,33 @@ import { loadMapAsset, loadMapPackage, readCollection } from "./packages";
 const exec = promisify(execFile);
 export const mapSha = (bytes: string | Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
+
+// A local map can use a newer client than the Catalog. The peer manifest
+// and its coverage must continue to describe only the exchangeable files.
+async function mapCollection() {
+  const preview = await peerPreview();
+  if (!preview) return process.env.DOTA_MAP_COLLECTION_PATH;
+  const pointer = await insideFile(preview.root, "local-map.json").catch(
+    (e: NodeJS.ErrnoException) => {
+      if (e.code === "ENOENT") return null;
+      throw e;
+    },
+  );
+  if (!pointer) return preview.collection;
+  const { base, index } = JSON.parse(await readFile(pointer, "utf8"));
+  if (base !== preview.index) return preview.collection;
+  if (typeof index !== "string" || !/^[a-f0-9]{64}$/.test(index))
+    throw Error("Invalid local map index");
+  const path = await insideFile(preview.root, "maps-" + index + ".json");
+  if (mapSha(await readFile(path)) !== index)
+    throw Error("Damaged local map index");
+  return path;
+}
+
 export async function readMapPackage(id?: string) {
   loadLocalEnv();
   return loadMapPackage(
-    (await peerPreview())?.collection ?? process.env.DOTA_MAP_COLLECTION_PATH,
+    await mapCollection(),
     process.env.DOTA_MAP_DATA_PATH,
     id,
   );
@@ -34,7 +59,7 @@ export async function readMapImage(
 ) {
   loadLocalEnv();
   return loadMapAsset(
-    (await peerPreview())?.collection ?? process.env.DOTA_MAP_COLLECTION_PATH,
+    await mapCollection(),
     process.env.DOTA_MAP_DATA_PATH,
     id,
     name,
@@ -43,10 +68,9 @@ export async function readMapImage(
 }
 export async function getMapVersions() {
   loadLocalEnv();
-  if (!process.env.DOTA_MAP_COLLECTION_PATH) return null;
-  const collection = await readCollection(
-    (await peerPreview())?.collection ?? process.env.DOTA_MAP_COLLECTION_PATH,
-  );
+  const path = await mapCollection();
+  if (!path) return null;
+  const collection = await readCollection(path);
   return {
     defaultVersion: collection.defaultVersion,
     versions: collection.versions.map(({ id, patch, clientVersion }) => ({

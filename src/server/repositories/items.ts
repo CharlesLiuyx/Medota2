@@ -33,11 +33,20 @@ export async function getItemOverview(
   const imageVersion = head?.rows[0]?.version ?? null;
   const icons =
     imageVersion && preview ? (await peerPreview())?.icons[imageVersion] : null;
+  const missing = head?.rows[0]?.missing ?? [];
   return {
     meta,
     snapshot: meta ? await readItemSnapshot(meta) : null,
     imageVersion,
-    missingIcons: (head?.rows[0]?.missing ?? []).filter(
+    previewIconSources: new Map(
+      missing.flatMap((key) => {
+        const source = icons?.find(
+          (f) => f.path === key + "/original",
+        )?.localArtwork;
+        return source ? [[key, source] as const] : [];
+      }),
+    ),
+    missingIcons: missing.filter(
       (k) => !icons?.some((f) => f.path === k + "/original"),
     ),
   };

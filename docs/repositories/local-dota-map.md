@@ -2,6 +2,22 @@
 
 审阅日期：2026-10-06。范围是只读检查本机安装、真实小范围提取和现有导入器适配验证；没有切换产品地图、启动游戏、修改数据库或发布资产。输入通过命令参数指定；本机路径仅记录在本地 session 和提取证据中，不作为程序默认值。
 
+## 7029 独立核验
+
+2026-12-13，GofurWindowsLenovo，代码基线 `a0193d3` 加本次 CLI 兼容改动。安装声明为 Steam build 27331355，depot 373301 的 manifest 为 `3988021671569949684`。安装的 steam.inf 与[固定版本记录](https://github.com/spirit-bear-productions/dota_vpk_updates/blob/92c77d01469e87cec6563e049379a074c6e9cd8f/steam.inf)核对为 7029、修订 11336523。地图 SHA-1 `a27d1c91d239697784110b09891d354fb764bfd2` 对应[7.42a-v3](sloppy-map.md#742a-v3-候选)，SHA-256 为 `5676956ce31bae0a6041dd3fc85cc43d2120e077933c77e047fd888e5223f63c`。地图字节相同不能证明 7028 与 7029 的引擎行为相同。
+
+20.0 无法读取营地模型的 KVType 26。改用 [Source 2 Viewer CLI 21.2](https://github.com/ValveResourceFormat/ValveResourceFormat/releases/tag/21.2)，核对 Windows x64 ZIP 的 SHA-256 `baf2c34a5d6a7b8424a9f67444823871bdf585f3a3be8d1bd1c2e92974da41ba`。地图包未签名，内部校验和与整包校验通过。按[原生导入流程](../specs/map-explorer.md#提取并导入本机原生数据)用相同修订的公开底图生成独立包。提取 71 个文件，3 层活动、2 层未激活。2515 个静态点均有 Z，2405 棵树、22 座塔和 28 个营地与公开数据逐点匹配。28 处营地具备 PHYS 三维顶点和高度范围，另解析 8 条移速路径。两种来源的点位分类不同，未用总数作为相等条件。
+
+原生 GNV 与公开导航解压后逐字节相同，共 104960 格。按[公开高度坐标](sloppy-map.md#四版地图补充来源)对照 VHCG 的 419840 个节点，两侧同为缺样的有 54143 个，其余 365697 个最大绝对差 0.5，超出舍入误差的有 0 个。该核验范围限于文件和静态几何。没有切换旧版原生层、套用 6944 的经济规则或测量游戏内碰撞和结算。
+
+已核对固定提交 `92c77d01469e87cec6563e049379a074c6e9cd8f` 中的 `scripts/npc/npc_units.txt`、`scripts/npc/npc_abilities.txt`、`scripts/creep_pull_timings.txt` 和 `resource/localization/abilities_schinese.txt`，均与 7028 固定记录的对应文件 SHA-256 相同。7029 地图与 7028 图鉴分开登记。原生 2515 个点位加上活动层匹配出的 62 个路径点、6 个出兵点、10 个玩家出生点、12 个信使出生点及 2 个中立物品储藏点，共 2607 个。肉山目标按原生位置标记选取，东南标记与生成实体不是同一坐标。夜魇遗迹位于 (5527.99707, 4999.998047, 248)，对应 `dota_badguys_fort`。
+
+在已激活四版增量的工作区，用项目 Node 和下列命令生成本机预览。将两个参数替换为已核验的 7029 地图包目录和上述提交的文件根目录，后者须含 `steam.inf` 及四份规则文件。省略 `--activate` 只在本机生成和核验候选。启用时在该快照的 peers 目录独立写入 `local-map.json`，保留原来的 `preview.json`、图鉴和增量清单。
+
+```powershell
+node --conditions=react-server --import tsx src/workers/preview-native-map.ts --native <7029-map-directory> --source <7029-source-directory> --activate
+```
+
 ## 结论
 
 以下结论为首次取证时点。后续已完成多层导入和版本集合，见[后续实现](#后续实现2026-10-06)；当前使用合同见[地图Spec](../specs/map-explorer.md)。

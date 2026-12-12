@@ -1,4 +1,5 @@
 "use client";
+import { preload } from "react-dom";
 import { loadMapRaster } from "./raster-cache";
 import { preparedRoutingGrid } from "./prepared-routing";
 import { useMapVisionResource } from "./use-map-vision-resource";
@@ -131,6 +132,23 @@ const watcherLabel = (p: MapPoint, locale: Locale) =>
     ? `${mapPointLabel(p, locale)} · ${translate(locale, { neutral: "中立", radiant: "天辉", dire: "夜魇", unknown: "归属未知" }[p.team])}`
     : mapPointLabel(p, locale);
 const MemoEconomyPanel = memo(MapEconomyPanel);
+// Start the same revision-bound requests during SSR instead of waiting for canvas hydration.
+const MapImageHints = memo(function MapImageHints({
+  data,
+}: {
+  data: MapViewData;
+}) {
+  if (data.imageUrl)
+    preload(data.imageUrl, { as: "image", fetchPriority: "high" });
+  for (const layer of data.rasterLayers ?? [])
+    preload(layer.url, { as: "image" });
+  if (data.mapIcons) {
+    const used = new Set(Object.values(data.mapIcons.points));
+    for (const icon of data.mapIcons.icons)
+      if (used.has(icon.key)) preload(icon.url, { as: "image" });
+  }
+  return null;
+});
 export function MapViewer({
   data: initialData,
   versionControls,
@@ -2384,6 +2402,7 @@ export function MapViewer({
       : [];
   return (
     <div>
+      <MapImageHints data={data} />
       <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_200px]">
         <div className="min-w-0">
           <div

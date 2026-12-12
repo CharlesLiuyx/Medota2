@@ -55,6 +55,23 @@ const CLASSES: Record<string, MapLayer> = {
   npc_dota_lantern: "watcher",
   npc_dota_xp_fountain: "wisdom",
 };
+// CLI 21 restores the spelling of these keys. Keep unknown fields verbatim.
+const entityAliases = new Set([
+  "layerName",
+  "MapUnitName",
+  "NeutralType",
+  "RuneTeam",
+  "VolumeName",
+  "ForcedSubType",
+  "PullType",
+  "MinSpawnType",
+  "MaxSpawnType",
+  "NPCFirstWaypoint",
+  "MaxUpgradeCount",
+  "pathNodes",
+  "pathNodeRadiusScales",
+  "pathNodeMoveSpeedTypes",
+]);
 /** Preserve multiline values verbatim, including unknown fields, without executing KV3. */
 export function readEntityRecords(text: string, sourcePath: string) {
   const sections = text.split(/^====(\d+)====\s*$/m);
@@ -78,8 +95,11 @@ export function readEntityRecords(text: string, sourcePath: string) {
         throw new Error(
           `Unsupported entity field in ${id}: ${line.slice(0, 80)}`,
         );
-      if (Object.hasOwn(props, match[1]))
-        throw new Error(`Duplicate entity field: ${match[1]}`);
+      const key = entityAliases.has(match[1])
+        ? match[1].toLowerCase()
+        : match[1];
+      if (Object.hasOwn(props, key))
+        throw new Error(`Duplicate entity field: ${key}`);
       let value = match[2].trim();
       if (value === '"""') {
         const parts: string[] = [];
@@ -95,7 +115,7 @@ export function readEntityRecords(text: string, sourcePath: string) {
           throw new Error(`Invalid quoted entity field: ${match[1]}`);
         }
       }
-      props[match[1]] = value;
+      props[key] = value;
     }
     if (!props.classname) throw new Error(`Missing classname: ${id}`);
     records.push({ id, properties: props });

@@ -49,13 +49,41 @@ function artwork() {
     })),
   };
 }
+// Keep the original Valve bundle and its coverage report intact.
+function withShrines(map: MapPackage, assets: MapIconSet): MapIconSet {
+  const shrineIds = new Set(
+    map.points
+      .filter((p) => p.kind === "wisdom" && !assets.points[p.id])
+      .map((p) => p.id),
+  );
+  if (!shrineIds.size) return assets;
+  const key = "medota2_wisdom";
+  const points = { ...assets.points };
+  for (const id of shrineIds) points[id] = key;
+  return {
+    ...assets,
+    points,
+    missing: assets.missing.filter((id) => !shrineIds.has(id)),
+    icons: [
+      ...assets.icons,
+      {
+        key,
+        label: "Medota2 · Wisdom Shrine",
+        group: "map",
+        url: "/map-wisdom.svg",
+        width: 32,
+        height: 32,
+      },
+    ],
+  };
+}
 export async function mapDisplayIcons(
   root: string,
   map: MapPackage,
   revision: string,
 ): Promise<MapIconSet> {
   const native = mapPackageIcons(map.provenance.client_version, revision);
-  if (native) return native;
+  if (native) return withShrines(map, native);
   const layout = await templateLayout(root, map);
   const available = new Set<string>();
   try {
@@ -84,13 +112,13 @@ export async function mapDisplayIcons(
     if (key && available.has(key)) points[p.id] = key;
     else if (key || p.kind !== "other") missing.push(p.id);
   }
-  return {
+  return withShrines(map, {
     ...assets,
     templatePatch: "7.41f",
     icons: assets.icons.filter((i) => available.has(i.key)),
     points,
     missing,
-  };
+  });
 }
 export async function readMapPackageIcon(
   key: string,

@@ -31,6 +31,13 @@ const selection = z.object({
         path: z.string(),
         sha256: hash,
         bytes: z.number().int().positive(),
+        localArtwork: z
+          .object({
+            client: z.string().regex(/^\d{1,12}$/),
+            revision: z.string().regex(/^\d+$/),
+            verification: z.literal("pending"),
+          })
+          .optional(),
       }),
     ),
   ),

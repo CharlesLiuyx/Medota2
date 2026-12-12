@@ -19,6 +19,10 @@
 | `nothl_sigil_png.vtex_c`        | 7716 | `06d15e9f` |
 | `stone_of_recall_png.vtex_c`    | 7716 | `376c7034` |
 
+### 召回之石的跨构建核对
+
+2026-12-13 复核 [6993 索引](https://github.com/SteamDatabase/GameTracking-Dota2/blob/bf272ddd7c8d5df981183a273101476672ff4cc5/game/dota/pak01_dir.txt)及上方 7028 索引。两者与 [Windows 7029](local-dota-map.md#7029-独立核验) 目录中的 `panorama/images/items/stone_of_recall_png.vtex_c` 路径、7716 字节及 CRC32 `376c7034` 一致。对本机提取的编译纹理重新计算 CRC32 通过，SHA-256 为 `c0287eaca6cbd6a58ae32e54048356a5d75e36eabbca562ba0d592fd0123920c`。CLI 21.2 解码的 88×64 PNG 的 SHA-256 为 `250834fe82824eb158a1c98a2f5462eba0d64c3074247eb3093a505742223726`。旧索引没有给出这两个 SHA-256，不能登记为 6993 或 7028 原生提取。
+
 ## 目录结构
 
 ```text

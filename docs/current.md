@@ -1,15 +1,15 @@
 # 当前工作
 
-更新：2026-12-12。只维护活动状态；概念见[CONTEXT](../CONTEXT.md)，阅读入口见[文档导航](README.md)。
+更新：2026-12-13。只维护活动状态；概念见[CONTEXT](../CONTEXT.md)，阅读入口见[文档导航](README.md)。
 
 ## 基线与接手
 
-- 接手时用 `git rev-parse HEAD` 和 `git status --short --branch` 确认当前代码。跨工作区按[同步手册](development-data-sync-runbook.md#并行开发与接手)核对目标提交和该提交的[数据锁](../dev-data.lock.json)。包含 7.42 和 7.42a 的 stg 快照已发布并从远端回读核验，待接收端[恢复并核对版本](work/7.42a-update.md)。
+- 接手时用 `git rev-parse HEAD` 和 `git status --short --branch` 确认当前代码。跨工作区按[同步手册](development-data-sync-runbook.md#并行开发与接手)核对目标提交和该提交的[数据锁](../dev-data.lock.json)。Windows 已恢复四版快照并启用[四版地图增量](work/7.42a-update.md#地图与增量交接)。本机 7.42a 使用[7029 原生地图](repositories/local-dota-map.md#7029-独立核验)，图鉴保留 7028。2607 个点位、28 个营地和监视者规则均已复核。6918、6993、7028 仍缺各自的原生层，7.41e 缺营地组合与收益。
 - 已有跨平台证据见[CI 验收](history/2026-10-20-ci-incremental.md)和[组合发布](history/2026-10-19-main-publication.md)。本地新增版本能否在另一台机器重现，需按目标提交重新验证。
 
 ## 待补图片
 
-- **[stg 与 prd](operations/development.md#开发和线上环境)**　stg 默认 [7.42a／7028](work/7.42a-update.md)，可切到 7.42、7.41f 和 7.41e。[195 项变化](work/7.42a-review.md)已核对并获批准。7.42 和 7.42a 已接入配装。召回之石原图及引擎实测见 [Windows 交接](work/7.42a-update.md#windows-物品交接)，7.42-v3 已在 Mac 的增量预览中启用，完整快照仍缺该图。完整发布指针仍为 7.41f，线上未部署。
+- **[stg 与 prd](operations/development.md#开发和线上环境)**　stg 默认 [7.42a／7028](work/7.42a-update.md)，可切到 7.42、7.41f 和 7.41e。[195 项变化](work/7.42a-review.md)已核对并获批准。7.42 和 7.42a 已接入配装。两版召回之石在 Windows 本地预览使用 7029 图标，[同版原图及引擎实测](work/7.42a-update.md#windows-物品交接)待补。完整快照仍缺这两份绑定和 7.42-v3 地图。完整发布指针仍为 7.41f，线上未部署。
 
 ## 待人工审阅
 

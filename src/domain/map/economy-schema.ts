@@ -87,7 +87,7 @@ export const economySchema = z
               value.clientVersion === "6993" &&
               value.rosterBuild === 6989) ||
             (value.patch === "7.42a" &&
-              value.clientVersion === "7028" &&
+              ["7028", "7029"].includes(value.clientVersion) &&
               value.rosterBuild === 6999)
           )
         : value.rosterBuild !== undefined

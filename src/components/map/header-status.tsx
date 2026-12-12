@@ -12,14 +12,20 @@ const getServerHost = () => null;
 export function MapHeaderStatus({
   patch,
   verified,
+  client,
 }: {
   patch: string;
   verified: boolean;
+  client?: string | null;
 }) {
   const t = useTranslations();
   const host = useSyncExternalStore(subscribe, getHost, getServerHost);
   if (!host) return null;
-  const label = verified ? t("地图哈希已核验") : t("来源标注 · 客户端待确认");
+  const label = verified
+    ? client
+      ? t("地图 {client} · 哈希已核验", { client })
+      : t("地图哈希已核验")
+    : t("来源标注 · 客户端待确认");
   const Icon = verified ? CheckCircle2 : Info;
   return createPortal(
     <HoverTooltip

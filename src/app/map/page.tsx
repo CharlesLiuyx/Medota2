@@ -171,7 +171,13 @@ export default async function MapPage({
   return (
     <main className="map-page mx-auto max-w-[var(--content-max)] px-4 py-2 sm:px-6">
       <h1 className="sr-only">{t("地图")}</h1>
-      {source && <MapHeaderStatus patch={source.patch} verified={!!native} />}
+      {source && (
+        <MapHeaderStatus
+          patch={source.patch}
+          verified={!!native}
+          client={native ? provenance?.client_version : null}
+        />
+      )}
       {data ? (
         <MapViewer
           key={`${"revision" in result ? result.revision : (query.version ?? "map")}:${selected?.catalogId ?? "none"}`}

@@ -1,15 +1,50 @@
 import { expect, it } from "vitest";
 import { parseEntityDump } from "@/importers/dota-map/adapter";
 import {
+  auxiliaryPoints,
   campHulls,
   nativeMapEntities,
   sameSteamInf,
+  verifiedMapPackage,
 } from "@/importers/dota-map/native";
 import {
   parseGridNav,
   parseHeightGrid,
   terrainPixels,
 } from "@/importers/dota-map/terrain";
+
+it("joins rounded auxiliary markers only to the corresponding active native class", () => {
+  const [spawn] = parseEntityDump(
+    '====1====\nclassname "info_courier_spawn_dire_1"\norigin "6616 5968 385.301636"\n',
+    "active",
+  ).points;
+  const marker = {
+    ...spawn,
+    sourceClass: "info_courier_spawn",
+    properties: { team: "bad" },
+    z: null,
+  };
+  expect(auxiliaryPoints([marker], [spawn])).toMatchObject([
+    { team: "dire", z: 385.301636 },
+  ]);
+  expect(() => auxiliaryPoints([marker], [spawn, spawn])).toThrow(/Ambiguous/);
+  expect(() =>
+    auxiliaryPoints(
+      [marker],
+      [{ ...spawn, sourceClass: "info_courier_spawn_radiant" }],
+    ),
+  ).toThrow(/missing/);
+});
+
+it("requires the final verification result for both Source 2 Viewer formats", () => {
+  const checksums = "[ 06.45%] Verified the package checksums.\r\n";
+  const complete = "[100.00%] Verified the package.\r\n";
+  expect(verifiedMapPackage("Verifying hashes...\r\nSuccess.\r\n")).toBe(true);
+  expect(verifiedMapPackage(checksums + complete)).toBe(true);
+  expect(verifiedMapPackage(checksums)).toBe(false);
+  expect(verifiedMapPackage(complete)).toBe(false);
+  expect(verifiedMapPackage(checksums + complete + "Failed.")).toBe(false);
+});
 
 it("retains multiline and dotted properties, includes initial world layers and keeps destroyed layers separate", () => {
   const root = "entities/maps/dota/entities/default_ents.vents";
@@ -37,6 +72,11 @@ it("retains multiline and dotted properties, includes initial world layers and k
   expect(data.points[0].properties.pathnodes).toContain("[ 1, 2 ]");
   expect(data.points[0].properties["local.angles"]).toBe("[ 0, 0, 0 ]");
   expect(data.inactive).toHaveLength(1);
+  dumps.set(root, text.replaceAll("layername", "layerName"));
+  expect(nativeMapEntities(dumps)).toEqual(data);
+  expect(() =>
+    parseEntityDump(tree + 'NeutralType "1"\nneutraltype "0"\n', root),
+  ).toThrow("Duplicate entity field");
   dumps.delete("entities/maps/dota/entities/world_layer_base.vents");
   expect(() => nativeMapEntities(dumps)).toThrow("Missing world layer");
   expect(() => parseEntityDump(tree + 'pathnodes """\n[', root)).toThrow(

@@ -36,9 +36,8 @@ export default async function ItemPage({
   const selected = await resolvePageRelease(`/items/${id}`, query);
   if (selected && !selected.catalogId)
     return <MissingReleaseCoverage kind={t("物品")} />;
-  const { snapshot, imageVersion, missingIcons } = await getItemOverview(
-    selected?.catalogId ?? undefined,
-  );
+  const { snapshot, imageVersion, missingIcons, previewIconSources } =
+    await getItemOverview(selected?.catalogId ?? undefined);
   if (!snapshot)
     return (
       <MissingReleaseCoverage
@@ -52,6 +51,7 @@ export default async function ItemPage({
   if (!item) notFound();
   const en = (await getRequestGameLocale()) === "en";
   const details = snapshot.details.get(id);
+  const previewSource = previewIconSources.get(id);
   const localized = ({ zh, en: english }: { zh: string; en: string }) => {
     const englishSource = en ? !!english : !zh;
     return (
@@ -142,6 +142,13 @@ export default async function ItemPage({
               </span>
             )}
           </p>
+          {previewSource && (
+            <p className="mt-1 text-xs text-[#d8c49a]">
+              {t("本地图标来自客户端 {client}，同版原图待核验。", {
+                client: previewSource.client,
+              })}
+            </p>
+          )}
         </div>
       </header>
       <section className="max-w-3xl bg-[#182127]/65 p-4">
