@@ -12,9 +12,9 @@ afterEach(cleanup);
 
 describe("EnvironmentStrip", () => {
   it.each([
-    ["test", "synthetic-fixture", "测试预览", "测试样例数据"],
-    ["local-review", "production-snapshot", "本地预览", "游戏版本资料"],
-    ["production", "live-production", "正式环境", "在线数据"],
+    ["test", "synthetic-fixture", "STG", "测试样例数据"],
+    ["local-review", "production-snapshot", "STG", "游戏版本资料"],
+    ["production", "live-production", "PRD", "在线数据"],
   ] as const)(
     "names the %s environment and its data boundary in text",
     (environment, dataClass, heading, dataNotice) => {
@@ -75,11 +75,11 @@ describe("EnvironmentStrip", () => {
 });
 
 describe("getEnvironmentTitlePrefix", () => {
-  it("keeps development quiet and prefixes every higher-risk environment", () => {
-    expect(getEnvironmentTitlePrefix("development")).toBe("");
-    expect(getEnvironmentTitlePrefix("test")).toBe("[测试预览] ");
-    expect(getEnvironmentTitlePrefix("local-review")).toBe("[本地预览] ");
-    expect(getEnvironmentTitlePrefix("production")).toBe("[正式环境] ");
+  it("names the deployment stage for every profile", () => {
+    expect(getEnvironmentTitlePrefix("development")).toBe("[STG] ");
+    expect(getEnvironmentTitlePrefix("test")).toBe("[STG] ");
+    expect(getEnvironmentTitlePrefix("local-review")).toBe("[STG] ");
+    expect(getEnvironmentTitlePrefix("production")).toBe("[PRD] ");
   });
 });
 

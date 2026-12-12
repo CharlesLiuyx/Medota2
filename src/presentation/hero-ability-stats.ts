@@ -7,7 +7,7 @@ import { heroAbilityLevel } from "@/domain/hero-abilities";
 import { abilityAtLevel } from "./ability-levels";
 import { abilityWithTalents } from "./ability-talents";
 import { abilityWithUpgrades, type HeroUpgrades } from "./ability-upgrades";
-import { supportsHeroStats } from "./hero-stats";
+import { supportsHeroModifiers } from "@/domain/attribute-rules";
 import type { TooltipAbility } from "./dota";
 
 // Reviewed permanent self bonuses. Active buffs, stacks, targets and facets
@@ -41,7 +41,7 @@ export function projectHeroAbilityStats(
     const level = rule ? heroAbilityLevel(build, rule, rules, upgrades) : 0;
     if (!level) continue;
     const fields = effects[source.internal_name];
-    if (!fields || !supportsHeroStats(sourceCommit)) {
+    if (!fields || !supportsHeroModifiers(sourceCommit)) {
       if (source.is_passive || fields) unsupported.push(source.internal_name);
       continue;
     }

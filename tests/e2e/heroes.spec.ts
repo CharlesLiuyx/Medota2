@@ -30,7 +30,7 @@ test("overview, canonical search URL and CM filter", async ({ page }) => {
     page.getByRole("img", { name: "Anti-Mage 图标", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("资料更新暂未完成，当前显示上一次可用的游戏资料。", {
+    page.getByText("更新未完成，显示上次可用资料。", {
       exact: true,
     }),
   ).toHaveCount(0);
@@ -304,6 +304,34 @@ test("detail renders readable skills, talents, facets and base stats", async ({
     await expect(
       nav.getByRole("link", { name: "英雄故事", exact: true }),
     ).toHaveAttribute("aria-current", "location");
+    const shortcut = nav.getByRole("link", { name: "闪烁", exact: true });
+    await expect(shortcut).toBeInViewport();
+    await expect(shortcut).toHaveAttribute("href", "#skill-antimage_blink");
+    await expect(
+      page.locator('#abilities a[href="#skill-antimage_blink"]'),
+    ).toHaveCount(0);
+    const preview = page.getByRole("tooltip");
+    const blink = page.locator("#skill-antimage_blink");
+    const beforePreview = page.url();
+    if (width === 1280) await shortcut.hover();
+    else await shortcut.focus();
+    await expect(preview.getByRole("heading", { name: "闪烁" })).toBeVisible();
+    await expect(
+      preview.locator("[data-ability-level-controls]"),
+    ).toBeVisible();
+    await expect(blink).toHaveCount(1);
+    expect(page.url()).toBe(beforePreview);
+    await shortcut.click();
+    await expect(page).toHaveURL(/#skill-antimage_blink$/);
+    await expect(preview).toHaveCount(0);
+    await expect(shortcut).toHaveAttribute("aria-current", "location");
+    await expect(
+      nav.getByRole("link", { name: "技能", exact: true }),
+    ).toHaveAttribute("aria-current", "location");
+    await expect(blink).toBeInViewport();
+    expect((await blink.boundingBox())!.y).toBeGreaterThanOrEqual(
+      navBounds.y + navBounds.height,
+    );
     await nav.getByRole("link", { name: "技能", exact: true }).click();
     const skillsBounds = (await page.locator("#abilities").boundingBox())!;
     expect(skillsBounds.y).toBeGreaterThanOrEqual(76);
@@ -326,7 +354,9 @@ test("locale switch preserves the selected hero and exposes keyboard focus", asy
   await expect(page).toHaveURL(/\/heroes\/antimage\?release=c%3A/u);
   const release = new URL(page.url()).searchParams.get("release")!;
   expect(release).toMatch(/^c:/u);
-  await page.getByRole("combobox", { name: "语言", exact: true }).click();
+  const language = page.getByRole("combobox", { name: "语言", exact: true });
+  await expect(language).toHaveAttribute("data-interactive-ready", "true");
+  await language.click();
   await page.getByRole("option", { name: "English", exact: true }).click();
   await expect(page).toHaveURL(
     new RegExp(

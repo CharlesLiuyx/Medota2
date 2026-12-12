@@ -1,62 +1,5 @@
-/** The same expression computes the number and describes it in the UI. */
-export type StatExpression = {
-  value: number | null;
-  key?: string;
-  label?: string;
-  operator?: "+" | "−" | "×" | "÷" | "round" | "clamp";
-  inputs?: StatExpression[];
-};
-export const literal = (
-  value: number | null,
-  key?: string,
-  label?: string,
-): StatExpression => ({ value, key, label });
-export function operation(
-  operator: NonNullable<StatExpression["operator"]>,
-  ...inputs: StatExpression[]
-): StatExpression {
-  const values = inputs.map((input) => input.value);
-  let value: number | null = null;
-  if (values.every((n): n is number => n !== null)) {
-    switch (operator) {
-      case "+":
-        value = values.reduce((a, b) => a + b, 0);
-        break;
-      case "−":
-        value = values[0] - values[1];
-        break;
-      case "×":
-        value = values.reduce((a, b) => a * b, 1);
-        break;
-      case "÷":
-        value = values[0] / values[1];
-        break;
-      case "round":
-        value = Number(values[0].toFixed(6));
-        break;
-      case "clamp":
-        value = Math.max(values[1], Math.min(values[2], values[0]));
-        break;
-    }
-  }
-  return {
-    operator,
-    inputs,
-    value: value !== null && Number.isFinite(value) ? value : null,
-  };
-}
-export const reference = (
-  key: string,
-  expression: StatExpression,
-): StatExpression => ({ ...expression, key });
-export function expressionDependencies(expression: StatExpression): string[] {
-  return [
-    ...new Set([
-      ...(expression.key ? [expression.key] : []),
-      ...(expression.inputs ?? []).flatMap(expressionDependencies),
-    ]),
-  ];
-}
+import type { StatExpression } from "@/domain/hero-stats-expression";
+export * from "@/domain/hero-stats-expression";
 export function expressionText(
   expression: StatExpression,
   label: (key: string) => string,
@@ -78,4 +21,48 @@ export function expressionText(
   if (expression.operator === "clamp")
     return `${label("限定范围")}(${parts.join(", ")})`;
   return `(${parts.join(` ${expression.operator} `)})`;
+}
+
+/** Omit neutral modifiers in the short view only. Keep named inputs, missing
+ * values, clamp bounds and the full evaluation tree available for inspection. */
+export function currentExpressionText(
+  expression: StatExpression,
+  label: (key: string) => string,
+  substituted = false,
+): string {
+  function render(node: StatExpression, parent = 0): string {
+    if ((node !== expression && node.key) || !node.operator || !node.inputs) {
+      const value = expressionText(
+        node,
+        label,
+        substituted,
+        node === expression,
+      );
+      return parent && value.startsWith("-") ? `(${value})` : value;
+    }
+    const { operator, inputs } = node;
+    if (operator === "round") return render(inputs[0], parent);
+    if (operator === "clamp")
+      return `${label("限定范围")}(${inputs.map((input) => render(input)).join(", ")})`;
+    const terms = inputs.filter((input, index) => {
+      if (index === 0) return true;
+      if (operator === "+") return input.value !== 0;
+      if (operator === "×") return input.value !== 1 || !!input.key;
+      return true;
+    });
+    if (terms.length === 1) return render(terms[0], parent);
+    const precedence = operator === "+" || operator === "−" ? 1 : 2;
+    const body = terms
+      .map((term, i) =>
+        render(
+          term,
+          i > 0 && (operator === "−" || operator === "÷")
+            ? precedence + 1
+            : precedence,
+        ),
+      )
+      .join(` ${operator} `);
+    return precedence < parent ? `(${body})` : body;
+  }
+  return render(expression);
 }

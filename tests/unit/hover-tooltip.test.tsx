@@ -134,7 +134,7 @@ it("keeps the parent card mounted while navigating a nested attribute card and c
   );
 });
 
-it("repositions a growing asynchronous card within the viewport and disconnects on close", () => {
+it("starts below the right edge and keeps a growing card inside the viewport", () => {
   vi.useFakeTimers();
   let resize: () => void = () => {};
   const disconnect = vi.fn();
@@ -152,7 +152,7 @@ it("repositions a growing asynchronous card within the viewport and disconnects 
     setTimeout(() => callback(0), 16),
   );
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
-  let width = 240;
+  let width = 120;
   let height = 100;
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
     () => width,
@@ -175,6 +175,13 @@ it("repositions a growing asynchronous card within the viewport and disconnects 
   });
   fireEvent.focus(anchor);
   const panel = screen.getByRole("tooltip");
+  expect(panel.style.left).toBe("860px");
+  expect(panel.style.top).toBe("626px");
+  width = 240;
+  act(() => {
+    resize();
+    vi.advanceTimersByTime(20);
+  });
   expect(panel.style.left).toBe("776px");
   expect(panel.style.top).toBe("626px");
   width = 500;

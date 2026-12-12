@@ -12,6 +12,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type AnchorHTMLAttributes,
   type HTMLAttributes,
   type ButtonHTMLAttributes,
 } from "react";
@@ -85,16 +86,25 @@ export function HoverTooltip({
   className,
   width,
   buttonProps,
+  linkProps,
+  switchDelay = 0,
   onOpenChange,
   avoidAnchor = false,
+  preferLeft = false,
   openOnClick = true,
 }: {
   children: ReactNode;
   content: ReactNode;
   href?: string;
+  switchDelay?: number;
+  linkProps?: Pick<
+    AnchorHTMLAttributes<HTMLAnchorElement>,
+    "aria-label" | "aria-current" | "onClick"
+  >;
   className?: string;
   width?: number;
   avoidAnchor?: boolean;
+  preferLeft?: boolean;
   openOnClick?: boolean;
   onOpenChange?: (open: boolean) => void;
   buttonProps?: Pick<
@@ -125,14 +135,15 @@ export function HoverTooltip({
     openCallback.current?.(true);
     return () => openCallback.current?.(false);
   }, [open]);
+  const localFragment = href?.startsWith("#");
   const [prefetchReady, setPrefetchReady] = useState(false);
   // Only the active anchor opts into full route prefetch. A short dwell avoids
   // fetching hundreds of detail pages while the pointer crosses a dense grid.
   useEffect(() => {
-    if (!href || !open || prefetchReady) return;
+    if (!href || localFragment || !open || prefetchReady) return;
     const timer = setTimeout(() => setPrefetchReady(true), 120);
     return () => clearTimeout(timer);
-  }, [href, open, prefetchReady]);
+  }, [href, localFragment, open, prefetchReady]);
   const anchor = useRef<HTMLElement | null>(null);
   const bindAnchor = useCallback((element: HTMLElement | null) => {
     anchor.current = element;
@@ -140,16 +151,23 @@ export function HoverTooltip({
     if (element) element.dataset.interactiveReady = "true";
   }, []);
   const panel = useRef<HTMLDivElement | null>(null);
+  const switching = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelSwitch = () => {
+    if (switching.current) clearTimeout(switching.current);
+    switching.current = null;
+  };
   const closing = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelClose = () => {
     if (closing.current) clearTimeout(closing.current);
     closing.current = null;
   };
   const hide = () => {
+    cancelSwitch();
     cancelClose();
     close(id);
   };
   const scheduleClose = () => {
+    cancelSwitch();
     cancelClose();
     closing.current = setTimeout(closeInactive, 90);
   };
@@ -157,12 +175,29 @@ export function HoverTooltip({
     if (pointer && hoverSuppressed) return;
     cancelClose();
     anchor.current = element;
+    // Moving diagonally into the panel can briefly cross an adjacent icon.
+    const previous = activePath.at(-1);
+    if (
+      pointer &&
+      switchDelay &&
+      previous &&
+      previous !== id &&
+      elements.get(previous)?.().anchor?.parentElement === element.parentElement
+    ) {
+      switching.current ??= setTimeout(() => {
+        switching.current = null;
+        if (!hoverSuppressed && element.matches(":hover")) setActive(path);
+      }, switchDelay);
+      return;
+    }
+    cancelSwitch();
     setActive(path);
   };
 
   useLayoutEffect(() => {
     elements.set(id, () => ({ anchor: anchor.current, panel: panel.current }));
     return () => {
+      if (switching.current) clearTimeout(switching.current);
       if (closing.current) clearTimeout(closing.current);
       close(id);
       elements.delete(id);
@@ -171,18 +206,27 @@ export function HoverTooltip({
 
   useLayoutEffect(() => {
     if (!open) return;
+    // A highlighted row may contain independent label and value triggers.
+    const trigger = anchor.current;
+    if (!trigger) return;
+    const target = trigger.closest("[data-tooltip-anchor]") ?? trigger;
     let frame = 0;
     const position = () => {
-      const target = anchor.current;
       const popup = panel.current;
-      if (!target || !popup) return;
+      if (!popup) return;
       const rect = target.getBoundingClientRect();
       const width = popup.offsetWidth;
       if (avoidAnchor) popup.style.maxHeight = "";
       const height = popup.offsetHeight;
+      if (preferLeft && rect.left >= width + 14) {
+        popup.style.left = `${rect.left - width - 6}px`;
+        popup.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - height - 8))}px`;
+        popup.style.visibility = "visible";
+        return;
+      }
       const left = Math.max(
         8,
-        Math.min(rect.left, window.innerWidth - width - 8),
+        Math.min(rect.right, window.innerWidth - width - 8),
       );
       const below = rect.bottom + 6;
       const belowSpace = Math.max(0, window.innerHeight - below - 8);
@@ -233,7 +277,7 @@ export function HoverTooltip({
         ? null
         : new ResizeObserver(schedulePosition);
     if (panel.current) observer?.observe(panel.current);
-    if (anchor.current) observer?.observe(anchor.current);
+    observer?.observe(target);
     window.addEventListener("resize", schedulePosition);
     window.addEventListener("scroll", schedulePosition, {
       capture: true,
@@ -250,7 +294,7 @@ export function HoverTooltip({
       document.removeEventListener("pointerdown", dismiss);
       if (closing.current) clearTimeout(closing.current);
     };
-  }, [open, id, avoidAnchor]);
+  }, [open, id, avoidAnchor, preferLeft]);
 
   const triggerProps: HTMLAttributes<HTMLElement> = {
     className,
@@ -271,12 +315,26 @@ export function HoverTooltip({
   };
   return (
     <>
-      {href ? (
+      {localFragment ? (
+        <a
+          ref={bindAnchor}
+          href={href}
+          {...triggerProps}
+          {...linkProps}
+          onClick={(event) => {
+            hide();
+            linkProps?.onClick?.(event);
+          }}
+        >
+          {children}
+        </a>
+      ) : href ? (
         <Link
           ref={bindAnchor}
           href={href}
           prefetch={open && prefetchReady}
           {...triggerProps}
+          {...linkProps}
         >
           {children}
         </Link>

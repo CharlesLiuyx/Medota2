@@ -197,7 +197,7 @@ const valueLabels: Record<string, string> = {
   range: "距离",
   cast_range: "施法距离",
   blink_range: "闪烁距离",
-  blink_range_clamp: "最大闪烁距离",
+  blink_range_clamp: "闪烁限制参数（生效条件待核）",
   stun_duration: "眩晕时间",
   slow_duration: "减速时间",
   movement_slow: "移动速度降低",

@@ -65,7 +65,7 @@ test("landmarks and heading structure remain semantic", async ({ page }) => {
     name: "运行环境",
   });
   await expect(environmentStrip).toBeVisible();
-  await expect(environmentStrip).toContainText("测试预览");
+  await expect(environmentStrip).toContainText("STG");
   await expect(environmentStrip).toContainText("测试样例数据");
   await expect(environmentStrip).toHaveAttribute(
     "data-verification",
@@ -87,7 +87,7 @@ test("landmarks and heading structure remain semantic", async ({ page }) => {
     "data-environment-run",
     /\S+/u,
   );
-  await expect(page).toHaveTitle(/^\[测试预览\]/u);
+  await expect(page).toHaveTitle(/^\[STG\]/u);
 });
 
 async function waitForImages(page: Page): Promise<void> {

@@ -10,6 +10,7 @@ import type { Translator } from "@/i18n/messages";
 export interface EntityPreview {
   key: string;
   name: string;
+  searchNames?: string[];
   kind:
     "hero" | "ability" | "item" | "unit" | "attribute" | "mechanism" | "other";
   href?: string;

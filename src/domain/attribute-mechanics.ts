@@ -1,3 +1,4 @@
+import { attributeRules } from "./attribute-rules";
 import evidence from "@/data/attributes/evidence.v1.json";
 import type { AttributeDefinition } from "./attributes";
 const labelTokens: Record<string, string> = {
@@ -85,6 +86,8 @@ export function attributeEvidence(
     names.push("DOTA_HeroStats_Agility_Desc");
   if (["strength", "agility", "intelligence"].includes(attribute.id))
     names.push(`DOTA_StatTooltip_${attribute.token}Bonus`);
+  if (attribute.id === "item-potency")
+    names.push("DOTA_ToolTip_Item_Effectiveness_Disclaimer");
   if (attribute.id === "spell-lifesteal")
     names.push(
       "DOTA_Tooltip_ability_item_voodoo_mask_Description",
@@ -120,17 +123,16 @@ export function attributeFormula(
   id: string,
   commit: string,
 ): { expression: string; basis: string; note: string; url?: string } | null {
-  if (!reviewedMechanicsCommit(commit)) return null;
+  const rates = attributeRules(commit);
+  if (!rates || !reviewedMechanicsCommit(commit)) return null;
   const formulas: Record<string, string> = {
-    strength: "ΔHealth = 22 × ΔSTR; ΔHealthRegen = 0.1 × ΔSTR",
-    agility: "ΔArmor = 0.16 × ΔAGI; ΔAttackSpeed = 1 × ΔAGI",
-    intelligence:
-      "ΔMana = 12 × ΔINT; ΔManaRegen = 0.05 × ΔINT; ΔBaseMagicResistance = 0.1 × ΔINT (percentage points)",
-    health: "Health = BaseHealth + 22 × STR + FlatHealthBonus",
-    "health-regen":
-      "HealthRegen = BaseHealthRegen + 0.1 × STR + FlatHealthRegen",
-    mana: "Mana = BaseMana + 12 × INT + FlatManaBonus",
-    "mana-regen": "ManaRegen = BaseManaRegen + 0.05 × INT + FlatManaRegen",
+    strength: `ΔHealth = ${rates.healthPerStrength} × ΔSTR; ΔHealthRegen = ${rates.regenPerStrength} × ΔSTR`,
+    agility: `ΔArmor = ${rates.armorPerAgility} × ΔAGI; ΔAttackSpeed = ${rates.attackSpeedPerAgility} × ΔAGI`,
+    intelligence: `ΔMana = ${rates.manaPerIntelligence} × ΔINT; ΔManaRegen = ${rates.regenPerIntelligence} × ΔINT; ΔBaseMagicResistance = ${rates.resistancePerIntelligence} × ΔINT (percentage points)`,
+    health: `Health = BaseHealth + ${rates.healthPerStrength} × STR + FlatHealthBonus`,
+    "health-regen": `HealthRegen = BaseHealthRegen + ${rates.regenPerStrength} × STR + FlatHealthRegen`,
+    mana: `Mana = BaseMana + ${rates.manaPerIntelligence} × INT + FlatManaBonus`,
+    "mana-regen": `ManaRegen = BaseManaRegen + ${rates.regenPerIntelligence} × INT + FlatManaRegen`,
   };
   if (formulas[id])
     return {

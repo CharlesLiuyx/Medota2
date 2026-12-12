@@ -1,11 +1,8 @@
+import type { HeroStatRow } from "@/domain/hero-stats";
 import { heroStatsAtLevel, type HeroStatCalculations } from "./hero-stats";
 import type { HeroStatModifier } from "@/domain/hero-build";
 
-export interface HeroRankingRow {
-  internal_name: string;
-  name: string;
-  [field: string]: unknown;
-}
+export type HeroRankingRow = HeroStatRow;
 export type RankedPoint = { id: string; name: string; value: number };
 export const growingStats = new Set([
   "strength",

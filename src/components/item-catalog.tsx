@@ -1,4 +1,5 @@
 "use client";
+import { SearchInput } from "./ui/search-input";
 import { SourceText } from "@/i18n/provider";
 import { gameLocale } from "@/i18n/config";
 
@@ -26,19 +27,17 @@ import { ItemSummary } from "./item-summary";
 const subscribeToHydration = () => () => {};
 const hydrated = () => true;
 const notHydrated = () => false;
-const normalize = (value: string) =>
-  value
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\s_'’\-]+/gu, "");
+import { searchCatalogRows } from "@/domain/search/catalog";
 export function ItemCatalog({
   items,
   header,
   version,
   imageVersion,
+  missingIcons,
 }: {
   version: string;
   imageVersion: string | null;
+  missingIcons: string[];
   header: ReactNode;
   items: Array<
     ItemCatalogRow & {
@@ -84,17 +83,23 @@ export function ItemCatalog({
     );
   };
   const filtered = useMemo(() => {
-    const words = q.trim().split(/\s+/u).map(normalize).filter(Boolean);
-    return items.filter(
-      (item) =>
-        (category === "all" || item.category === category) &&
-        words.every((word) => item.searchText.includes(word)),
+    return searchCatalogRows(items, q, "item").filter(
+      (row) => category === "all" || row.category === category,
     );
   }, [items, q, category]);
+  const iconVersion = useCallback(
+    (key: string) => (missingIcons.includes(key) ? null : imageVersion),
+    [missingIcons, imageVersion],
+  );
   const project = useCallback(
     (item: (typeof items)[number]) =>
-      itemTableEntry(item, imageVersion, gameLocale(lang) === "en", t),
-    [imageVersion, lang, t],
+      itemTableEntry(
+        item,
+        iconVersion(item.internalName),
+        gameLocale(lang) === "en",
+        t,
+      ),
+    [iconVersion, lang, t],
   );
   const select = (data: FormData) =>
     update({
@@ -114,23 +119,14 @@ export function ItemCatalog({
               className="absolute left-1.5 top-2 size-3.5 text-[var(--text-muted)]"
             />
             <span className="sr-only">{t("搜索物品")}</span>
-            <input
+            <SearchInput
               name="q"
               disabled={!ready}
               value={draft}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                if (!(event.nativeEvent as InputEvent).isComposing)
-                  update({ q: event.target.value });
+              onQuery={(value) => {
+                setDraft(value);
+                update({ q: value });
               }}
-              onCompositionEnd={(event) =>
-                update({ q: event.currentTarget.value })
-              }
-              maxLength={100}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
               placeholder={t("搜索物品中文、英文或拼音…")}
               className="h-8 w-full bg-transparent pl-7 pr-2 text-xs"
             />
@@ -232,7 +228,7 @@ export function ItemCatalog({
                         <div className="mb-3 flex items-center gap-3">
                           <ItemIcon
                             itemKey={item.internalName}
-                            version={imageVersion}
+                            version={iconVersion(item.internalName)}
                             large
                           />
                           <p className="text-sm font-semibold">
@@ -257,7 +253,7 @@ export function ItemCatalog({
                   >
                     <ItemIcon
                       itemKey={item.internalName}
-                      version={imageVersion}
+                      version={iconVersion(item.internalName)}
                     />
                     <div className="min-w-0 space-y-1">
                       <h2 className="text-xs font-medium">

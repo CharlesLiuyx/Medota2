@@ -1,4 +1,6 @@
 "use client";
+import { SearchInput } from "@/components/ui/search-input";
+import { searchDocuments, normalizeSearch } from "@/domain/search/query";
 import Image from "next/image";
 import { CompactFilterMenu } from "../ui/compact-filter-menu";
 import { memo, useRef, useState } from "react";
@@ -55,10 +57,18 @@ export function VisionHeroPicker({
     input = useRef<HTMLInputElement>(null);
   const selected = heroes.find((h) => h.key === value);
   const name = (h: VisionPreset) => (locale === "en" ? h.enName : h.zhName);
+  const ids = new Set(
+    searchDocuments(
+      heroes.flatMap((h) => (h.search ? [h.search] : [])),
+      query,
+    ),
+  );
   const filtered = heroes.filter((h) =>
-    `${h.zhName} ${h.enName} ${h.key}`
-      .toLocaleLowerCase()
-      .includes(query.trim().toLocaleLowerCase()),
+    h.search
+      ? ids.has(h.search.id)
+      : normalizeSearch([h.zhName, h.enName, h.key].join(" ")).includes(
+          normalizeSearch(query),
+        ),
   );
   return (
     <div
@@ -96,14 +106,32 @@ export function VisionHeroPicker({
         }
       >
         <div className="w-[min(260px,calc(100vw-32px))]">
-          <input
+          <SearchInput
             ref={input}
             aria-label={t("搜索英雄")}
             placeholder={t("搜索英雄")}
             className="mb-1 w-full rounded bg-white/10 px-2 py-1"
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
+            autoComplete="off"
+            spellCheck={false}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (
+                e.key === "ArrowDown" ||
+                (e.key === "Enter" && filtered.length === 1)
+              ) {
+                e.stopPropagation();
+                e.preventDefault();
+                const first =
+                  root.current?.querySelector<HTMLButtonElement>(
+                    "[role=option]",
+                  );
+                if (e.key === "Enter") first?.click();
+                else first?.focus();
+              }
+            }}
+            onQuery={(value) => {
+              setQuery(value);
               setLimit(24);
             }}
           />

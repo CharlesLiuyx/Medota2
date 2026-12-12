@@ -65,6 +65,7 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
   rowKey,
   rowProps,
   groupProps,
+  liveBlock = false,
   minWidth = 640,
   fitWidth = false,
   frozenCount: controlledFrozenCount,
@@ -84,6 +85,8 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
   ) => ComponentProps<"tr"> & DataAttributes;
   /** Props for the first row of an original group, even inside a larger merged block. */
   groupProps?: (group: Group) => ComponentProps<"tr"> & DataAttributes;
+  /** Keep a single local block mounted as its keyed rows change order. */
+  liveBlock?: boolean;
   minWidth?: number;
   /** Use the measured column total instead of stretching to the parent width. */
   fitWidth?: boolean;
@@ -205,7 +208,7 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
       kind: "local",
       items,
       chunkSize: 1,
-      identity: `${identity}:frozen=${frozenCount}`,
+      identity: `${identity}:${liveBlock ? items.length : ""}:frozen=${frozenCount}`,
     },
     getKey: (group) => group.key,
   });
@@ -513,7 +516,9 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
         {chunks.map((chunk) => (
           <GroupedTableChunk
             key={chunk.id}
-            chunk={chunk}
+            chunk={
+              liveBlock && items.length === 1 ? { ...chunk, items } : chunk
+            }
             chunkRef={chunkRef}
             columns={columns}
             rowKey={rowKey}

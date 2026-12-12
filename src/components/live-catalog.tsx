@@ -62,6 +62,7 @@ export function LiveHeroCatalog({
       )}
       <CatalogHeader header={header} viewSwitch={<CatalogViewSwitch />}>
         <HeroFilterForm
+          matches={live.busy ? [] : live.result.slice.items}
           status={
             <CatalogStatus
               count={live.result.slice.total ?? 0}

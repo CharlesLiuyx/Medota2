@@ -1,4 +1,5 @@
 "use client";
+import { SearchInput } from "./ui/search-input";
 import { SourceText } from "@/i18n/provider";
 import { gameLocale } from "@/i18n/config";
 import { unitVariant } from "@/presentation/map-labels";
@@ -28,11 +29,7 @@ import { UnitPortrait, type UnitPortraitRef } from "./unit-portrait";
 const subscribeToHydration = () => () => {};
 const hydrated = () => true;
 const notHydrated = () => false;
-const normalize = (value: string) =>
-  value
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\s_'’\-]+/gu, "");
+import { searchCatalogRows } from "@/domain/search/catalog";
 export function UnitCatalog({
   units,
   header,
@@ -83,14 +80,17 @@ export function UnitCatalog({
       ),
     );
   };
-  const filtered = useMemo(() => {
-    const words = q.trim().split(/\s+/u).map(normalize).filter(Boolean);
-    return units.filter(
-      (unit) =>
-        (category === "all" || unit.category === category) &&
-        words.every((word) => unit.searchText.includes(word)),
-    );
-  }, [units, q, category]);
+  const matches = useMemo(
+    () => searchCatalogRows(units, q, "unit"),
+    [units, q],
+  );
+  const filtered = useMemo(
+    () =>
+      category === "all"
+        ? matches
+        : matches.filter((row) => row.category === category),
+    [matches, category],
+  );
   const project = useCallback(
     (item: (typeof units)[number]) =>
       unitTableEntry(item, lang, gameLocale(lang) === "en", t),
@@ -114,23 +114,14 @@ export function UnitCatalog({
               className="absolute left-1.5 top-2 size-3.5 text-[var(--text-muted)]"
             />
             <span className="sr-only">{t("搜索单位")}</span>
-            <input
+            <SearchInput
               name="q"
               disabled={!ready}
               value={draft}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                if (!(event.nativeEvent as InputEvent).isComposing)
-                  update({ q: event.target.value });
+              onQuery={(value) => {
+                setDraft(value);
+                update({ q: value });
               }}
-              onCompositionEnd={(event) =>
-                update({ q: event.currentTarget.value })
-              }
-              maxLength={100}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
               placeholder={t("搜索单位中文、英文或拼音…")}
               className="h-8 w-full bg-transparent pl-7 pr-2 text-xs"
             />
@@ -172,6 +163,26 @@ export function UnitCatalog({
           )}
         </form>
       </CatalogHeader>
+      {q && matches.length > 1 && (
+        <div className="my-2 flex flex-wrap gap-2 text-xs">
+          {Object.entries(UNIT_CATEGORIES).map(([key, label]) => {
+            const count = matches.filter((u) => u.category === key).length;
+            return count ? (
+              <button
+                key={key}
+                type="button"
+                className="bg-white/5 px-2 py-1 aria-pressed:text-[var(--accent-hover)]"
+                aria-pressed={category === key}
+                onClick={() =>
+                  update({ category: category === key ? "all" : key })
+                }
+              >
+                {t(label)} · {count}
+              </button>
+            ) : null;
+          })}
+        </div>
+      )}
 
       {view === "table" ? (
         <EntityCatalogTable
@@ -265,6 +276,12 @@ export function UnitCatalog({
                       <p className="mt-1 truncate text-[10px] text-[var(--text-muted)]">
                         {t(UNIT_CATEGORIES[unit.category])} · {t(unit.team)}
                       </p>
+                      {(unit.category === "event" ||
+                        unit.category === "helper") && (
+                        <p className="text-[10px] text-[#c4a16a]">
+                          {t("当前对局适用性待核")}
+                        </p>
+                      )}
                       {unit.variant && (
                         <p className="truncate text-[10px] text-[#a8b4be]">
                           {unitVariant(unit.variant, lang)}

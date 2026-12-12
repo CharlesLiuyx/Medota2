@@ -1,4 +1,5 @@
 "use client";
+import { SearchInput } from "@/components/ui/search-input";
 import styles from "./hero-inventory.module.css";
 import {
   HeroStatusPicker,
@@ -37,14 +38,10 @@ import { CompactSelect } from "./ui/compact-select";
 import { InfiniteList } from "./infinite-list";
 import Link from "./version-link";
 
-const normalize = (value: string) =>
-  value
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\s_'’\-]+/gu, "");
+import { searchCatalogRows } from "@/domain/search/catalog";
 const emptyItems: InventoryItem[] = [];
 
-export function HeroInventoryPanel() {
+export function HeroInventoryPanel({ children }: { children?: ReactNode }) {
   const context = useHeroBuild();
   if (!context)
     throw new Error("HeroInventoryPanel requires HeroBuildProvider");
@@ -153,6 +150,7 @@ export function HeroInventoryPanel() {
         </p>
       ) : (
         <>
+          {children}
           <div className="grid grid-cols-[max-content_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] items-start gap-x-1 gap-y-1">
             <div
               role="group"
@@ -674,20 +672,7 @@ const ItemPicker = memo(function ItemPicker({
     en = locale === "en";
   const [query, setQuery] = useState("");
   const filtered = useMemo(() => {
-    const terms = query.trim().split(/\s+/u).map(normalize).filter(Boolean);
-    const aliases: Record<string, string> = {
-      a杖: "item_ultimate_scepter",
-      a帐: "item_ultimate_scepter",
-      aghs: "item_ultimate_scepter",
-      bkb: "item_black_king_bar",
-      跳刀: "item_blink",
-    };
-    const exact = aliases[normalize(query)];
-    return items.filter((item) =>
-      exact
-        ? item.internalName === exact
-        : terms.every((term) => item.searchText.includes(term)),
-    );
+    return searchCatalogRows(items, query, "item");
   }, [items, query]);
   return (
     <div className="relative">
@@ -697,12 +682,10 @@ const ItemPicker = memo(function ItemPicker({
           aria-hidden="true"
           className="absolute left-2 text-[var(--text-muted)]"
         />
-        <input
+        <SearchInput
           ref={inputRef}
           value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-          }}
+          onQuery={setQuery}
           onKeyDown={(event) => {
             if (
               event.key === "Enter" &&
@@ -1118,6 +1101,8 @@ function ItemSlotTrigger({
     );
   return (
     <HoverTooltip
+      avoidAnchor
+      preferLeft
       className={props.className}
       buttonProps={props}
       openOnClick={false}

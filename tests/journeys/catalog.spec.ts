@@ -248,14 +248,56 @@ test("heroes: adjustable levels, overview layout and introduction tooltip", asyn
   );
 });
 
+test("heroes: scrolling skills reveals the current shortcut in both directions", async ({
+  page,
+}) => {
+  test.skip(
+    process.env.MEDOTA2_SHARED_WEB !== "1",
+    "Invoker's full spellbook uses the real Catalog.",
+  );
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.goto("/heroes/invoker?lang=zh-CN");
+  const nav = page.getByRole("navigation", { name: "英雄详情" });
+  const rail = nav.getByRole("group", { name: "英雄技能" });
+  const current = rail.locator('[aria-current="location"]');
+  await expect(current).toHaveCount(0);
+  const first = rail.getByRole("link").first();
+  const last = rail.getByRole("link").last();
+  await expect(first).toBeInViewport();
+  await expect(last).not.toBeInViewport();
+  const facets = nav.locator('a[href="#facets"]');
+  const x = (await facets.boundingBox())!.x;
+  for (const shortcut of [first, last, first]) {
+    const hash = (await shortcut.getAttribute("href"))!;
+    const y = await page.locator(hash).evaluate((card) => {
+      window.scrollBy(0, card.getBoundingClientRect().top - 80);
+      return window.scrollY;
+    });
+    await expect(current).toHaveAttribute("href", hash);
+    await expect(shortcut).toBeInViewport({ ratio: 1 });
+    expect((await facets.boundingBox())!.x).toBe(x);
+    expect(await page.evaluate(() => window.scrollY)).toBe(y);
+  }
+  // Dragging the scrollbar fires no wheel event. The clicked card can still
+  // be visible below the current one after scrolling back.
+  const second = rail.getByRole("link").nth(1);
+  await second.click();
+  await expect(second).toHaveAttribute("aria-current", "location");
+  await page.evaluate(() => window.scrollBy(0, -300));
+  await expect(first).toHaveAttribute("aria-current", "location");
+  await facets.click();
+  await expect(current).toHaveCount(0);
+});
+
 test("heroes: real talent selection raises level and changes the correct stats", async ({
   page,
+  request,
 }) => {
   test.skip(
     process.env.MEDOTA2_SHARED_WEB !== "1",
     "Axe's reviewed talent values use the pinned real Catalog.",
   );
-  await page.goto("/heroes/axe");
+  await page.goto(await reviewedHeroUrl(request, "axe"));
   const level = page.getByRole("slider", { name: "英雄等级", exact: true });
   const strength = page.getByRole("button", { name: "+15 力量", exact: true });
   const helix = page.getByRole("button", {
@@ -290,14 +332,12 @@ test("heroes: real talent selection raises level and changes the correct stats",
     .getByRole("link", { name: "力量", exact: true });
   await strengthReference.hover();
   await expect(page.getByRole("tooltip")).toContainText(
-    "影响生命上限和生命恢复",
+    "每点力量加 22 生命上限、0.1 生命恢复/秒",
   );
   await page.keyboard.press("Escape");
   const facet = page.locator("#facets");
   await facet.getByRole("link", { name: "护甲", exact: true }).first().hover();
-  await expect(page.getByRole("tooltip")).toContainText(
-    "负护甲会增加所受物理伤害",
-  );
+  await expect(page.getByRole("tooltip")).toContainText("负护甲会增伤");
   await page.keyboard.press("Escape");
   const facetAbility = facet
     .getByRole("link", { name: "狂战士之吼", exact: true })
@@ -324,7 +364,7 @@ test("heroes: real talent selection raises level and changes the correct stats",
   await expect(health).toHaveText("1798.6");
   await expect(damage).toHaveText("107.3 – 111.3");
   await expect(page.locator("#talents")).toContainText(
-    "技能修正见对应技能卡；条件缺项会标明，未计入基础面板",
+    "见技能卡，未计入基础面板",
   );
   await level.press("End");
   await strength.click({ position: { x: 3, y: 3 } });
@@ -349,12 +389,13 @@ test("heroes: real talent selection raises level and changes the correct stats",
 
 test("heroes: talent modifiers follow skill level and revert on deselection", async ({
   page,
+  request,
 }) => {
   test.skip(
     process.env.MEDOTA2_SHARED_WEB !== "1",
     "Uses Axe's pinned real Catalog modifiers.",
   );
-  await page.goto("/heroes/axe");
+  await page.goto(await reviewedHeroUrl(request, "axe"));
   const card = page.locator("#skill-axe_counter_helix");
   const damage = card.locator('[data-ability-value="damage"] dd');
   const talent = page.getByRole("button", {
@@ -681,14 +722,24 @@ test("viewport: cached hero tabs reset filters and preserve language across relo
   await expect(page.locator('main a[href^="/heroes/"]')).toHaveCount(1);
 });
 
+async function reviewedHeroUrl(
+  request: import("@playwright/test").APIRequestContext,
+  hero: string,
+) {
+  const index: ReleaseIndex = await (await request.get("/api/releases")).json();
+  const release = index.releases.find((r) => r.patch === "7.41f");
+  expect(release).toBeDefined();
+  return "/heroes/" + hero + "?lang=zh-CN&release=" + release!.id;
+}
 test("heroes: inventory search, upgrades, consumption and complete reset", async ({
   page,
+  request,
 }) => {
   test.skip(
     process.env.MEDOTA2_SHARED_WEB !== "1",
     "Uses reviewed 7.41f item and hero data.",
   );
-  await page.goto("/heroes/axe?lang=zh-CN");
+  await page.goto(await reviewedHeroUrl(request, "axe"));
   const health = page.locator('[data-hero-stat="health"]');
   const search = page.getByRole("textbox", { name: "搜索并装备物品" });
   await expect(
@@ -721,7 +772,7 @@ test("heroes: inventory search, upgrades, consumption and complete reset", async
     0,
   );
   await expect(
-    page.getByText("装备与状态即时生效 · 悬停或点击信息图标查看简介", {
+    page.getByText("装备和状态即时生效", {
       exact: true,
     }),
   ).toHaveCount(0);
@@ -876,13 +927,14 @@ test("heroes: inventory search, upgrades, consumption and complete reset", async
 
 test("heroes: neutral item states, tiered enchantments and mobile layout", async ({
   page,
+  request,
 }) => {
   test.skip(
     process.env.MEDOTA2_SHARED_WEB !== "1",
     "Uses reviewed 7.41f neutral pools.",
   );
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/heroes/axe?lang=zh-CN");
+  await page.goto(await reviewedHeroUrl(request, "axe"));
   const health = page.locator('[data-hero-stat="health"]');
   const tiers = page.getByRole("group", { name: "中立档位", exact: true });
   await page
@@ -978,12 +1030,13 @@ test("heroes: neutral item states, tiered enchantments and mobile layout", async
 
 test("heroes: calculated values link to sources and item actions appear on hover or focus", async ({
   page,
+  request,
 }) => {
   test.skip(
     process.env.MEDOTA2_SHARED_WEB !== "1",
     "Uses reviewed hero and item data.",
   );
-  await page.goto("/heroes/axe?lang=zh-CN");
+  await page.goto(await reviewedHeroUrl(request, "axe"));
   const healthCalculation = page.locator(
     '[data-calculated-stat="health"] button',
   );
@@ -1002,13 +1055,32 @@ test("heroes: calculated values link to sources and item actions appear on hover
   ).not.toHaveAttribute("data-related");
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-related]")).toHaveCount(0);
+  const attackRate = page.locator('[data-stat-source="attack_rate"]');
+  await attackRate.getByRole("link").hover();
+  const card = page.locator("[data-attribute-calculation]");
+  await expect(card).toContainText("实际间隔 = 1.7 秒 × 100 ÷ 有效攻速");
+  await expect(card).toContainText("社区公式 · 待实测");
+  const row = (await attackRate.boundingBox())!;
+  const tooltip = (await page.getByRole("tooltip").boundingBox())!;
+  expect(tooltip.x).toBeCloseTo(row.x + row.width, 0);
+  expect(tooltip.y).toBeCloseTo(row.y + row.height + 6, 0);
+  await expect(card).not.toContainText(
+    /AttackInterval|AttacksPerSecond|引擎步长/,
+  );
+  await page.keyboard.press("Escape");
   const attackTime = page.locator(
     '[data-calculated-stat="baseAttackTime"] button',
   );
   await attackTime.focus();
-  await expect(
-    page.locator('[data-calculation-card="baseAttackTime"]'),
-  ).toContainText("= 1.7");
+  const attackCard = page.locator('[data-calculation-card="baseAttackTime"]');
+  await expect(attackCard).toHaveText(/= 1.7/);
+  await expect(attackCard.locator("details")).not.toHaveAttribute("open");
+  await expect(attackCard).toContainText("基础攻击间隔 = 1.7", {
+    useInnerText: true,
+  });
+  await expect(attackCard).not.toContainText("0 ÷ 100", { useInnerText: true });
+  await attackCard.locator("summary").click();
+  await expect(attackCard).toContainText("0 ÷ 100", { useInnerText: true });
   await expect(
     page.locator('[data-stat-source="attack_rate"]'),
   ).toHaveAttribute("data-related", "true");
@@ -1072,12 +1144,13 @@ test("heroes: calculated values link to sources and item actions appear on hover
 
 test("heroes: every panel value ranks against the same-level Catalog and shows growth", async ({
   page,
+  request,
 }) => {
   test.skip(
     process.env.MEDOTA2_SHARED_WEB !== "1",
     "Uses the pinned real hero population.",
   );
-  await page.goto("/heroes/legion_commander");
+  await page.goto(await reviewedHeroUrl(request, "legion_commander"));
   const stats = page.locator("#stats");
   const health = stats.locator('[data-hero-stat="health"] button');
   await health.hover();
@@ -1170,12 +1243,13 @@ test("heroes: every panel value ranks against the same-level Catalog and shows g
 
 test("heroes: search provider states, configure levels and remove their contributions", async ({
   page,
+  request,
 }) => {
   test.skip(
     process.env.MEDOTA2_SHARED_WEB !== "1",
     "Uses pinned modifier localization and providers.",
   );
-  await page.goto("/heroes/axe?lang=zh-CN");
+  await page.goto(await reviewedHeroUrl(request, "axe"));
   const speed = page.locator('[data-hero-stat="attackSpeed"]');
   await expect(speed).toHaveText("118");
   await page.getByRole("button", { name: "添加状态", exact: true }).click();
@@ -1226,4 +1300,44 @@ test("heroes: search provider states, configure levels and remove their contribu
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("heroes: compare a build and preview an item without losing the active slot", async ({
+  page,
+  request,
+}) => {
+  const index: ReleaseIndex = await (await request.get("/api/releases")).json();
+  const release = index.releases.find((r) => r.patch === "7.41f");
+  test.skip(!release, "Requires the reviewed item catalog");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/heroes/axe?lang=zh-CN&release=" + release!.id);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const hp = page.locator('[data-build-compare="health"]');
+  const mp = page.locator('[data-build-compare="mana"]');
+  const slot = page.locator(
+    '[data-inventory-slot="0"] button[aria-haspopup="dialog"]',
+  );
+  await slot.click();
+  const input = page.getByRole("textbox", { name: "搜索并装备物品" });
+  await input.fill("A杖");
+  await input.press("Enter");
+  await expect(hp).toHaveText(/670 → 1,?065 \(\+395\)/);
+  await expect(mp).toHaveText(/291 → 586 \(\+295\)/);
+  await expect(hp).toBeInViewport();
+  await button("设为基线").click();
+  await slot.focus();
+  await page.keyboard.press("Control+k");
+  const dialog = page.getByRole("dialog", { name: "全局搜索" });
+  await dialog.getByRole("combobox").fill("跳刀");
+  await expect(dialog.getByRole("option", { name: /闪烁匕首/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(slot).toBeFocused();
+  await expect(slot).toHaveAccessibleName(/神杖/);
+  await page.reload();
+  await expect(hp).toHaveText(/1,?065 → 670 \(-395\)/);
+  await button("恢复基线").click();
+  await expect(hp).toHaveText(/1,?065 → 1,?065 \(0\)/);
+  await button("清除基线").click();
+  await expect(hp).toHaveText(/670 → 1,?065 \(\+395\)/);
 });

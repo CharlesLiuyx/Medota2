@@ -4,6 +4,7 @@ import type { ListSlice } from "@/domain/infinite-list";
 import { ListCursorError, ListRequestError } from "./catalog-cursor";
 export interface AttributeQuery {
   q: string;
+  namesOnly?: boolean;
   scope: "common" | "all";
 }
 export function parseAttributeQuery(params: URLSearchParams): AttributeQuery {
@@ -12,12 +13,17 @@ export function parseAttributeQuery(params: URLSearchParams): AttributeQuery {
   if (
     q.length > 100 ||
     !["common", "all"].includes(scope) ||
-    ["q", "scope", "release", "after", "before"].some(
+    !["1", null].includes(params.get("namesOnly")) ||
+    ["q", "namesOnly", "scope", "release", "after", "before"].some(
       (key) => params.getAll(key).length > 1,
     )
   )
     throw new ListRequestError("Invalid attribute query");
-  return { q, scope: scope as AttributeQuery["scope"] };
+  return {
+    q,
+    ...(params.has("namesOnly") ? { namesOnly: true } : {}),
+    scope: scope as AttributeQuery["scope"],
+  };
 }
 export const normalizeAttributeSearch = (value: string) =>
   value
@@ -33,15 +39,47 @@ export function attributeSlice(
   if (cursors.after !== undefined && cursors.before !== undefined)
     throw new ListRequestError("Only one cursor is allowed");
   const identity = createHash("sha256")
-    .update(JSON.stringify(["attributes-v5", dataset, query]))
+    .update(JSON.stringify(["attributes-v6", dataset, query]))
     .digest("hex");
-  const selected = entries.filter(
-    (e) =>
-      (query.scope === "all" || !e.id.includes("~")) &&
-      normalizeAttributeSearch(e.searchText).includes(
-        normalizeAttributeSearch(query.q),
-      ),
-  );
+  const term = normalizeAttributeSearch(query.q);
+  const reasons = new Map<
+    AttributeSummary,
+    NonNullable<AttributeSummary["match"]>
+  >();
+  const contains = (value: string) =>
+    normalizeAttributeSearch(value).includes(term);
+  const selected = entries.filter((entry) => {
+    if (query.scope !== "all" && entry.id.includes("~")) return false;
+    if (!term) return true;
+    const names = [entry.zh, entry.en, entry.id];
+    if (names.some((name) => normalizeAttributeSearch(name) === term))
+      reasons.set(entry, { kind: "exact" });
+    else if (
+      names.some(contains) ||
+      entry.searchFields?.phonetic.some(contains)
+    )
+      reasons.set(entry, { kind: "name" });
+    else if (query.namesOnly) return false;
+    else {
+      if (!contains(entry.searchText)) return false;
+      const value = entry.searchFields?.enums.find(contains);
+      const owner = entry.searchFields?.owners.find(contains);
+      if (value)
+        reasons.set(entry, {
+          kind: "enum",
+          value: value.replace(/^\S+\s+/u, ""),
+        });
+      else if (owner || !entry.searchFields)
+        reasons.set(entry, { kind: "owner", value: owner });
+      else return false;
+    }
+    return true;
+  });
+  const rank = { exact: 0, name: 1, enum: 2, owner: 3 };
+  if (term)
+    selected.sort(
+      (a, b) => rank[reasons.get(a)!.kind] - rank[reasons.get(b)!.kind],
+    );
   const encoded = cursors.after ?? cursors.before;
   let offset = 0;
   if (encoded !== undefined) {
@@ -85,6 +123,7 @@ export function attributeSlice(
       count: entry.count,
       owner: entry.owner,
       kinds: entry.kinds,
+      ...(reasons.has(entry) ? { match: reasons.get(entry) } : {}),
     })),
     datasetVersionId: dataset,
     total: selected.length,

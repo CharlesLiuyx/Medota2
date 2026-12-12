@@ -126,18 +126,23 @@ export function HeroTalentTree({
         {selected.length > 0 && (
           <p>{t("已选 {count} 项天赋", { count: selected.length })}</p>
         )}
-        {selected
-          .filter((talent) => talent.coverage !== "stats")
-          .map((talent) => (
-            <p key={talent.id} className="leading-relaxed">
-              {talent.name}：
-              {t(
-                talent.coverage === "ability"
-                  ? "技能修正见对应技能卡；条件缺项会标明，未计入基础面板"
-                  : "该效果尚未纳入属性计算",
-              )}
-            </p>
-          ))}
+        {(["ability", "unmodeled"] as const).map((coverage) => {
+          const names = selected
+            .filter((talent) => talent.coverage === coverage)
+            .map((talent) => talent.name);
+          return (
+            names.length > 0 && (
+              <p key={coverage} className="leading-relaxed">
+                {names.join(" / ")} ·{" "}
+                {t(
+                  coverage === "ability"
+                    ? "技能修正见对应技能卡；条件缺项会标明，未计入基础面板"
+                    : "该效果尚未纳入属性计算",
+                )}
+              </p>
+            )
+          );
+        })}
       </div>
     </section>
   );

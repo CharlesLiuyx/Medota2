@@ -1,6 +1,8 @@
 "use client";
 import type { ReactNode } from "react";
 import { useFilterEvents } from "./use-live-catalog";
+import { HERO_ALIASES } from "@/domain/search/aliases";
+import { normalizeSearch } from "@/domain/search/query";
 import { Search, X } from "lucide-react";
 import type { HeroFilters } from "@/server/services/hero-filters";
 import { useLocale, useTranslations } from "@/i18n/provider";
@@ -30,11 +32,13 @@ const attacks = [
 
 export function HeroFilterForm({
   filters,
+  matches = [],
   status,
   onChange,
   onClear,
 }: {
   status?: ReactNode;
+  matches?: readonly { slug: string; zhName: string; enName: string }[];
   filters: HeroFilters;
   onChange: (data: FormData, composing: boolean) => void;
   onClear: () => void;
@@ -42,6 +46,23 @@ export function HeroFilterForm({
   const t = useTranslations();
   const locale = useLocale();
   const events = useFilterEvents(onChange);
+  const term = normalizeSearch(filters.q);
+  const explanations = matches.flatMap((hero) => {
+    if (term === "am" && hero.slug === "dazzle")
+      return [t("戴泽 · 暗牧拼音首字母")];
+    if (
+      /^[a-z]{1,4}$/u.test(term) &&
+      HERO_ALIASES[hero.slug]?.some((alias) => normalizeSearch(alias) === term)
+    )
+      return [
+        (locale === "en" ? hero.enName : hero.zhName) +
+          " · " +
+          t("别称") +
+          " " +
+          term.toUpperCase(),
+      ];
+    return [];
+  });
   const activeCount =
     filters.attributes.length +
     filters.roles.length +
@@ -75,6 +96,11 @@ export function HeroFilterForm({
         />
       </label>
       {status}
+      {explanations.length > 0 && (
+        <span className="text-[11px] text-[var(--accent-hover)]">
+          {explanations.join(" / ")}
+        </span>
+      )}
       <CompactFilterMenu title={t("主属性")} count={filters.attributes.length}>
         {attributes.map(([value, label]) => (
           <FilterOption

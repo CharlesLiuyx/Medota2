@@ -8,7 +8,7 @@ import type {
   HeroStatusDefinition,
 } from "@/domain/hero-inventory";
 import type { FlatHeroStat, HeroStatModifier } from "@/domain/hero-build";
-import { supportsHeroStats } from "@/presentation/hero-stats";
+import { supportsHeroModifiers } from "@/domain/attribute-rules";
 
 const scalar = (root: KeyValuesObject, key: string) => {
   const value = root.entries.findLast((entry) => entry.key === key)?.value;
@@ -622,7 +622,7 @@ export function adaptInventory(
   source: Omit<InventoryCatalog["source"], "adapterVersion">,
   primary = "strength",
 ): InventoryCatalog {
-  const supported = supportsHeroStats(source.commit);
+  const supported = supportsHeroModifiers(source.commit);
   const all = adaptInventoryItems(snapshot, supported, primary);
   const neutralTiers = neutralPool(snapshot.neutralRaw, primary).map(
     (pool) => ({

@@ -43,10 +43,11 @@ export async function GET(request: Request) {
         scope: attribute.scope,
         unit: attribute.unit,
         formula,
+        sourceCommit: meta.sourceCommit,
         effects: attributeValueEffects(
           id,
           params.get("value") ?? undefined,
-          Boolean(formula),
+          formula ? meta.sourceCommit : null,
         ),
       },
       { headers: { "Cache-Control": "private, no-store" } },

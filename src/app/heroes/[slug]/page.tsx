@@ -27,7 +27,6 @@ import { notFound } from "next/navigation";
 import { HeroCrest } from "@/components/hero-crest";
 import { AbilityTooltip } from "@/components/ability-tooltip";
 import { ShadowrazeCard } from "@/components/shadowraze-card";
-import { AbilityIcon } from "@/components/ability-icon";
 import {
   getHeroProfile,
   getHeroRankingRows,
@@ -212,6 +211,14 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
     <main className="hero-detail mx-auto max-w-[var(--content-max)] px-4 py-3 sm:px-6">
       <div className="flex justify-between text-xs text-[var(--text-secondary)]">
         <Link href="/heroes">{t("← 全部英雄")}</Link>
+        <Link
+          prefetch={false}
+          href={
+            "/research?hero=" + encodeURIComponent(String(hero.internal_name))
+          }
+        >
+          {t("对局研究")} →
+        </Link>
       </div>
       <HeroReferenceProvider
         abilities={skills}
@@ -223,6 +230,7 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
           abilities={skills}
           sourceCommit={meta.sourceCommit}
           catalogVersion={meta.datasetVersionId}
+          heroSlug={slug}
           abilityImageVersion={meta.assetDatasetVersionId}
           inventoryCatalog={inventory.catalog}
           itemImageVersion={inventory.imageVersion}
@@ -234,6 +242,18 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
             locale,
           )}
         >
+          <HeroSectionNav
+            assetVersion={meta.assetDatasetVersionId}
+            skills={visibleSkills.map((ability) => ({
+              internalName: ability.internal_name,
+              name: displayName(
+                ability.display_name,
+                undefined,
+                undefined,
+                locale,
+              ),
+            }))}
+          />
           <HeroOverview
             rankingHeroes={rankingHeroes}
             heroName={name}
@@ -294,12 +314,17 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
                     </h3>
                     <dl className="skill-values">
                       {group.rows.map(([label, v, unit, field]) => (
-                        <HeroStatRelation key={label} field={field!}>
+                        <HeroStatRelation
+                          key={label}
+                          field={field!}
+                          tooltipAnchor
+                        >
                           <dt>
                             <AttributeLink
                               kind="hero"
                               owner={String(hero.internal_name)}
                               field={field!}
+                              value={v == null ? undefined : String(v)}
                             >
                               {label}
                             </AttributeLink>
@@ -328,34 +353,16 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
               </div>
             }
           />
-          <HeroSectionNav />
           <section id="abilities" className="mt-4">
             <h2 className="game-heading">{t("英雄技能")}</h2>
-            <div className="mb-3 flex flex-wrap gap-2">
-              {visibleSkills.map((a) => (
-                <a
-                  href={`#skill-${a.internal_name}`}
-                  key={a.internal_name}
-                  aria-label={displayName(
-                    a.display_name,
-                    undefined,
-                    undefined,
-                    locale,
-                  )}
-                >
-                  <AbilityIcon
-                    internalName={a.internal_name}
-                    name={displayName(
-                      a.display_name,
-                      undefined,
-                      undefined,
-                      locale,
-                    )}
-                    assetVersion={meta.assetDatasetVersionId}
-                  />
-                </a>
-              ))}
-            </div>
+            <p
+              id="hero-learning"
+              className="mb-2 text-xs text-[var(--text-muted)]"
+            >
+              {t(
+                "选择高阶技能会同步提高英雄等级；降低英雄等级会调整技能与天赋。",
+              )}
+            </p>
             <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
               {visibleSkills.map((a) =>
                 combinedShadowrazes &&

@@ -28,6 +28,23 @@ export interface ChangeTableRow {
   category: string;
   sourceLocale?: "zh-CN" | "en";
 }
+export const impactLabels = {
+  nerf: "削弱",
+  buff: "增强",
+  neutral: "持平",
+  mixed: "分级增减",
+  pending: "待判断",
+  text: "文字调整",
+};
+export function impactCategory(row: ChangeTableRow) {
+  if (row.impact.mixed) return "mixed";
+  if (
+    row.evidenceRef?.kinds.includes("localization") ||
+    row.evidence.some((e) => e.entityType === "localization")
+  )
+    return "text";
+  return row.impact.pending ? "pending" : row.impact.direction;
+}
 export interface ChangeTableGroup {
   key: string;
   entity: EntityPreview;

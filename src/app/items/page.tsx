@@ -21,7 +21,7 @@ export default async function ItemsPage({
   const selected = await resolvePageRelease("/items", await searchParams);
   if (selected && !selected.catalogId)
     return <MissingReleaseCoverage kind={t("物品")} />;
-  const { meta, snapshot, imageVersion } = await getItemOverview(
+  const { meta, snapshot, imageVersion, missingIcons } = await getItemOverview(
     selected?.catalogId ?? undefined,
   );
   const items = snapshot ? itemCatalogRows(snapshot.items) : undefined;
@@ -46,6 +46,7 @@ export default async function ItemsPage({
           items={items}
           version={meta!.datasetVersionId}
           imageVersion={imageVersion}
+          missingIcons={missingIcons}
         />
       ) : (
         <>

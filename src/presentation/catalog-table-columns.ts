@@ -1,3 +1,4 @@
+import { heroStatLabels } from "./hero-stat-labels";
 import { HERO_ROLES } from "@/domain/heroes";
 import type { AttributeEntry, AttributeOwnerKind } from "@/domain/attributes";
 import type { AttributeEnumValue } from "@/domain/attribute-enums";
@@ -58,7 +59,8 @@ export function buildCatalogAttributeMatrix(
           field: relation.field,
           zh: /\p{Script=Han}/u.test(relation.labelZh)
             ? relation.labelZh
-            : entry.zh,
+            : ((kind === "hero" ? heroStatLabels[relation.field] : undefined) ??
+              entry.zh),
           en:
             relation.labelEn && relation.labelEn !== relation.field
               ? relation.labelEn

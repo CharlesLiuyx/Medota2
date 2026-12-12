@@ -1,12 +1,15 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
+import { parseStatFilters } from "@/domain/search/catalog";
+import { SearchInput } from "./ui/search-input";
 import { TextWidthSample } from "./ui/text-width-sample";
 import { ArrowUpDown } from "lucide-react";
 import { HERO_ROLES } from "@/domain/heroes";
@@ -165,6 +168,26 @@ function ResolvedCatalogTable<T>({
 type TableRow = CatalogTableEntry & {
   fieldsByKey: Map<string, CatalogTableEntry["fields"][number]>;
 };
+// The values and precision survive a sort. Avoid rebuilding thousands of
+// tooltip components when React moves the existing rows.
+const CatalogField = memo(function CatalogField({
+  field,
+  decimals,
+  ready,
+}: {
+  field?: TableRow["fields"][number];
+  decimals?: number;
+  ready: boolean;
+}) {
+  return (
+    <span className="whitespace-pre-line tabular-nums">
+      {field?.renderValue?.(decimals) ??
+        (typeof field?.value === "number" || typeof field?.value === "string"
+          ? formatCatalogNumberText(String(field.value), decimals)
+          : (field?.value ?? (ready ? "—" : "…")))}
+    </span>
+  );
+});
 type TableGroup = { key: string; rows: TableRow[] };
 function CatalogRows<T>({
   kind,
@@ -360,10 +383,33 @@ function CatalogRows<T>({
       fields.some((field) => field.key === sortKey))
       ? sortKey
       : "";
+  const [condition, setCondition] = useState("");
+  const [pinned, setPinned] = useState<string[]>([]);
+  const [onlyPinned, setOnlyPinned] = useState(false);
+  const filters = useMemo(
+    () => parseStatFilters(condition, fields),
+    [condition, fields],
+  );
+  const filtered = useMemo(
+    () =>
+      entries.filter((entry) => {
+        if (onlyPinned && !pinned.includes(entry.entity.key)) return false;
+        return (
+          filters?.every(({ key, accept }) => {
+            const raw = entry.fieldsByKey.get(key)?.sortValue;
+            const value = Array.isArray(raw) && raw.length === 1 ? raw[0] : raw;
+            return typeof value === "number" && accept(value);
+          }) ?? true
+        );
+      }),
+    [entries, filters, onlyPinned, pinned],
+  );
+  const stableRows =
+    kind === "hero" && filtered.length <= 160 && selected.length <= 36;
   const groups = useMemo(() => {
     const sorted = activeSort
       ? sortCatalogRows(
-          entries,
+          filtered,
           (entry) =>
             activeSort === "entity"
               ? entry.entity.name
@@ -373,7 +419,10 @@ function CatalogRows<T>({
           direction,
           locale,
         )
-      : entries;
+      : filtered;
+    // A small hero roster can move keyed rows within one tbody on sort.
+    if (stableRows && sorted.length)
+      return [{ key: "hero-roster", rows: sorted }];
     // Several complete objects share a virtual block; every object occupies exactly one row.
     const blocks: TableGroup[] = [];
     for (let index = 0; index < sorted.length; index += 24)
@@ -382,7 +431,7 @@ function CatalogRows<T>({
         rows: sorted.slice(index, index + 24),
       });
     return blocks;
-  }, [entries, activeSort, direction, locale]);
+  }, [filtered, activeSort, direction, locale, stableRows]);
   const columns = useMemo<GroupedTableColumn<TableGroup, TableRow>[]>(() => {
     const available = new Set([
       "entity",
@@ -481,7 +530,27 @@ function CatalogRows<T>({
         ),
         fitContent: true,
         maxContentWidth: 220,
-        render: (entry) => <EntityReference entity={entry.entity} inline />,
+        render: (entry) => (
+          <>
+            {kind === "hero" && (
+              <input
+                type="checkbox"
+                className="mr-1 align-middle"
+                aria-label={t("对比") + " " + entry.entity.name}
+                checked={pinned.includes(entry.entity.key)}
+                onChange={(e) => {
+                  const id = entry.entity.key;
+                  if (e.target.checked) setPinned([...pinned, id]);
+                  else {
+                    setPinned(pinned.filter((key) => key !== id));
+                    if (pinned.length === 1) setOnlyPinned(false);
+                  }
+                }}
+              />
+            )}
+            <EntityReference entity={entry.entity} inline />
+          </>
+        ),
       },
       {
         key: "category",
@@ -569,21 +638,13 @@ function CatalogRows<T>({
             : key === "roles" || key === "owners"
               ? 240
               : 120,
-        render: (entry: TableRow) => {
-          const field = entry.fieldsByKey.get(key);
-          return (
-            <span className="whitespace-pre-line tabular-nums">
-              {field?.renderValue?.(preferences.decimals[key]) ??
-                (typeof field?.value === "number" ||
-                typeof field?.value === "string"
-                  ? formatCatalogNumberText(
-                      String(field.value),
-                      preferences.decimals[key],
-                    )
-                  : (field?.value ?? (columnReady(key) ? "—" : "…")))}
-            </span>
-          );
-        },
+        render: (entry: TableRow) => (
+          <CatalogField
+            field={entry.fieldsByKey.get(key)}
+            decimals={preferences.decimals[key]}
+            ready={columnReady(key)}
+          />
+        ),
       })),
     ];
     const byKey = new Map(allColumns.map((column) => [column.key, column]));
@@ -601,6 +662,7 @@ function CatalogRows<T>({
     selected,
     preferences,
     sortKey,
+    pinned,
     columnReady,
   ]);
   return (
@@ -643,10 +705,55 @@ function CatalogRows<T>({
           resetSort();
         }}
       />
+      {kind === "hero" && (
+        <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+          <SearchInput
+            type="search"
+            value={condition}
+            onQuery={setCondition}
+            className="h-7 w-56 bg-white/5 px-2"
+            aria-label={t("按可见数值列筛选")}
+            placeholder={t("力量成长>=3，移速>=300")}
+          />
+          {filters === null ? (
+            <span role="alert">
+              {t("请用可见列名、比较符和数值，逗号分隔。")}
+            </span>
+          ) : (
+            condition && (
+              <span>
+                {filtered.length} / {entries.length}
+              </span>
+            )
+          )}
+          {pinned.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="text-[#e4c584]"
+                aria-pressed={onlyPinned}
+                onClick={() => setOnlyPinned(!onlyPinned)}
+              >
+                {t(onlyPinned ? "显示全部" : "只看对比")} · {pinned.length}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPinned([]);
+                  setOnlyPinned(false);
+                }}
+              >
+                {t("清空对比")}
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <GroupedTable
+        liveBlock={stableRows}
         groups={groups}
         columns={columns}
-        identity={`${identity}:${activeSort}:${direction}:${selected.join("|")}:${attributes.data?.resourceId ?? "attributes-loading"}:${[...(attributeValues.loaded ?? [])].join("|")}`}
+        identity={`${identity}:${stableRows ? "roster" : JSON.stringify([activeSort, direction, condition, pinned, onlyPinned])}:${selected.join("|")}:${attributes.data?.resourceId ?? "attributes-loading"}:${[...(attributeValues.loaded ?? [])].join("|")}`}
         label={label}
         rowKey={(entry) => entry.entity.key}
         rowProps={(entry) => ({ "data-catalog-entity": entry.entity.key })}

@@ -42,20 +42,20 @@ export function EntityGlyph({ entity }: { entity: EntityPreview }) {
 }
 export function EntitySummaryCard({ entity }: { entity: EntityPreview }) {
   const t = useTranslations();
+  const attribute =
+    entity.kind === "attribute" && entity.href?.startsWith("/attributes/");
   return (
     <div className={styles.summary}>
       <div className="flex items-center gap-2">
         <EntityGlyph entity={entity} />
         <strong>{entity.name}</strong>
       </div>
-      {(entity.description || entity.kind !== "attribute") && (
+      {!attribute && (entity.description || entity.kind !== "attribute") && (
         <p className="mt-2 text-[var(--text-secondary)]">
           {entity.description || t("简述待补充")}
         </p>
       )}
-      {entity.kind === "attribute" && (
-        <AttributeSummaryDetails entity={entity} />
-      )}
+      {attribute && <AttributeSummaryDetails entity={entity} />}
       {!!entity.facts?.length && (
         <dl className="mt-2">
           {entity.facts.map((fact, index) => (

@@ -30,7 +30,7 @@ test("attributes: bidirectional armor links, calculation, search, language and h
     ).toBeVisible();
     await expect(page.getByText(/^客户端版本 fixture-1 ·/)).toBeVisible();
     await expect(
-      page.getByText("社区机制资料，待引擎复核", { exact: true }),
+      page.getByText("社区公式 · 待实测", { exact: true }),
     ).toBeVisible();
     await expect(page.locator("output")).toContainText("70.42");
     await page.getByRole("spinbutton", { name: "示例总护甲" }).fill("-10");
@@ -53,7 +53,10 @@ test("attributes: bidirectional armor links, calculation, search, language and h
     expect(new URL(page.url()).searchParams.get("lang")).toBe("en");
     return;
   }
-  await page.goto("/items/item_platemail?lang=zh-CN");
+  // These reviewed field explanations and their source lines belong to 7.41f.
+  const reviewed = index.releases.find((r) => r.patch === "7.41f")!;
+  expect(reviewed).toBeDefined();
+  await page.goto("/items/item_platemail?lang=zh-CN&release=" + reviewed.id);
   await expect(page.locator("h1")).toBeVisible();
   const release = new URL(page.url()).searchParams.get("release");
   expect(release).toBeTruthy();
@@ -61,7 +64,7 @@ test("attributes: bidirectional armor links, calculation, search, language and h
   await expect(page.locator("h1")).toHaveText("护甲");
   expect(new URL(page.url()).searchParams.get("release")).toBe(release);
   await expect(
-    page.getByText("社区机制资料，待引擎复核", { exact: true }),
+    page.getByText("社区公式 · 待实测", { exact: true }),
   ).toBeVisible();
   await expect(page.locator("output")).toContainText("70.42");
   await page.getByRole("spinbutton", { name: "示例总护甲" }).fill("-10");
@@ -87,7 +90,7 @@ test("attributes: bidirectional armor links, calculation, search, language and h
     .getByRole("listitem");
   await expect(catalogCards).toHaveCount(63);
   const allAttributes = await request.get(
-    `/api/attributes?scope=all&release=${selected!.id}`,
+    `/api/attributes?scope=all&release=${reviewed.id}`,
   );
   expect(allAttributes.ok()).toBe(true);
   const allCount = (await allAttributes.json()).total as number;
@@ -125,9 +128,22 @@ test("attributes: bidirectional armor links, calculation, search, language and h
     }
   }
   await page.setViewportSize({ width: 1280, height: 844 });
-  await page
-    .getByRole("textbox", { name: "搜索属性", exact: true })
-    .fill("hujia");
+  const attrSearch = page.getByRole("textbox", {
+    name: "搜索属性",
+    exact: true,
+  });
+  await attrSearch.fill("力量");
+  const cards = page.getByRole("list", { name: "属性结果" });
+  await expect(
+    cards.getByRole("listitem").first().getByRole("heading"),
+  ).toHaveText("力量");
+  await expect(cards).toContainText("关联对象");
+  const namesOnly = page.getByRole("checkbox", { name: "仅看名称" });
+  await namesOnly.check();
+  await expect(cards).toContainText("精确名称");
+  await expect(cards).not.toContainText("关联对象");
+  await namesOnly.uncheck();
+  await attrSearch.fill("hujia");
   await expect(
     page
       .getByRole("list", { name: "属性结果" })

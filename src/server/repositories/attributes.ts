@@ -1,3 +1,4 @@
+import { hasItemPotency } from "@/domain/attribute-rules";
 import { enumAttributeFields } from "@/domain/attribute-enums";
 import { officialAttributeLabels } from "@/domain/attribute-mechanics";
 import {
@@ -51,6 +52,20 @@ const snapshots = new ResourceCache<Awaited<ReturnType<typeof buildSnapshot>>>({
 export const getAttributeOverview = cache(async (dataset?: string) => {
   const meta = await getCatalogMeta(dataset);
   if (!meta) return { meta: null, snapshot: null };
+  return { meta, snapshot: await readAttributeSnapshot(meta) };
+});
+
+type AttributeSource = Pick<
+  ActiveDatasetMeta,
+  | "datasetVersionId"
+  | "sourceCommit"
+  | "clientVersion"
+  | "sourceRepository"
+  | "importerVersion"
+  | "schemaVersion"
+>;
+
+export async function readAttributeSnapshot(meta: AttributeSource) {
   const key = JSON.stringify([
     await verifiedResourceScope(),
     meta.datasetVersionId,
@@ -59,13 +74,13 @@ export const getAttributeOverview = cache(async (dataset?: string) => {
     meta.importerVersion,
     meta.schemaVersion,
     pinnedVpkRoots(meta.sourceCommit),
-    "attributes/2",
+    "attributes/3",
   ]);
   const snapshot = await snapshots.get(key, () => buildSnapshot(meta));
   if (snapshot.missing.length) snapshots.delete(key);
-  return { meta, snapshot };
-});
-async function buildSnapshot(meta: ActiveDatasetMeta) {
+  return snapshot;
+}
+async function buildSnapshot(meta: AttributeSource) {
   const db = await getWebDatabase();
   const [items, units, zh, en, heroes, abilities] = await Promise.all([
     readItemSnapshot(meta),
@@ -388,7 +403,10 @@ async function buildSnapshot(meta: ActiveDatasetMeta) {
       relation.labelNote = label.note;
     }
   }
-  const entries = buildAttributeEntries(relations, ATTRIBUTES).map((entry) => {
+  const definitions = hasItemPotency(meta.sourceCommit)
+    ? ATTRIBUTES
+    : ATTRIBUTES.filter((a) => a.id !== "item-potency");
+  const entries = buildAttributeEntries(relations, definitions).map((entry) => {
     const labels = officialAttributeLabels(meta.sourceCommit, entry.id);
     return { ...entry, zh: labels.zh ?? entry.zh, en: labels.en ?? entry.en };
   });
@@ -424,6 +442,13 @@ async function buildSnapshot(meta: ActiveDatasetMeta) {
         count: relations.length,
         owner: entry.id.includes("~") ? names : "",
         kinds: [...new Set(relations.map((r) => r.kind))],
+        searchFields: {
+          phonetic: [syllables.join(""), syllables.map((s) => s[0]).join("")],
+          enums: (entry.enumValues ?? []).map((v) =>
+            [v.value, v.zh, v.en].join(" "),
+          ),
+          owners: [...new Set(relations.map((r) => [r.zh, r.en].join(" ")))],
+        },
         searchText: [
           entry.id,
           ...(entry.enumValues ?? []).map((v) => `${v.value} ${v.zh} ${v.en}`),

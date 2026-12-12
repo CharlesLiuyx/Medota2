@@ -644,3 +644,29 @@ it("keeps signed and multiplicative source contributions equal to the final pane
   });
   expect(parts.sources[1].changes.magicResistance.after).toBe(56.08);
 });
+
+import { restoreDraft } from "@/domain/hero-build-draft";
+it("replays only a valid build from the same hero and catalog", () => {
+  const build = { level: 1, selectedTalents: [], abilityLevels: {} };
+  const inventory = updateInventory(
+    emptyInventory(),
+    { type: "equip", slot: 0, item: "item_ultimate_scepter" },
+    catalog,
+  );
+  const raw = JSON.stringify({ key: "v1:axe", inventory, build });
+  expect(restoreDraft(raw, "v1:axe", catalog, [], [])).toEqual({
+    build,
+    inventory,
+  });
+  expect(restoreDraft(raw, "v2:axe", catalog, [], [])).toBeNull();
+  expect(
+    restoreDraft(
+      raw.replace("item_ultimate_scepter", "fake"),
+      "v1:axe",
+      catalog,
+      [],
+      [],
+    ),
+  ).toBeNull();
+  expect(restoreDraft("{", "v1:axe", catalog, [], [])).toBeNull();
+});

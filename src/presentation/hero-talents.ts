@@ -7,7 +7,7 @@ import type {
 import type { Locale } from "@/i18n/locale";
 import { translate } from "@/i18n/messages";
 import { displayName, textValues, type TooltipAbility } from "./dota";
-import { supportsHeroStats } from "./hero-stats";
+import { supportsHeroModifiers } from "@/domain/attribute-rules";
 
 // Identity selects semantics; the current Catalog value supplies the amount.
 // Never infer a value from an ID suffix (mp_regen_150 is actually 1.5).
@@ -54,7 +54,7 @@ export function adaptHeroTalents(
         : null;
     let effects: HeroStatModifier[] = [];
     if (
-      supportsHeroStats(sourceCommit) &&
+      supportsHeroModifiers(sourceCommit) &&
       family &&
       amount !== null &&
       rows.length === 1 &&

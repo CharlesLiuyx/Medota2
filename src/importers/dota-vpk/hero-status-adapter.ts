@@ -3,7 +3,7 @@ import type {
   InventoryEffect,
 } from "@/domain/hero-inventory";
 import type { StatusProvider } from "@/domain/hero-status-catalog";
-import { supportsHeroStats } from "@/presentation/hero-stats";
+import { supportsHeroModifiers } from "@/domain/attribute-rules";
 
 export interface StatusSource {
   id: string;
@@ -253,7 +253,7 @@ export function adaptHeroStatuses(
       return numeric(values[Math.min(level - 1, values.length - 1)]);
     };
     const levels = Array.from({ length: maxLevel }, (_, i) => ({
-      effects: supportsHeroStats(commit)
+      effects: supportsHeroModifiers(commit)
         ? (rule?.effects ?? []).flatMap((effect) => {
             const amount = value(effect.field, i + 1);
             return amount === null

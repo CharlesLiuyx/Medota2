@@ -7,6 +7,9 @@ import {
   CHANGE_TABLE_KINDS,
   orderChangeRows,
 } from "@/presentation/changes-table";
+import { normalizeSearch } from "@/domain/search/query";
+import { impactLabels, impactCategory } from "@/presentation/changes-table";
+import type { EntityPreview } from "@/presentation/entity-preview";
 import { ChangesTable } from "./changes-table";
 
 export function ChangesResults({
@@ -28,8 +31,19 @@ export function ChangesResults({
   const query = (params.get("q") ?? "").trim().slice(0, 100).toLowerCase();
   const filtered = useMemo(() => {
     const primary = CHANGE_TABLE_KINDS.some((value) => value === kind);
-    const direction = ["buff", "nerf", "neutral"].includes(category);
+    const direction = Object.hasOwn(impactLabels, category);
     const contains = (text?: string) => text?.toLowerCase().includes(query);
+    const term = normalizeSearch(query);
+    const matchesName = (entity: EntityPreview) =>
+      contains(entity.name) ||
+      Boolean(
+        term &&
+        [entity.key, ...(entity.searchNames ?? [])].some((value) =>
+          /^[a-z]{1,3}$/u.test(term)
+            ? normalizeSearch(value) === term
+            : normalizeSearch(value).includes(term),
+        ),
+      );
     const result = groups
       .filter((group) => !primary || group.kind === kind)
       .map((group) => ({
@@ -44,10 +58,11 @@ export function ChangesResults({
                 (kind === "ability" && row.entity.kind === "ability")) &&
               (category === "all" ||
                 (direction
-                  ? row.impact.direction === category
+                  ? impactCategory(row) === category
                   : row.category === category)) &&
               (!query ||
-                contains(group.entity.name) ||
+                matchesName(group.entity) ||
+                matchesName(row.entity) ||
                 [row.entity.name, row.label, row.before, row.after].some(
                   contains,
                 ) ||
@@ -67,7 +82,16 @@ export function ChangesResults({
         group.start = ordinal;
         ordinal += group.rows.length;
       }
-    return { groups: result, count: ordinal - 1 };
+    const textOnly = query
+      ? result.reduce(
+          (n, group) =>
+            matchesName(group.entity)
+              ? n
+              : n + group.rows.filter((row) => !matchesName(row.entity)).length,
+          0,
+        )
+      : 0;
+    return { groups: result, count: ordinal - 1, textOnly };
   }, [groups, kind, category, query]);
   return (
     <>
@@ -79,6 +103,15 @@ export function ChangesResults({
                 value0: filtered.groups.length,
                 value1: filtered.count,
               })}
+          {filtered.textOnly > 0 && (
+            <>
+              {" "}
+              ·{" "}
+              {t("字段、数值或说明命中 {count} 项", {
+                count: filtered.textOnly,
+              })}
+            </>
+          )}
         </p>
         {audit}
       </div>

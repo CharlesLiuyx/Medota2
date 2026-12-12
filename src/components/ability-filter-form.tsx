@@ -57,6 +57,13 @@ export function AbilityFilterForm({
           />
         </label>
         {status}
+        {filters.q.trim() && (
+          <span className="order-last w-full text-[11px] text-[var(--text-secondary)]">
+            {t(
+              "仅检索技能名称、别称与所属英雄。驱散等机制需核对技能说明，未标注的效果未知。",
+            )}
+          </span>
+        )}{" "}
         <CompactSelect
           onChange={onChange}
           name="status"

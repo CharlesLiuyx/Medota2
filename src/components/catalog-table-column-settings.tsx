@@ -1,4 +1,6 @@
 "use client";
+import { SearchInput } from "@/components/ui/search-input";
+import { matchesColumn } from "@/domain/search/catalog";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { RotateCcw } from "lucide-react";
@@ -116,19 +118,10 @@ export function CatalogTableColumnSettings({
   const [onlySelected, setOnlySelected] = useState(false);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
   const matches = useMemo(() => {
-    const words = query
-      .toLocaleLowerCase()
-      .trim()
-      .split(/\s+/u)
-      .filter(Boolean);
     return options.filter(
       (option) =>
         (!onlySelected || selectedSet.has(option.key)) &&
-        words.every((word) =>
-          `${option.name} ${option.detail ?? ""} ${option.search ?? ""}`
-            .toLocaleLowerCase()
-            .includes(word),
-        ),
+        matchesColumn(query, option),
     );
   }, [options, query, onlySelected, selectedSet]);
   if (!target) return null;
@@ -143,12 +136,46 @@ export function CatalogTableColumnSettings({
       >
         <div className="w-[min(380px,calc(100vw-48px))]">
           <div className="sticky top-0 z-10 bg-[#171e25] p-2">
-            <input
+            {kind === "hero" && (
+              <div className="mb-2 flex gap-3 text-[#e4c584]">
+                {(
+                  [
+                    [
+                      "属性成长",
+                      /base_strength|base_agility|base_intelligence|_gain/,
+                    ],
+                    [
+                      "机动与视野",
+                      /movement_speed|day_vision|night_vision|attack_range|turn_rate/,
+                    ],
+                  ] as const
+                ).map(([label, pattern]) => (
+                  <button
+                    type="button"
+                    key={label}
+                    disabled={loading || failed}
+                    onClick={() => {
+                      onChange([
+                        "entity",
+                        "category",
+                        ...options
+                          .filter((o) => pattern.test(o.key))
+                          .map((o) => o.key),
+                      ]);
+                      setQuery("");
+                    }}
+                  >
+                    {t(label)}
+                  </button>
+                ))}
+              </div>
+            )}
+            <SearchInput
               type="search"
               aria-label={t("搜索列")}
               placeholder={t("搜索属性或对象名称…")}
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onQuery={setQuery}
               className="h-8 w-full bg-white/5 px-2 text-xs outline-none focus:bg-white/10"
             />
             <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">

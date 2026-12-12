@@ -8,6 +8,7 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
+import { type BuildDraft, restoreDraft } from "@/domain/hero-build-draft";
 import { type HeroTalent } from "@/domain/hero-build";
 
 import {
@@ -52,6 +53,12 @@ interface HeroBuildContextValue {
   inventoryProjection: ReturnType<typeof projectInventory> | null;
   inventoryDispatch: (action: InventoryAction) => void;
   reset: () => void;
+  draftKey: string;
+  readDraft: (raw: string) => BuildDraft | null;
+  applyDraft: (draft: BuildDraft) => void;
+  draftModifiers: (
+    draft: BuildDraft,
+  ) => import("@/domain/hero-build").HeroStatModifier[];
   resetVersion: number;
   abilityImageVersion: string | null;
   statusCatalogLoading: boolean;
@@ -80,6 +87,7 @@ export function HeroBuildProvider({
   children,
   inventoryCatalog: baseInventoryCatalog = null,
   catalogVersion = null,
+  heroSlug = "",
   abilityImageVersion = null,
   itemImageVersion = null,
   attackType = "melee",
@@ -90,6 +98,7 @@ export function HeroBuildProvider({
   children: ReactNode;
   inventoryCatalog?: InventoryCatalog | null;
   catalogVersion?: string | null;
+  heroSlug?: string;
   abilityImageVersion?: string | null;
   itemImageVersion?: string | null;
   attackType?: string;
@@ -220,8 +229,52 @@ export function HeroBuildProvider({
     }
     return stages;
   }, [abilities, rules, build, sourceCommit, inventoryProjection]);
+  const draftKey = [
+    "medota2:build:v1",
+    catalogVersion,
+    sourceCommit,
+    heroSlug,
+    inventoryCatalog?.source.adapterVersion,
+  ].join(":");
+  const readDraft = useCallback(
+    (raw: string) =>
+      inventoryCatalog
+        ? restoreDraft(raw, draftKey, inventoryCatalog, talents, rules)
+        : null,
+    [draftKey, inventoryCatalog, talents, rules],
+  );
+  const applyDraft = useCallback((draft: BuildDraft) => {
+    setState(draft.build);
+    setInventory(draft.inventory);
+    setResetVersion((n) => n + 1);
+  }, []);
+  const draftModifiers = useCallback(
+    (draft: BuildDraft) => {
+      if (!inventoryCatalog) return [];
+      const projected = projectInventory(
+        draft.inventory,
+        inventoryCatalog,
+        attackType,
+      );
+      return [
+        ...projected.modifiers,
+        ...projectHeroAbilityStats(
+          abilities,
+          rules,
+          draft.build,
+          projected.upgrades,
+          sourceCommit,
+        ).modifiers,
+      ];
+    },
+    [inventoryCatalog, attackType, abilities, rules, sourceCommit],
+  );
   const value = useMemo(
     () => ({
+      draftKey,
+      readDraft,
+      applyDraft,
+      draftModifiers,
       build,
       talents,
       dispatch,
@@ -241,6 +294,10 @@ export function HeroBuildProvider({
       resetVersion,
     }),
     [
+      draftKey,
+      readDraft,
+      applyDraft,
+      draftModifiers,
       build,
       talents,
       dispatch,

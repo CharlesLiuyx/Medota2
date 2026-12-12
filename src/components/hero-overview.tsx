@@ -6,6 +6,7 @@ import { useId, useMemo, type ReactNode } from "react";
 import { useLocale, useTranslations } from "@/i18n/provider";
 import { selectedHeroTalents } from "@/domain/hero-build";
 import { useHeroBuild } from "./hero-build-provider";
+import { BuildComparison } from "./hero-build-comparison";
 import { HeroInventoryPanel } from "./hero-inventory";
 import { HeroTalentTree } from "./hero-talent-tree";
 import {
@@ -128,7 +129,13 @@ export function HeroOverview({
               onClear={() => dispatch({ type: "clear-talents" })}
             />
           </header>
-          <HeroInventoryPanel />
+          <HeroInventoryPanel>
+            <BuildComparison
+              hero={hero}
+              current={current}
+              sourceCommit={sourceCommit}
+            />
+          </HeroInventoryPanel>
           <section
             id="stats"
             className="dota-panel @container min-w-0 md:col-span-2 xl:col-span-1"

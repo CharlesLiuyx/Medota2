@@ -2,7 +2,11 @@ import type { HeroCardRow } from "@/server/repositories/heroes";
 import type { AbilityCardRow } from "@/server/repositories/abilities";
 import type { HeroFilters } from "@/server/services/hero-filters";
 import type { AbilityFilters } from "@/server/services/ability-filters";
-import { searchDocuments, type SearchDocument } from "./search/query";
+import {
+  exactAbilityMatches,
+  searchDocuments,
+  type SearchDocument,
+} from "./search/query";
 import type { VersionedListSlice } from "./infinite-list";
 
 export const REPLICA_SCHEMA = 3;
@@ -126,6 +130,15 @@ export function queryReplica(
         (f.upgrade === "granted" && entry.granted))
     );
   });
+  if (filters.q && replica.manifest.entity === "abilities") {
+    const exact = new Set(
+      exactAbilityMatches(
+        selected.map((e) => e.search),
+        filters.q,
+      ),
+    );
+    selected.sort((a, b) => Number(exact.has(b.id)) - Number(exact.has(a.id)));
+  }
   const groupCounts =
     replica.manifest.entity === "heroes"
       ? selected.reduce<Record<string, number>>(

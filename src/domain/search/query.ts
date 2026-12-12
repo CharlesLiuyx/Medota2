@@ -57,3 +57,20 @@ export function searchDocuments(
     )
     .map((doc) => doc.id);
 }
+
+/** Prioritize a complete ability name, optionally qualified by its owner. */
+export function exactAbilityMatches(
+  documents: readonly SearchDocument[],
+  query: string,
+) {
+  const words = query.trim().split(/\s+/u).map(normalizeSearch).filter(Boolean);
+  return documents
+    .filter((doc) =>
+      words.some(
+        (_, i) =>
+          doc.text.includes(words.slice(i).join("")) &&
+          words.slice(0, i).every((word) => match(doc.context, word)),
+      ),
+    )
+    .map((doc) => doc.id);
+}

@@ -498,6 +498,16 @@ export const ATTRIBUTES: AttributeDefinition[] = [
     "取值为力量、敏捷、智力或全才；对应的攻击力换算由当前版本机制决定。",
   ),
   define(
+    "item-potency",
+    "物品威力",
+    "Item Potency",
+    "%",
+    "控制攻击附带的部分物品效果有多强。",
+    "普通英雄攻击默认为 100%，普通幻象为 20%。技能可能指定威力或提供额外加成。同一减益来自多个来源时取威力最高者。具体生效字段需逐项核对。",
+    undefined,
+    ["attack-damage"],
+  ),
+  define(
     "item-cost",
     "价格",
     "Cost",
@@ -675,6 +685,15 @@ export function attributeId(
   field: string,
   labelToken?: string,
 ): string {
+  // A generic "potency" or "effectiveness" field can refer to other mechanics.
+  if (
+    (kind === "ability" || kind === "item") &&
+    labelToken &&
+    /^%?\+?(?:(?:额外|幻象|弹跳)?物品威力(?:衰减)?|(?:(?:bonus|illusion|bounce) )?item potency(?: reduction)?)[：:]?$/iu.test(
+      labelToken.trim(),
+    )
+  )
+    return "item-potency";
   const variable =
     labelToken &&
     /^[+%]?\$([a-z_]+)[:：]?$/i.exec(labelToken.trim())?.[1].toLowerCase();
@@ -797,4 +816,6 @@ export interface AttributeSummary extends Pick<
   owner: string;
   kinds: string[];
   searchText: string;
+  searchFields?: { phonetic: string[]; enums: string[]; owners: string[] };
+  match?: { kind: "exact" | "name" | "enum" | "owner"; value?: string };
 }

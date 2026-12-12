@@ -8,7 +8,7 @@ import {
   FileText,
   CircleHelp,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore, useState } from "react";
 import { useLocale, useTranslations } from "@/i18n/provider";
 import type { EntityPreview } from "@/presentation/entity-preview";
 import {
@@ -20,15 +20,23 @@ import { HoverTooltip } from "./ui/hover-tooltip";
 import { GroupedTable, type GroupedTableColumn } from "./ui/grouped-table";
 import {
   CHANGE_TABLE_KINDS,
-  CHANGE_DIRECTION_ORDER,
+  impactCategory,
+  impactLabels,
   changeSubjectKey,
   type ChangeTableGroup,
   type ChangeTableRow,
   type ChangeTableKind,
 } from "@/presentation/changes-table";
 import styles from "./changes-table.module.css";
-const directionLabels = { nerf: "削弱", buff: "增强", neutral: "持平" };
-const directionIcons = { nerf: ArrowDown, buff: ArrowUp, neutral: Minus };
+const categories = Object.keys(impactLabels) as (keyof typeof impactLabels)[];
+const directionIcons = {
+  nerf: ArrowDown,
+  buff: ArrowUp,
+  neutral: Minus,
+  mixed: Minus,
+  pending: CircleHelp,
+  text: FileText,
+};
 const kindLabels = {
   mechanism: "机制",
   hero: "英雄",
@@ -39,14 +47,8 @@ function Impact({ row }: { row: ChangeTableRow }) {
   const t = useTranslations();
   const locale = useLocale();
   const impact = row.impact;
-  const name = directionLabels[impact.direction];
-  const Icon = impact.pending
-    ? CircleHelp
-    : impact.direction === "buff"
-      ? ArrowUp
-      : impact.direction === "nerf"
-        ? ArrowDown
-        : Minus;
+  const name = impactLabels[impactCategory(row)];
+  const Icon = directionIcons[impactCategory(row)];
   const percent =
     impact.percent === null
       ? "—"
@@ -79,11 +81,7 @@ function Impact({ row }: { row: ChangeTableRow }) {
         <div className="space-y-2">
           <strong>
             {t(name)}
-            {impact.pending
-              ? ` · ${t("待判断")}`
-              : impact.mixed
-                ? ` · ${t("各等级有增有减")}`
-                : ""}
+            {impact.mixed && t("各等级有增有减")}
           </strong>
           <p>{t(impact.rule)}</p>
           <p>
@@ -119,9 +117,11 @@ function Impact({ row }: { row: ChangeTableRow }) {
       <span className={styles.direction}>
         <Icon aria-hidden="true" className="size-3" />
         {t(name)}
-        {impact.pending ? " ?" : impact.mixed ? " ±" : ""}
+        {impact.mixed ? " ±" : ""}
       </span>
-      <span className={styles.percent}>{percent}</span>
+      <span className={styles.percent}>
+        {impact.mixed && t("均值")} {percent}
+      </span>
       <span
         className={styles.delta}
         data-change-delta=""
@@ -203,6 +203,7 @@ function entityCellKey(entity: EntityPreview) {
   return `entity:${JSON.stringify(entity)}`;
 }
 function Table({
+  compact,
   groups,
   kind,
   identity,
@@ -211,6 +212,7 @@ function Table({
   sourceUrl,
   references,
 }: {
+  compact: boolean;
   references: EntityPreview[];
   groups: ChangeTableGroup[];
   kind: ChangeTableKind;
@@ -222,12 +224,12 @@ function Table({
   const t = useTranslations();
   const count = groups.reduce((n, group) => n + group.rows.length, 0);
   const counts = Object.fromEntries(
-    CHANGE_DIRECTION_ORDER.map((direction) => [
+    categories.map((direction) => [
       direction,
       groups.reduce(
         (total, group) =>
           total +
-          group.rows.filter((row) => row.impact.direction === direction).length,
+          group.rows.filter((row) => impactCategory(row) === direction).length,
         0,
       ),
     ]),
@@ -357,26 +359,66 @@ function Table({
         <span>{count}</span>
         {!!count && (
           <span className={styles.legend}>
-            {CHANGE_DIRECTION_ORDER.filter(
-              (direction) => counts[direction],
-            ).map((direction) => {
-              const Icon = directionIcons[direction];
-              return (
-                <span key={direction} data-direction-count={direction}>
-                  <Icon aria-hidden="true" />
-                  {t(directionLabels[direction])} {counts[direction]}
-                </span>
-              );
-            })}
+            {categories
+              .filter(
+                (direction) => counts[direction] || direction === "neutral",
+              )
+              .map((direction) => {
+                const Icon = directionIcons[direction];
+                return (
+                  <span key={direction} data-direction-count={direction}>
+                    <Icon aria-hidden="true" />
+                    {t(impactLabels[direction])} {counts[direction]}
+                  </span>
+                );
+              })}
           </span>
         )}
       </h2>
       <GroupedTable
         groups={groups}
-        columns={columns}
+        columns={
+          compact
+            ? [
+                {
+                  key: "summary",
+                  header: (
+                    <>
+                      {before} → {after}
+                    </>
+                  ),
+                  render: (row, group) => (
+                    <div className="grid min-w-0 gap-1 whitespace-normal break-words py-1 text-xs">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <EntityReference entity={group.entity} inline />
+                        {row.entity.key !== group.entity.key && (
+                          <EntityReference entity={row.entity} inline />
+                        )}
+                        <span className="ml-auto">
+                          <Sources row={row} sourceUrl={sourceUrl} />
+                        </span>
+                      </div>
+                      <div
+                        lang={row.sourceLocale}
+                        data-source-text={row.sourceLocale ? "" : undefined}
+                      >
+                        {row.label} ·{" "}
+                        <span className={styles.before} data-change-before="">
+                          {row.before ?? "—"}
+                        </span>{" "}
+                        →{" "}
+                        <strong data-change-after="">{row.after ?? "—"}</strong>
+                      </div>
+                      <Impact row={row} />
+                    </div>
+                  ),
+                },
+              ]
+            : columns
+        }
         identity={`${identity}:${kind}`}
         label={t(kindLabels[kind])}
-        minWidth={1200}
+        minWidth={compact ? 0 : 1200}
         rowKey={(row) => row.key}
         groupProps={(group) => ({ "data-change-group": group.key })}
         rowProps={(row, group, index) => ({
@@ -398,6 +440,7 @@ function Table({
   );
 }
 
+const onHydrate = () => () => {};
 export function ChangesTable({
   groups,
   ...props
@@ -409,6 +452,18 @@ export function ChangesTable({
   sourceUrl?: string;
   references: EntityPreview[];
 }) {
+  const t = useTranslations();
+  const hydrated = useSyncExternalStore(
+    onHydrate,
+    () => true,
+    () => false,
+  );
+  const [choice, setCompact] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(max-width: 639px)").matches,
+  );
+  const compact = hydrated && choice;
   const sections = useMemo(
     () =>
       CHANGE_TABLE_KINDS.map((kind) => ({
@@ -419,9 +474,17 @@ export function ChangesTable({
   );
   return (
     <div className={styles.tables}>
+      <button
+        type="button"
+        className="mb-2 text-xs text-[#e4c584]"
+        onClick={() => setCompact(!compact)}
+      >
+        {t(compact ? "展开完整表格" : "切换到紧凑对照")}
+      </button>
       {sections.map((section) => (
         <Table
-          key={`${props.identity}:${section.kind}`}
+          key={`${props.identity}:${compact}:${section.kind}`}
+          compact={compact}
           {...props}
           {...section}
         />

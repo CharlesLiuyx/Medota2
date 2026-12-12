@@ -214,22 +214,40 @@ describe("column precision and attribute contributions", () => {
     const { attributeValueEffects } =
       await import("@/presentation/attribute-value-effects");
     expect(
-      attributeValueEffects("strength", "24", true).map(
-        (value) => value.expression,
-      ),
+      attributeValueEffects(
+        "strength",
+        "24",
+        "f4c45719314754567cb4ef4fe343bbc790a311f4",
+      ).map((value) => value.expression),
     ).toEqual(["24 × 22 = 528", "24 × 0.1 = 2.4"]);
     expect(
-      attributeValueEffects("intelligence", "25", true).map(
-        (value) => value.expression,
-      ),
+      attributeValueEffects(
+        "intelligence",
+        "25",
+        "f4c45719314754567cb4ef4fe343bbc790a311f4",
+      ).map((value) => value.expression),
     ).toEqual(["25 × 12 = 300", "25 × 0.05 = 1.25", "25 × 0.1 = 2.5"]);
     expect(
-      attributeValueEffects("agility", "10", true).map(
-        (value) => value.expression,
-      ),
+      attributeValueEffects(
+        "agility",
+        "10",
+        "f4c45719314754567cb4ef4fe343bbc790a311f4",
+      ).map((value) => value.expression),
     ).toEqual(["10 × 0.16 = 1.6", "10 × 1 = 10"]);
-    expect(attributeValueEffects("strength", "24", false)).toEqual([]);
-    expect(attributeValueEffects("strength", "2 / 3", true)).toEqual([]);
-    expect(attributeValueEffects("armor", "7", true)).toEqual([]);
+    expect(attributeValueEffects("strength", "24", null)).toEqual([]);
+    expect(
+      attributeValueEffects(
+        "strength",
+        "2 / 3",
+        "f4c45719314754567cb4ef4fe343bbc790a311f4",
+      ),
+    ).toEqual([]);
+    expect(
+      attributeValueEffects(
+        "armor",
+        "7",
+        "f4c45719314754567cb4ef4fe343bbc790a311f4",
+      ),
+    ).toEqual([]);
   });
 });

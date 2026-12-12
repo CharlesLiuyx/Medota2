@@ -2,20 +2,25 @@ import type { APIRequestContext } from "@playwright/test";
 import type { ReleaseIndex } from "@/domain/releases";
 import { expect, test } from "../e2e/test-fixture";
 
-async function usesCatalogFixture(request: APIRequestContext) {
+async function columnData(request: APIRequestContext) {
   const response = await request.get("/api/releases");
   expect(response.ok()).toBe(true);
   const index = (await response.json()) as ReleaseIndex;
   const selected = index.releases.find((r) => r.id === index.defaultRelease);
   expect(selected).toBeTruthy();
-  return selected!.catalogClient?.startsWith("fixture-") ?? false;
+  const fixture = selected!.catalogClient?.startsWith("fixture-") ?? false;
+  const reviewed = fixture
+    ? selected
+    : index.releases.find((r) => r.patch === "7.41f");
+  expect(reviewed).toBeDefined();
+  return { fixture, release: reviewed!.id };
 }
 
 test("heroes: column menus, float precision, attribute effects and long-press order persist", async ({
   page,
   request,
 }) => {
-  const fixture = await usesCatalogFixture(request);
+  const { fixture, release } = await columnData(request);
   const growthValue = fixture ? 2 : 3;
   const response = page.waitForResponse(
     (response) =>
@@ -30,7 +35,7 @@ test("heroes: column menus, float precision, attribute effects and long-press or
       response.url().includes("kind=hero"),
   );
   await page.goto(
-    `/heroes?lang=zh-CN&view=table${fixture ? "&q=antimage" : ""}`,
+    `/heroes?lang=zh-CN&view=table&release=${release}${fixture ? "&q=antimage" : ""}`,
   );
   const data = await (await response).json();
   const growth = data.columns.find(
@@ -160,11 +165,10 @@ test("heroes: column menus, float precision, attribute effects and long-press or
   const raw = Number(await strengthCell.innerText());
   await strengthCell.getByRole("link").hover();
   const details = page.locator("[data-attribute-calculation]");
-  await expect(details).toContainText(
-    "每点力量增加 22 点生命上限和 0.1 点/秒生命恢复。",
-  );
+  await expect(details).toContainText("基础加成");
   await expect(details).toContainText(`${raw} × 22 = ${raw * 22}`);
-  await expect(details).toContainText("仅表示基础贡献");
+  await expect(details).toContainText("面板推算 · 待实测");
+  await expect(details).not.toContainText(/每点力量|ΔHealth/);
   await page.screenshot({ path: "output/playwright/entity-table-formula.png" });
   await page.mouse.move(0, 0);
   await row.locator('td[data-table-column="entity"]').getByRole("link").hover();
@@ -189,9 +193,9 @@ test("heroes: shared dropdown opens synchronously without rebuilding table rows"
   page,
   request,
 }) => {
-  const fixture = await usesCatalogFixture(request);
+  const { fixture, release } = await columnData(request);
   await page.goto(
-    `/heroes?lang=zh-CN&view=table${fixture ? "&q=antimage" : ""}`,
+    `/heroes?lang=zh-CN&view=table&release=${release}${fixture ? "&q=antimage" : ""}`,
   );
   await expect(
     page.getByRole("button", { name: "按力量升序排序", exact: true }),

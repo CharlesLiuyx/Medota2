@@ -18,7 +18,7 @@ export interface ReleaseIndex {
 export function withRelease(href: string, release: string | null): string {
   if (
     !release ||
-    !/^\/(heroes|abilities|units|items|attributes|map|changes)(\/|\?|#|$)/u.test(
+    !/^\/(heroes|abilities|units|items|attributes|map|changes|research)(\/|\?|#|$)/u.test(
       href,
     )
   )

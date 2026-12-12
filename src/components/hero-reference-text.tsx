@@ -34,11 +34,29 @@ export function HeroReferenceProvider({
   return <References.Provider value={value}>{children}</References.Provider>;
 }
 
+/** Mounted only while the preview is open. The page card owns the fragment ID. */
+export function HeroAbilityPreview({ internalName }: { internalName: string }) {
+  const context = useContext(References);
+  const id = useId();
+  const ability = context?.abilities.find(
+    (entry) => entry.internal_name === internalName,
+  );
+  if (!ability || !context) return null;
+  return (
+    <AbilityTooltip
+      id={id}
+      ability={ability}
+      tokens={context.tokens}
+      assetVersion={context.assetVersion}
+      adjustableLevel
+    />
+  );
+}
+
 export function HeroReferenceText({ text }: { text: string }) {
   const context = useContext(References);
   const locale = useLocale();
   const t = useTranslations();
-  const id = useId();
   const terms = useMemo(
     () => [
       ...ATTRIBUTES,
@@ -56,9 +74,7 @@ export function HeroReferenceText({ text }: { text: string }) {
   return parts.map((part, index) => {
     const key = part.attributeId;
     if (!key) return part.text;
-    const ability = key.startsWith("ability:")
-      ? context?.abilities.find((entry) => entry.internal_name === key.slice(8))
-      : undefined;
+    const ability = key.startsWith("ability:") ? key.slice(8) : undefined;
     const definition = attributeDefinition(key);
     if (!ability && !definition) return part.text;
     return (
@@ -66,26 +82,21 @@ export function HeroReferenceText({ text }: { text: string }) {
         key={`${index}:${key}`}
         href={
           ability
-            ? `#skill-${ability.internal_name}`
+            ? `#skill-${ability}`
             : `/attributes/${encodeURIComponent(key)}${part.enumValue ? `#${encodeURIComponent(part.enumValue)}` : ""}`
         }
         className="pointer-events-auto inline rounded-sm underline decoration-current/35 decoration-dotted underline-offset-2 hover:text-[#f3d58e] focus-visible:outline-2 focus-visible:outline-[#e4c584]"
         content={
-          ability && context ? (
+          ability ? (
             <div className="max-h-[min(320px,40vh)] overflow-y-auto overscroll-contain">
-              <AbilityTooltip
-                id={`${id}-${index}`}
-                ability={ability}
-                tokens={context.tokens}
-                assetVersion={context.assetVersion}
-                adjustableLevel
-              />
+              <HeroAbilityPreview internalName={ability} />
             </div>
           ) : (
             <EntitySummaryCard
               entity={{
                 key,
                 kind: "attribute",
+                href: `/attributes/${encodeURIComponent(key)}`,
                 name: locale === "en" ? definition!.en : definition!.zh,
                 description: t(definition!.summary),
               }}

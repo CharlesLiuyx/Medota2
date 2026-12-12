@@ -26,8 +26,12 @@ test("units: search, clear, filter, open detail and follow ability", async ({
     return;
   }
   const items = results.getByRole("listitem");
-  const total = await items.count();
+  // The grid renders in chunks. The catalog counter knows the full size
+  // before all rows have mounted.
+  const counter = page.getByRole("status").filter({ hasText: "个单位定义" });
+  const total = Number((await counter.innerText()).match(/\/\s*(\d+)/u)?.[1]);
   expect(total).toBeGreaterThan(0);
+  await expect(items).toHaveCount(total);
   const search = page.getByRole("textbox", { name: "搜索单位" });
   await search.fill("roushan");
   const roshan = results.locator('a[href^="/units/npc_dota_roshan?"]');
@@ -61,6 +65,10 @@ test("units: search, clear, filter, open detail and follow ability", async ({
   await page.getByRole("combobox", { name: "分类" }).click();
   await page.getByRole("option", { name: "首领", exact: true }).click();
   await expect(roshan).toBeVisible();
+  await expect(page).toHaveURL(/category=boss/);
+  await expect(page.getByRole("combobox", { name: "分类" })).toContainText(
+    "首领",
+  );
   await page.reload();
   await expect(page.getByRole("combobox", { name: "分类" })).toContainText(
     "首领",

@@ -291,9 +291,23 @@ test("map: vision sources, explanations, locale and dataset isolation", async ({
     "斧王",
   );
   await chinese.getByRole("button", { name: "选择英雄" }).click();
-  await chinese
-    .getByRole("textbox", { name: "搜索英雄" })
-    .fill("Night Stalker");
+  const heroQuery = chinese.getByRole("textbox", { name: "搜索英雄" });
+  if (native.patch === "7.41f") {
+    await heroQuery.fill("ES");
+    await expect(
+      chinese.getByRole("listbox", { name: "英雄列表" }).getByRole("option"),
+    ).toHaveCount(3);
+    for (const term of ["小牛", "handizhe"]) {
+      await heroQuery.fill(term);
+      await expect(
+        chinese.getByRole("option", { name: "撼地者", exact: true }),
+      ).toBeVisible();
+      await expect(
+        chinese.getByRole("button", { name: "选择英雄" }),
+      ).toContainText("斧王");
+    }
+  }
+  await heroQuery.fill("Night Stalker");
   await chinese.getByRole("option", { name: "暗夜魔王", exact: true }).click();
   const heroPoint = await legalPoint(-70);
   await page.mouse.click(heroPoint.x, heroPoint.y);
@@ -389,7 +403,9 @@ test("map: vision sources, explanations, locale and dataset isolation", async ({
       chinese.getByRole("button", { name: "恢复全部树木" }),
     ).toBeDisabled();
     if (other.patch === "7.41e")
-      await expect(chinese).toContainText("此版本缺少高度");
+      await expect(chinese).toContainText(
+        "本版缺高度数据，无法判定的视野标为未知",
+      );
   }
   expect(errors).toEqual([]);
 });

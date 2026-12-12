@@ -823,6 +823,28 @@ it("uses the evaluated expression for substituted values and precise dependencie
   );
   expect(result.strength).toBe(37.5);
   expect(result.health).toBe(1232);
+  const { currentExpressionText } =
+    await import("@/presentation/hero-stats-expression");
+  expect(currentExpressionText(result.calculations.health, String, true)).toBe(
+    "(120 + 37.5 × 22 + 175) × (1 + 10 ÷ 100)",
+  );
+  expect(
+    currentExpressionText(result.calculations.baseAttackTime, String, true),
+  ).toBe("1.7 × (1 + (-20) ÷ 100)");
+  const bare = heroStatsAtLevel({ ...sven, attack_rate: 1.7 }, 1, sourceCommit);
+  expect(
+    currentExpressionText(bare.calculations.baseAttackTime, String, true),
+  ).toBe("1.7");
+  expect(currentExpressionText(bare.calculations.health, String, true)).toBe(
+    `120 + ${bare.strength} × 22`,
+  );
+  expect(
+    currentExpressionText(
+      heroStatsAtLevel(sven, 1, "unknown").calculations.health,
+      String,
+      true,
+    ),
+  ).toContain("—");
   expect(result.baseAttackTime).toBe(1.36);
   for (const [key, expression] of Object.entries(result.calculations)) {
     expect(expression.value).toBe(result[key as keyof typeof result]);

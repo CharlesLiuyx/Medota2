@@ -279,6 +279,19 @@ test("heroes changes: named official notes and readable values survive search, r
   await page.goto(
     `/changes?${new URLSearchParams({ release: to.id, from: from.id, q: "祸乱之源" })}`,
   );
+  const queryInput = page.getByRole("searchbox", { name: "搜索变化" });
+  await queryInput.fill("Axe");
+  await expect(
+    page.locator('[data-change-group="npc_dota_hero_axe"]'),
+  ).toContainText("文字调整");
+  await queryInput.fill("寄生种子");
+  const seed = page.locator("[data-change-row]");
+  await expect(seed).toHaveCount(2);
+  await expect(seed.first().locator("[data-change-after]")).toHaveText("35");
+  await expect(seed.first().locator("[data-change-after]")).toBeInViewport();
+  await expect(seed.last()).toContainText("分级增减");
+  await expect(seed.last()).toContainText("-10 / -5 / 0 / +5");
+  await queryInput.fill("祸乱之源");
   const bane = page.locator('[data-change-group="npc_dota_hero_bane"]');
   await expect(
     bane.getByRole("link", { name: /祸乱之源/ }).first(),
@@ -413,7 +426,7 @@ test("heroes changes: compact entity tables keep ranking, tooltips and continuou
   expect(Math.abs(impactLayout.direction - impactLayout.delta)).toBeLessThan(2);
   await expect(first.locator("[data-change-delta]")).toHaveText("Δ +35");
   await first.locator('[data-table-column="impact"] button').focus();
-  await expect(page.getByRole("tooltip")).toContainText("差值为终点减起点");
+  await expect(page.getByRole("tooltip")).toContainText("差值 = 新值 − 旧值");
   await page.keyboard.press("Escape");
   const hero = first.locator('th[scope="row"] a');
   await hero.focus();

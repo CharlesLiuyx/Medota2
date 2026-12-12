@@ -366,6 +366,11 @@ export function AbilityTooltip({
                       <input
                         type="radio"
                         name={levelGroup}
+                        aria-describedby={
+                          rule && !rule.fixed && !rule.dependentOn
+                            ? "hero-learning"
+                            : undefined
+                        }
                         value={rank}
                         checked={level === rank}
                         onChange={() => selectLevel(rank)}
@@ -389,18 +394,14 @@ export function AbilityTooltip({
           </div>
         )}
       </div>
-      {adjustableLevel && rule && (
+      {adjustableLevel && rule && (rule.fixed || rule.dependentOn) && (
         <p
           className="mb-2 text-xs text-[var(--text-muted)]"
           data-ability-learning
         >
           {rule.dependentOn
             ? t("等级随关联技能同步。")
-            : rule.fixed
-              ? t("等级由技能解锁状态决定。")
-              : t(
-                  "选择高阶技能会同步提高英雄等级；降低英雄等级会调整技能与天赋。",
-                )}
+            : t("等级由技能解锁状态决定。")}
         </p>
       )}
       {adjustableLevel &&

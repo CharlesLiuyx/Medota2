@@ -14,76 +14,19 @@ import {
   type HeroStatCalculations,
   type HeroStatContributions,
 } from "@/presentation/hero-stats";
-import type { StatExpression } from "@/presentation/hero-stats-expression";
+import {
+  currentExpressionText,
+  type StatExpression,
+} from "@/presentation/hero-stats-expression";
 import { HoverTooltip } from "./ui/hover-tooltip";
 import styles from "./hero-stats-relations.module.css";
 
-export const heroStatLabels: Record<string, string> = {
-  level: "英雄等级",
-  strength: "力量",
-  agility: "敏捷",
-  intelligence: "智力",
-  base_strength: "基础力量",
-  base_agility: "基础敏捷",
-  base_intelligence: "基础智力",
-  strength_gain: "力量成长",
-  agility_gain: "敏捷成长",
-  intelligence_gain: "智力成长",
-  base_health: "基础生命值",
-  base_health_regen: "基础生命恢复",
-  base_mana: "基础魔法值",
-  base_mana_regen: "基础魔法恢复",
-  base_attack_damage_min: "基础攻击力下限",
-  base_attack_damage_max: "基础攻击力上限",
-  base_armor: "基础护甲",
-  base_attack_speed: "基础攻击速度",
-  attack_rate: "基础攻击间隔",
-  magic_resistance: "基础魔法抗性",
-  movement_speed: "基础移动速度",
-  attack_range: "基础攻击距离",
-  day_vision: "基础白天视野",
-  night_vision: "基础夜间视野",
-  health: "生命值",
-  healthRegen: "生命恢复",
-  mana: "魔法值",
-  manaRegen: "魔法恢复",
-  damageMin: "攻击力下限",
-  damageMax: "攻击力上限",
-  armor: "护甲",
-  attackSpeed: "攻击速度",
-  magicResistance: "魔法抗性",
-  movementSpeed: "移动速度",
-  attackRange: "攻击距离",
-  dayVision: "白天视野",
-  nightVision: "夜间视野",
-  baseAttackTime: "基础攻击间隔",
-  baseAttackDamage: "基础攻击力",
-  attackDamage: "攻击力",
-  baseAttackSpeed: "基础攻击速度",
-  maxHealthRegen: "最大生命恢复比例",
-  evasion: "闪避",
-  cooldownReduction: "冷却缩减",
-  lifesteal: "攻击吸血",
-  spellLifesteal: "技能吸血",
-  spellAmplification: "技能增强",
-  manaCostReduction: "魔耗降低",
-  slowResistance: "减速抗性",
-  knockbackResistance: "强制位移抗性",
-  statusResistance: "状态抗性",
-  debuffAmplification: "负面状态延长",
-  incomingDamage: "受到伤害增加",
-  onHitMagicDamage: "攻击附加魔法伤害",
-  castSpeed: "施法速度加成",
-  goldPerMinute: "每分钟金钱加成",
-  healingAmplification: "治疗增强",
-  outgoingDamage: "造成伤害增加",
-  spellArea: "技能范围增加",
-  castRangeBonus: "施法距离加成",
-};
+import { heroStatLabels } from "@/presentation/hero-stat-labels";
+export { heroStatLabels } from "@/presentation/hero-stat-labels";
 const Context = createContext<{
   calculations: HeroStatCalculations;
   active: string | null;
-  setActive: (key: string | null) => void;
+  setActive: React.Dispatch<React.SetStateAction<string | null>>;
   dependencies: Record<string, string[]>;
   contributions?: HeroStatContributions;
 } | null>(null);
@@ -137,25 +80,31 @@ export function HeroStatRelation({
   field,
   children,
   className = "",
+  tooltipAnchor,
 }: {
   field: string;
   children: ReactNode;
   className?: string;
+  tooltipAnchor?: boolean;
 }) {
   const keys =
     field === "base_attack_damage_min"
       ? [field, "base_attack_damage_max"]
       : [field];
   const { context, related } = useRelation(keys);
+  // Keyboard focus may have moved to another stat while the pointer was here.
+  const clearField = () =>
+    context?.setActive((active) => (active === field ? null : active));
   return (
     <div
       data-stat-source={field}
+      data-tooltip-anchor={tooltipAnchor || undefined}
       data-related={related || undefined}
       className={`${styles.relation} ${className}`}
       onPointerEnter={() => context?.setActive(field)}
-      onPointerLeave={() => context?.setActive(null)}
+      onPointerLeave={clearField}
       onFocus={() => context?.setActive(field)}
-      onBlur={() => context?.setActive(null)}
+      onBlur={clearField}
     >
       {children}
     </div>
@@ -206,6 +155,9 @@ export function CalculatedStat({
             </strong>
             {keys.map((key) => {
               const expression = context.calculations[key];
+              const calculation = currentExpressionText(expression, name, true);
+              const formula = currentExpressionText(expression, name);
+              const result = String(expression.value ?? "—");
               const inputs = new Map<string, StatExpression>();
               const collect = (node: StatExpression, root = false) => {
                 if (node.key && (!root || !node.inputs))
@@ -216,38 +168,52 @@ export function CalculatedStat({
               return (
                 <div key={key} className="mt-2 space-y-2">
                   {keys.length > 1 && <p>{name(key)}</p>}
-                  <p className="break-words leading-relaxed">
-                    {expressionText(expression, name)}
+                  {calculation !== result && formula !== calculation && (
+                    <p className="break-words leading-relaxed">{formula}</p>
+                  )}
+                  <p className="break-words tabular-nums leading-relaxed text-[#e4c584]">
+                    {calculation === result ? formula : calculation} = {result}
                   </p>
-                  <p className="break-words font-mono leading-relaxed text-[#e4c584]">
-                    {expressionText(expression, name, true)} ={" "}
-                    {expression.value ?? "—"}
-                  </p>
-                  <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1">
-                    {[...inputs].map(([input, node]) => (
-                      <div key={input} className="contents">
-                        <dt className="text-[var(--text-secondary)]">
-                          {name(input)}
-                        </dt>
-                        <dd className="text-right tabular-nums">
-                          {node.value ?? "—"}
-                          {input.startsWith("percent:") ||
-                          input.includes(":source:")
-                            ? "%"
-                            : ""}
-                        </dd>
+                  <details>
+                    <summary className="cursor-pointer text-[var(--text-secondary)]">
+                      {t("输入值与精度")}
+                    </summary>
+                    {expression.operator && (
+                      <div className="my-1 break-words text-[var(--text-secondary)]">
+                        <p>{expressionText(expression, name)}</p>
+                        <p className="tabular-nums">
+                          {expressionText(expression, name, true)} = {result}
+                        </p>
                       </div>
-                    ))}
-                  </dl>
+                    )}
+                    <dl className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1">
+                      {[...inputs].map(([input, node]) => (
+                        <div key={input} className="contents">
+                          <dt className="text-[var(--text-secondary)]">
+                            {name(input)}
+                          </dt>
+                          <dd className="text-right tabular-nums">
+                            {node.value ?? "—"}
+                            {input.startsWith("percent:") ||
+                            input.includes(":source:")
+                              ? "%"
+                              : ""}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <p className="mt-2 text-[var(--text-muted)]">
+                      {t(
+                        "加成来自当前天赋、技能、装备与状态；中间结果保留6位小数。",
+                      )}
+                    </p>
+                  </details>
                   {expression.value === null && (
                     <p>{t("来源数值缺失或该版本换算未核对。")}</p>
                   )}
                 </div>
               );
             })}
-            <p className="mt-3 text-[var(--text-muted)]">
-              {t("加成来自当前天赋、技能、装备与状态；中间结果保留6位小数。")}
-            </p>
           </div>
         }
       >

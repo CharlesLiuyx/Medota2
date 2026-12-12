@@ -11,6 +11,7 @@ import {
   attributeEvidence,
   attributeFormula,
 } from "@/domain/attribute-mechanics";
+import { attributeFormulaText } from "@/presentation/attribute-formula-text";
 import { gameText } from "@/presentation/dota";
 import Link from "@/components/version-link";
 export const dynamic = "force-dynamic";
@@ -172,12 +173,21 @@ export default async function AttributePage({
         ) : formula ? (
           <>
             <p className="text-xs text-[#c4a16a]">{t(formula.basis)}</p>
-            <pre className="overflow-x-auto whitespace-pre-wrap break-words bg-black/15 p-3 font-data text-xs">
-              {formula.expression}
-            </pre>
-            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-              {describe(t(formula.note))}
+            <p className="tabular-nums">
+              {describe(
+                attributeFormulaText(t, id, meta.sourceCommit) ??
+                  formula.expression,
+              )}
             </p>
+            <details className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              <summary className="cursor-pointer">
+                {t("完整公式与适用条件")}
+              </summary>
+              <pre className="my-2 whitespace-pre-wrap break-words bg-black/15 p-3 font-data">
+                {formula.expression}
+              </pre>
+              <p>{describe(t(formula.note))}</p>
+            </details>
             {formula.url && (
               <a
                 href={formula.url}

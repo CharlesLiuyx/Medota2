@@ -1,4 +1,5 @@
 "use client";
+import { SearchInput } from "./ui/search-input";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   formatAttributeEnum,
@@ -53,14 +54,17 @@ export function AttributeCatalog({
     setPrevious(q);
     setDraft(q);
   }
-  const update = (query: string, nextScope = scope) => {
+  const namesOnly = params.get("namesOnly") === "1";
+  const update = (query: string, nextScope = scope, only = namesOnly) => {
     const next = new URLSearchParams(params.toString());
+    if (only) next.set("namesOnly", "1");
+    else next.delete("namesOnly");
     if (query) next.set("q", query);
     else next.delete("q");
     next.set("scope", nextScope);
     window.history.replaceState(null, "", `?${next}`);
   };
-  const endpoint = `/api/attributes?${new URLSearchParams({ q, scope, release: params.get("release") ?? "" })}`;
+  const endpoint = `/api/attributes?${new URLSearchParams({ q, scope, ...(namesOnly ? { namesOnly: "1" } : {}), release: params.get("release") ?? "" })}`;
   const [initial] = useState({ endpoint, slice: initialSlice });
   const [loaded, setLoaded] = useState({
     endpoint,
@@ -130,6 +134,19 @@ export function AttributeCatalog({
         <h2 className="text-sm font-semibold break-words">
           {locale === "en" ? entry.en : entry.zh}
         </h2>
+        {entry.match && (
+          <p className="text-[11px] text-[#8cb9cf]">
+            {t(
+              {
+                exact: "精确名称",
+                name: "名称或拼音",
+                enum: "枚举值",
+                owner: "关联对象",
+              }[entry.match.kind],
+            )}{" "}
+            {entry.match.value}
+          </p>
+        )}
         <p className="line-clamp-2 text-xs text-[var(--text-muted)]">
           {entry.owner || t(entry.summary)}
         </p>
@@ -159,21 +176,14 @@ export function AttributeCatalog({
                 aria-hidden="true"
                 className="absolute left-1.5 top-1/2 size-3.5 -translate-y-1/2 text-[var(--text-muted)]"
               />
-              <input
+              <SearchInput
                 aria-label={t("搜索属性")}
                 placeholder={t("搜索属性、关联对象或拼音…")}
                 value={draft}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                maxLength={100}
-                onChange={(e) => {
-                  setDraft(e.target.value);
-                  if (!(e.nativeEvent as InputEvent).isComposing)
-                    update(e.target.value);
+                onQuery={(value) => {
+                  setDraft(value);
+                  update(value);
                 }}
-                onCompositionEnd={(e) => update(e.currentTarget.value)}
                 className="h-8 w-full bg-transparent pl-7 pr-2 text-xs placeholder:text-[var(--text-muted)]"
               />
             </label>
@@ -190,6 +200,14 @@ export function AttributeCatalog({
               })}
             </p>
           </div>
+          <label className="flex items-center gap-1 text-xs">
+            <input
+              type="checkbox"
+              checked={namesOnly}
+              onChange={(e) => update(q, scope, e.target.checked)}
+            />
+            {t("仅看名称")}
+          </label>
           <CompactSelect
             label={t("属性范围")}
             value={scope}
@@ -198,8 +216,11 @@ export function AttributeCatalog({
             <option value="common">{t("通用属性")}</option>
             <option value="all">{t("全部属性与专属参数")}</option>
           </CompactSelect>
-          {q && (
-            <button className="p-2 text-xs" onClick={() => update("")}>
+          {(q || namesOnly) && (
+            <button
+              className="p-2 text-xs"
+              onClick={() => update("", scope, false)}
+            >
               {t("清除筛选")}
             </button>
           )}

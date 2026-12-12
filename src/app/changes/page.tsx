@@ -42,10 +42,9 @@ const kindNames = {
   asset_binding: "图片",
   source_structure: "原始资料",
 };
+import { impactLabels } from "@/presentation/changes-table";
 const categories = {
-  buff: "增强",
-  nerf: "削弱",
-  neutral: "持平",
+  ...impactLabels,
   entity: "新增或移除",
   property: "属性",
   relation: "关系",
@@ -146,7 +145,7 @@ async function renderChangesPage(searchParams: Promise<SearchParams>) {
         categories={[
           { value: "all", label: t("全部") },
           ...Object.entries(categories)
-            .filter(([value]) => ["buff", "nerf", "neutral"].includes(value))
+            .filter(([value]) => Object.hasOwn(impactLabels, value))
             .map(([value, label]) => ({
               value,
               label: t(label),

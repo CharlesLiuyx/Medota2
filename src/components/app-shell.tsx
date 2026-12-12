@@ -12,6 +12,7 @@ import {
 export { getEnvironmentTitlePrefix } from "@/i18n/environment";
 import { LanguageSwitcher, LocalizedText } from "@/i18n/provider";
 import Link from "./version-link";
+
 import { ReleaseSwitcher } from "./release-navigation";
 import type { ReleaseIndex } from "@/domain/releases";
 import Image from "next/image";
@@ -22,16 +23,19 @@ import {
   HeroTabOutlet,
   useHeroTabNavigation,
 } from "./hero-tab-cache";
+import { CatalogSearch } from "./catalog-search";
 import { EntityTabs } from "./ui/entity-tabs";
 export function AppShell({
   children,
   environment,
   mapOnly = false,
+
   releaseIndex = { defaultRelease: null, releases: [] },
 }: {
   children: ReactNode;
   environment: PublicEnvironmentIdentity;
   mapOnly?: boolean;
+
   releaseIndex?: ReleaseIndex;
 }) {
   const t = useTranslations();
@@ -70,6 +74,7 @@ export function AppShell({
             )}
           </div>
           <div className="flex h-7 shrink-0 items-center justify-end gap-1 sm:gap-3">
+            {!mapOnly && <CatalogSearch />}
             <LanguageSwitcher />
             <ReleaseSwitcher index={releaseIndex} />
             <div id="map-header-status" className="flex items-center" />
@@ -123,6 +128,7 @@ export function EnvironmentStrip({
       role="status"
       aria-label={t("运行环境")}
       data-environment-indicator="true"
+      data-stage={heading}
       data-environment={environment.environment}
       data-data-class={environment.dataClass}
       data-verification={environment.verified ? "verified" : "unverified"}

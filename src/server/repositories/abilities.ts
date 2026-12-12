@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
-import { searchCatalogAbilities } from "@/server/services/catalog-search";
+import { exactAbilityMatches } from "@/domain/search/query";
+import { getAbilitySearchIndex } from "@/server/services/catalog-search";
 import { getGameLocalization } from "@/server/services/game-localization";
 import {
   displayName,
@@ -194,22 +195,32 @@ async function readAbilityCatalogSlice(
     null,
     filters.lang,
   );
-  const extraMatches = filters.q
-    ? await searchCatalogAbilities(resolved.catalogDatasetVersionId, filters.q)
-    : [];
+  const index = filters.q
+    ? await getAbilitySearchIndex(resolved.catalogDatasetVersionId)
+    : null;
+  const extraMatches = index?.search(filters.q) ?? [];
+  const exact = index ? exactAbilityMatches(index.documents, filters.q) : [];
   const query = buildAbilityFilterQuery(
     filters,
     resolved.catalogDatasetVersionId,
     extraMatches,
   );
   const countValues = [...query.values];
+  // Query-specific rank belongs to the cursor only. Card data must match the offline replica.
+  const sortSql = exact.length
+    ? "(CASE WHEN a.internal_name = ANY($" +
+      query.values.push(exact) +
+      "::text[]) THEN '0' ELSE '1' END || " +
+      ABILITY_SORT_NAME_SQL +
+      ")"
+    : ABILITY_SORT_NAME_SQL;
   const countConditions = [...query.conditions];
   if (resolved.cursor) {
     query.values.push(resolved.cursor.sort[0], resolved.cursor.sort[1]);
     const sortNameIndex = query.values.length - 1;
     const internalNameIndex = query.values.length;
     query.conditions.push(
-      `(${ABILITY_SORT_NAME_SQL} COLLATE "C", a.internal_name COLLATE "C") ${resolved.direction === "after" ? ">" : "<"} ($${sortNameIndex}::text COLLATE "C", $${internalNameIndex}::text COLLATE "C")`,
+      `(${sortSql} COLLATE "C", a.internal_name COLLATE "C") ${resolved.direction === "after" ? ">" : "<"} ($${sortNameIndex}::text COLLATE "C", $${internalNameIndex}::text COLLATE "C")`,
     );
   }
   query.values.push(limit + 1);
@@ -223,13 +234,14 @@ async function readAbilityCatalogSlice(
        FROM hero_ability_bindings
        WHERE dataset_version_id = $1 AND is_current AND relation_kind = 'talent'
      ), selected AS (
-       SELECT a.internal_name, ${ABILITY_SORT_NAME_SQL} AS localized_sort_name
+       SELECT a.internal_name, ${sortSql} AS cursor_sort_name
        FROM abilities a ${query.localizationJoins}
        WHERE ${query.conditions.join(" AND ")}
-       ORDER BY ${ABILITY_SORT_NAME_SQL} COLLATE "C" ${order}, a.internal_name COLLATE "C" ${order}
+       ORDER BY ${sortSql} COLLATE "C" ${order}, a.internal_name COLLATE "C" ${order}
        LIMIT $${limitIndex}
      )
-     SELECT a.internal_name, selected.localized_sort_name,
+     SELECT a.internal_name, selected.cursor_sort_name,
+       ${ABILITY_SORT_NAME_SQL} AS localized_sort_name,
        COALESCE(req.display_name, en.display_name, a.internal_name) AS display_name,
        CASE WHEN req.display_name IS NULL THEN en.display_name ELSE NULL END AS fallback_name,
        COALESCE(req.description, en.description) AS description,
@@ -259,9 +271,9 @@ async function readAbilityCatalogSlice(
        AND hl_req.hero_id = h.hero_id AND hl_req.locale = $2
      LEFT JOIN hero_localizations hl_en ON hl_en.dataset_version_id = h.dataset_version_id
        AND hl_en.hero_id = h.hero_id AND hl_en.locale = 'en'
-     GROUP BY a.dataset_version_id, a.internal_name, selected.localized_sort_name,
+     GROUP BY a.dataset_version_id, a.internal_name, selected.cursor_sort_name,
        req.display_name, en.display_name, req.description, en.description
-     ORDER BY selected.localized_sort_name COLLATE "C" ${order}, a.internal_name COLLATE "C" ${order}`,
+     ORDER BY selected.cursor_sort_name COLLATE "C" ${order}, a.internal_name COLLATE "C" ${order}`,
     query.values,
   );
   const totalPromise = resolved.direction
@@ -317,14 +329,14 @@ async function readAbilityCatalogSlice(
       (resolved.direction === "before" && hasMore))
       ? encodeListCursor({
           ...identity,
-          sort: [first.localized_sort_name, first.internal_name],
+          sort: [first.cursor_sort_name, first.internal_name],
         })
       : null;
   const nextCursor =
     last && (resolved.direction === "before" || hasMore)
       ? encodeListCursor({
           ...identity,
-          sort: [last.localized_sort_name, last.internal_name],
+          sort: [last.cursor_sort_name, last.internal_name],
         })
       : null;
 
@@ -349,6 +361,7 @@ interface AbilityFilterQuery {
 
 interface AbilityCardQueryRow {
   internal_name: string;
+  cursor_sort_name: string;
   localized_sort_name: string;
   display_name: string;
   description: string | null;

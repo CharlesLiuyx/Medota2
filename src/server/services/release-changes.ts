@@ -1,3 +1,5 @@
+import { HERO_ALIASES, ABILITY_ALIASES } from "@/domain/search/aliases";
+import { itemAliases } from "@/domain/search/catalog";
 import { attributePreview } from "@/presentation/entity-preview";
 import { createTranslator } from "@/i18n/messages";
 import { gameLocale } from "@/i18n/config";
@@ -82,6 +84,11 @@ function dictionary(
       e.fields,
     ]),
   );
+  const bilingual = (prefix: string) =>
+    ["zh-CN", "en"].flatMap((locale) => {
+      const name = localizations.get(prefix + ":" + locale)?.display_name;
+      return typeof name === "string" ? [name] : [];
+    });
   for (const h of snapshot.groups.hero?.entities ?? []) {
     const loc = localizations.get(`hero:${h.fields.hero_id}:${lang}`);
     const identity = {
@@ -99,6 +106,11 @@ function dictionary(
       preview: {
         ...identity,
         kind: "hero",
+        searchNames: [
+          String(h.fields.slug),
+          ...bilingual("hero:" + h.fields.hero_id),
+          ...(HERO_ALIASES[String(h.fields.slug)] ?? []),
+        ],
         icon: assetVersion
           ? `/valve-assets/hero/${h.key}?v=${assetVersion}`
           : undefined,
@@ -139,6 +151,7 @@ function dictionary(
         key: u.key,
         name,
         kind: "unit",
+        searchNames: [unit.zhName, unit.enName],
         href: withRelease(`/units/${u.key}`, snapshot.version),
         icon:
           unitPortraits[u.key]?.resolution !== "unavailable" &&
@@ -208,6 +221,10 @@ function dictionary(
         key: a.key,
         name: displayName(localized, undefined, values, locale),
         kind: "ability",
+        searchNames: [
+          ...bilingual("ability:" + a.key),
+          ...(ABILITY_ALIASES[a.key] ?? []),
+        ],
         href: withRelease(`/abilities/${a.key}`, snapshot.version),
         icon: assetVersion
           ? `/valve-assets/ability/${a.key}?v=${assetVersion}`
@@ -356,10 +373,19 @@ export async function getReleaseChangesView(
           key: item.internalName,
           name,
           kind: "item",
+          searchNames: [
+            item.zhName,
+            item.enName,
+            ...[...itemAliases].flatMap(([name, id]) =>
+              id === item.internalName ? [name] : [],
+            ),
+          ],
           href: withRelease(`/items/${item.internalName}`, release.id),
-          icon: overview?.imageVersion
-            ? `/valve-assets/item/${item.internalName}?v=${overview.imageVersion}`
-            : undefined,
+          icon:
+            overview?.imageVersion &&
+            !overview.missingIcons.includes(item.internalName)
+              ? `/valve-assets/item/${item.internalName}?v=${overview.imageVersion}`
+              : undefined,
           description:
             lang === "en" ? item.descriptions.en : item.descriptions.zh,
           facts: item.stats.slice(0, 6).map((stat) => ({
@@ -385,6 +411,20 @@ export async function getReleaseChangesView(
     heroIds: { ...oldNames.heroIds, ...newNames.heroIds },
     abilities: { ...oldNames.abilities, ...newNames.abilities },
   };
+  for (const family of ["heroes", "abilities", "units"] as const) {
+    for (const [key, identity] of Object.entries(names[family] ?? {})) {
+      const before = oldNames[family]?.[key]?.preview,
+        after = identity.preview;
+      if (before && after && before.kind === after.kind)
+        after.searchNames = [
+          ...new Set([
+            before.name,
+            ...(before.searchNames ?? []),
+            ...(after.searchNames ?? []),
+          ]),
+        ];
+    }
+  }
   const editions = [patch741f];
   const sourcePatch =
     editions.find((edition) => matchesPatchBoundary(edition, from, to)) ?? null;

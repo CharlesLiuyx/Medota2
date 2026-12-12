@@ -36,7 +36,7 @@ export default async function ItemPage({
   const selected = await resolvePageRelease(`/items/${id}`, query);
   if (selected && !selected.catalogId)
     return <MissingReleaseCoverage kind={t("物品")} />;
-  const { snapshot, imageVersion } = await getItemOverview(
+  const { snapshot, imageVersion, missingIcons } = await getItemOverview(
     selected?.catalogId ?? undefined,
   );
   if (!snapshot)
@@ -52,6 +52,8 @@ export default async function ItemPage({
   if (!item) notFound();
   const en = (await getRequestGameLocale()) === "en";
   const suffix = "";
+  const iconVersion = (key: string) =>
+    missingIcons.includes(key) ? null : imageVersion;
   const itemLink = (key: string, index: number) => {
     // '*' is a source recipe marker; do not infer its engine semantics.
     const target = snapshot.items.find(
@@ -63,7 +65,10 @@ export default async function ItemPage({
         href={`/items/${target.internalName}${suffix}`}
         className="inline-flex items-center gap-2 bg-[#182127]/65 px-3 py-2 text-xs hover:text-[#c4a16a]"
       >
-        <ItemIcon itemKey={target.internalName} version={imageVersion} />
+        <ItemIcon
+          itemKey={target.internalName}
+          version={iconVersion(target.internalName)}
+        />
         {en ? target.enName : target.zhName}
         {key.endsWith("*") ? t("（特殊合成条件）") : ""}
       </Link>
@@ -96,7 +101,11 @@ export default async function ItemPage({
         {t("← 物品图鉴")}
       </Link>
       <header className="flex items-center gap-4">
-        <ItemIcon itemKey={item.internalName} version={imageVersion} large />
+        <ItemIcon
+          itemKey={item.internalName}
+          version={iconVersion(item.internalName)}
+          large
+        />
         <div>
           <h1 className="text-xl font-semibold">
             <SourceText sourceLocale={item.nameLocales?.[en ? "en" : "zh"]}>

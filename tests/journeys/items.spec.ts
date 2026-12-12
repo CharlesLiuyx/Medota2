@@ -31,7 +31,7 @@ test("items: navigation, search, filters, recipe links and version context", asy
   await expect(search).toBeEnabled();
   await page.getByRole("button", { name: "物品图鉴", exact: true }).focus();
   await expect(page.getByRole("tooltip")).toContainText(
-    "资料也含历史及活动定义",
+    "历史和活动物品可能无法获取",
   );
   await page.keyboard.press("Escape");
   await expect(page.getByRole("tooltip")).toHaveCount(0);
@@ -74,7 +74,7 @@ test("items: navigation, search, filters, recipe links and version context", asy
   await page.getByRole("link", { name: "← 物品图鉴" }).click();
   await search.fill("zzzz-no-item");
   await expect(
-    page.getByText("没有符合条件的物品，请调整关键词或分类。"),
+    page.getByText("未找到物品，试试其他名称或分类。"),
   ).toBeVisible();
   await page.getByRole("button", { name: "清除筛选" }).click();
   await page.getByRole("combobox", { name: "分类" }).click();
@@ -130,8 +130,15 @@ test("items: navigation, search, filters, recipe links and version context", asy
 
 test("items: reviewed Javelin and Maelstrom labels survive language, historical release and attribute navigation", async ({
   page,
+  request,
 }) => {
-  await page.goto("/items?lang=zh-CN");
+  const index = await (await request.get("/api/releases")).json();
+  const reviewed = index.releases.find(
+    (r: { patch: string }) => r.patch === "7.41f",
+  );
+  await page.goto(
+    "/items?lang=zh-CN&release=" + (reviewed?.id ?? index.defaultRelease),
+  );
   await expect(
     page.getByRole("heading", { name: "物品图鉴", exact: true }),
   ).toBeVisible();
