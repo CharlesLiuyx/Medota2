@@ -13,10 +13,15 @@ if (!sourceRoot)
     "Usage: pnpm exec tsx scripts/analysis/audit-attribute-coverage.ts <source Git repository>",
   );
 const snapshots = [];
-for (const commit of [
-  "991daaf6fc24b08445209d9ce8767e145bab107e",
-  "f4c45719314754567cb4ef4fe343bbc790a311f4",
-]) {
+const single = process.argv[3];
+if (single && (!/^[0-9a-f]{40}$/.test(single) || !process.argv[4]))
+  throw new Error("Specify a full source commit and a new output file");
+for (const commit of single
+  ? [single]
+  : [
+      "991daaf6fc24b08445209d9ce8767e145bab107e",
+      "f4c45719314754567cb4ef4fe343bbc790a311f4",
+    ]) {
   const read = (file: string) =>
     execFileSync("git", ["-C", sourceRoot, "show", `${commit}:${file}`]);
   const output: Record<
@@ -193,7 +198,7 @@ for (const commit of [
   });
 }
 fs.writeFileSync(
-  "docs/data/attribute-coverage-7.41e-7.41f.json",
+  single ? process.argv[4] : "docs/data/attribute-coverage-7.41e-7.41f.json",
   JSON.stringify(
     {
       schema_version: "attribute-coverage-v1",
@@ -206,6 +211,7 @@ fs.writeFileSync(
     null,
     2,
   ) + "\n",
+  { flag: single ? "wx" : "w" },
 );
 console.log(
   snapshots.map((s) => ({

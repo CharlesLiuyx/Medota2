@@ -17,9 +17,13 @@ import { parseSloppyBounds, parseSloppyMap } from "@/importers/dota-map/sloppy";
 async function main() {
   const args = process.argv.slice(2),
     commit = argument(args, "commit"),
-    patch = argument(args, "patch"),
+    revision = argument(args, "patch"),
+    patch = revision.split("-")[0],
     output = resolve(argument(args, "output"));
-  if (!/^[a-f0-9]{40}$/.test(commit) || !/^\d+\.\d+[a-z]?$/.test(patch))
+  if (
+    !/^[a-f0-9]{40}$/.test(commit) ||
+    !/^\d+\.\d+[a-z]?(?:-v[1-9]\d*)?$/.test(revision)
+  )
     throw new Error("Use a full Git commit and exact gameplay patch");
   try {
     await stat(output);
@@ -31,8 +35,8 @@ async function main() {
     "data/map/patch_maps.json",
     "data/map/renders.json",
     "data/terrain_map_meta.json",
-    `data/map/mapdata_${patch.replace(".", "")}.json`,
-    `icons/maps/map_${patch}.webp`,
+    `data/map/mapdata_${revision.replace(".", "")}.json`,
+    `icons/maps/map_${revision}.webp`,
     "LICENSE",
   ];
   await mkdir(dirname(output), { recursive: true });
@@ -69,18 +73,18 @@ async function main() {
           }),
         ),
       })
-      .parse(await json(paths[0])).patches[patch];
+      .parse(await json(paths[0])).patches[revision];
     if (!identity) throw new Error("Patch has no VPK identity");
     const renders = z
       .object({ pictures: z.record(z.string(), z.string()) })
       .parse(await json(paths[1]));
-    if (renders.pictures[patch] !== "sfm")
+    if (renders.pictures[revision] !== "sfm")
       throw new Error(
         "Expected this patch's own SFM render; alternate engine/borrowed render requires separate review",
       );
     const entities = parseSloppyMap(
       await json(paths[3]),
-      patch,
+      revision,
       identity.sha1,
       identity.manifest,
       paths[3],
@@ -111,11 +115,12 @@ async function main() {
         source_path: paths,
         client_version: null,
         imported_at: new Date().toISOString(),
-        importer_version: "sloppy-map/1",
+        importer_version: "sloppy-map/2",
         schema_version: "map-v1",
         files,
         public_source: {
           patch,
+          revision,
           verification: "source-declared",
           map_sha1: identity.sha1,
           steam_depot: "373301",
@@ -130,7 +135,7 @@ async function main() {
         navigation: false,
         elevation: false,
         vision: false,
-        skippedEntities: 0,
+        skippedEntities: entities.skippedEntities,
         unknownClasses: entities.unknownClasses,
       },
     });

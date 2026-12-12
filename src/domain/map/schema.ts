@@ -125,12 +125,20 @@ export const mapPackageSchema = z
       public_source: z
         .object({
           patch: z.string().regex(/^\d+\.\d+[a-z]?$/),
+          revision: z
+            .string()
+            .regex(/^\d+\.\d+[a-z]?(?:-v[1-9]\d*)?$/)
+            .optional(),
           verification: z.literal("source-declared"),
           map_sha1: z.string().regex(/^[a-f0-9]{40}$/),
           steam_depot: z.literal("373301"),
           steam_manifest: z.string().regex(/^\d+$/),
           attribution: z.string(),
         })
+        .refine(
+          (s) => !s.revision || s.revision.split("-")[0] === s.patch,
+          "Revision does not match the public patch",
+        )
         .optional(),
       imported_at: z.iso.datetime(),
       importer_version: z.string().min(1),

@@ -1,0 +1,138 @@
+{
+  "schema_version": "gameplay-update/1",
+  "importer_version": "reviewed-patch/1",
+  "imported_at": "2026-12-11T22:15:35.296882+00:00",
+  "patch": "7.42a",
+  "source_commit": "4d8a0126ca2dbadbe396dc728c3af38a3c9ef69c",
+  "source_repository": "spirit-bear-productions/dota_vpk_updates",
+  "client_version": "7028",
+  "source_revision": "11335367",
+  "manifest_sha256": "5eb121b2f73e88d7ae2eb5b7ae9c8f15c70b63b51383607d8176a97256c15ad9",
+  "selector_version": "hero-catalog-selector-v1",
+  "files": [
+    {
+      "source_path": "steam.inf",
+      "raw_sha256": "9c06829496f2aa186c7b45099dd5573785ee6da26c7fe12fdd02a86230484459"
+    },
+    {
+      "source_path": "scripts/change_log.txt",
+      "raw_sha256": "253a8485f4dc3de6579204925916cc470a51350617041991d44bf29a68652179"
+    },
+    {
+      "source_path": "scripts/npc/heroes/npc_dota_hero_base.txt",
+      "raw_sha256": "1a8640f0685567dfeb4b3018df6d191e5792d6ab9db9aaaf232644acde407614"
+    },
+    {
+      "source_path": "scripts/npc/heroes/npc_dota_hero_bex.txt",
+      "raw_sha256": "25179b0078a06606db892876ee9b35cd77d15f05676d3a6e62dee107ef013812"
+    },
+    {
+      "source_path": "scripts/npc/npc_units.txt",
+      "raw_sha256": "06ce35db36e6acd48d3fc7544dfefce9abed6db4c7c1c36bd4764ee62be5a177"
+    },
+    {
+      "source_path": "scripts/npc/items.txt",
+      "raw_sha256": "36072af6826e02af29420976bd3b9ccd13b9204ff0461fd364c5072f7353b050"
+    },
+    {
+      "source_path": "scripts/npc/neutral_items.txt",
+      "raw_sha256": "15d506cf7646f6e487fc79f6532f333a25f5d80bff41c44431ac8d41251176f7"
+    },
+    {
+      "source_path": "scripts/npc/npc_ability_ids.txt",
+      "raw_sha256": "4c4301fa266ed7ee747f720f1dfef1b659521889cd32f3c02366a2d0f4f0139d"
+    },
+    {
+      "source_path": "scripts/npc/heroes/npc_dota_hero_lone_druid.txt",
+      "raw_sha256": "74c3fddbfbe1207f12148907f356fafe0091e59105ce7d27930a7f1b7afecd33"
+    }
+  ],
+  "notes": [
+    {
+      "patch": "7.42",
+      "url": "https://www.dota2.com/datafeed/patchnotes?version=7.42&language=english",
+      "sha256": "4d18d71ab7afe7d02173426da55c0dc4028e6fbe97aa43452083a9969f63a7c4",
+      "source_commit": null,
+      "timestamp": 1794988800,
+      "counts": {
+        "heroes": 128,
+        "items": 84,
+        "neutral_items": 83,
+        "neutral_creeps": 24
+      }
+    },
+    {
+      "patch": "7.42",
+      "url": "https://www.dota2.com/datafeed/patchnotes?version=7.42&language=schinese",
+      "sha256": "1380edd6ba25dcc9526d22df4d310873f4f5e4c378d5be4f1ad1d6745e0ae795",
+      "source_commit": null,
+      "timestamp": 1794988800,
+      "counts": {
+        "heroes": 128,
+        "items": 84,
+        "neutral_items": 83,
+        "neutral_creeps": 24
+      }
+    },
+    {
+      "patch": "7.42a",
+      "url": "https://www.dota2.com/datafeed/patchnotes?version=7.42a&language=english",
+      "sha256": "e0a08c6ceca0fa3d7900d9644f1db0d76a970ae07feeb53b518c30cda13d3770",
+      "source_commit": null,
+      "timestamp": 1795507200,
+      "counts": {
+        "heroes": 40,
+        "items": 3,
+        "neutral_items": 1,
+        "neutral_creeps": 1
+      }
+    },
+    {
+      "patch": "7.42a",
+      "url": "https://www.dota2.com/datafeed/patchnotes?version=7.42a&language=schinese",
+      "sha256": "991b9e47d27571b93f11265a1abe8ded721be419df16fd8a3507eb3a367c2ec1",
+      "source_commit": null,
+      "timestamp": 1795507200,
+      "counts": {
+        "heroes": 40,
+        "items": 3,
+        "neutral_items": 1,
+        "neutral_creeps": 1
+      }
+    }
+  ],
+  "announcement": "https://www.dota2.com/newsentry/689775938650508005",
+  "subjects": {
+    "heroIds": [
+      8, 10, 12, 16, 18, 25, 27, 32, 33, 36, 38, 41, 42, 44, 50, 53, 57, 59, 61,
+      72, 77, 78, 79, 80, 81, 82, 89, 92, 94, 95, 96, 98, 99, 102, 121, 128,
+      137, 145, 155, 1961
+    ],
+    "items": [
+      {
+        "id": 1942,
+        "name": "item_bloodslinger"
+      },
+      {
+        "id": 160,
+        "name": "item_skadi"
+      },
+      {
+        "id": 1951,
+        "name": "item_horn_of_battle_greater"
+      },
+      {
+        "id": 1157,
+        "name": "item_safety_bubble"
+      }
+    ],
+    "units": ["npc_dota_neutral_radigull"],
+    "unmatchedHeroes": [
+      {
+        "heroId": 1961,
+        "abilityId": 1888,
+        "abilityName": "lone_druid_spirit_bear_summon_druid"
+      }
+    ]
+  }
+}

@@ -44,11 +44,20 @@ export function parseSloppyMap(
     /maps\/dota\.vpk of (\d+\.\d+[a-z]?) \(sha1 ([a-f0-9]{40}); Steam depot 373301 manifest (\d+)\)/.exec(
       raw.source,
     );
+  // Revisioned snapshots identify the VPK by content. The caller supplies
+  // the manifest and hash from this exact revision of patch_maps.json.
+  const revisionMatch =
+    /^\d+\.\d+[a-z]?-v[1-9]\d*$/.test(patch) &&
+    sourcePath === "data/map/mapdata_" + patch.replace(".", "") + ".json" &&
+    /^[0-9a-f]{40}$/.test(hash) &&
+    /^\d+$/.test(manifest) &&
+    raw.source === "game files: maps/" + hash + ".vpk";
   if (
-    !identity ||
-    identity[1] !== patch ||
-    identity[2] !== hash ||
-    identity[3] !== manifest
+    !revisionMatch &&
+    (!identity ||
+      identity[1] !== patch ||
+      identity[2] !== hash ||
+      identity[3] !== manifest)
   )
     throw new Error("Map patch / VPK hash / Steam manifest disagree");
   const points: MapPoint[] = [],
@@ -59,9 +68,29 @@ export function parseSloppyMap(
       vertices: { x: number; y: number }[];
     }[] = [];
   const unknownClasses: string[] = [];
+  let skippedEntities = 0;
   for (const [sourceClass, rows] of Object.entries(raw.data)) {
     if (raw.counts[sourceClass] !== rows.length)
       throw new Error(`Entity count mismatch: ${sourceClass}`);
+    // Preserve unmodeled curves and non-camp volumes in the source package.
+    if (
+      ["dota_movespeed_modifier_path", "lane_creep_movespeed_path"].includes(
+        sourceClass,
+      )
+    ) {
+      z.array(z.object({ nodes: z.array(point).min(2) })).parse(rows);
+      skippedEntities += rows.length;
+      continue;
+    }
+    if (
+      ["trigger_no_wards", "trigger_shop", "trigger_boss_attackable"].includes(
+        sourceClass,
+      )
+    ) {
+      z.array(z.object({ points: z.array(point).min(3) })).parse(rows);
+      skippedEntities += rows.length;
+      continue;
+    }
     if (sourceClass === "trigger_multiple") {
       for (const [i, row] of rows.entries()) {
         const box = z
@@ -113,7 +142,7 @@ export function parseSloppyMap(
     }
   }
   if (!points.length) throw new Error("Map has no points");
-  return { points, zones, unknownClasses };
+  return { points, zones, unknownClasses, skippedEntities };
 }
 export function parseSloppyBounds(input: unknown) {
   const m = z

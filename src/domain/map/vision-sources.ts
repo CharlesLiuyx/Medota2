@@ -5,6 +5,7 @@ import type { VisionPosition } from "./vision";
 /** Placement cells share the coverage raster's origin and edge-cell centers. */
 export const VISION_SOURCE_CELL = 64;
 export type VisionPreset = {
+  search?: import("../search/query").SearchDocument;
   key: string;
   kind: "observer" | "sentry" | "hero";
   zhName: string;

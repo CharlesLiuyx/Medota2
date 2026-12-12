@@ -72,3 +72,20 @@ it("maps the source crop to world bounds, independently of the native minimap tr
   expect(b).toEqual({ minX: -80, maxX: 80, minY: -60, maxY: 60 });
   expect(() => parseSloppyBounds({})).toThrow();
 });
+
+it("checks revisioned point sources against the exact VPK and validates skipped geometry", () => {
+  const filename = "data/map/mapdata_742a-v3.json";
+  const raw = {
+    source: "game files: maps/" + sha + ".vpk",
+    data: { ...fixture.data, trigger_shop: [fixture.data.trigger_multiple[0]] },
+    counts: { ...fixture.counts, trigger_shop: 1 },
+  };
+  const parse = (path = filename, hash = sha, revision = "7.42a-v3") =>
+    parseSloppyMap(raw, revision, hash, manifest, path);
+  expect(parse()).toMatchObject({ skippedEntities: 1 });
+  expect(() => parse(filename, "1".repeat(40))).toThrow("disagree");
+  expect(() => parse(filename, sha, "7.42a-v2")).toThrow("disagree");
+  expect(() => parse(filename, sha, "7.42a")).toThrow("disagree");
+  raw.data.trigger_shop = [{ name: "invalid", points: [] }];
+  expect(() => parse()).toThrow();
+});

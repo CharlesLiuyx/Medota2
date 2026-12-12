@@ -1,0 +1,42 @@
+{
+  "schema_version": "gameplay-update/1",
+  "importer_version": "reviewed-patch/1",
+  "imported_at": "2026-12-12T04:21:51.431Z",
+  "patch": "7.42",
+  "source_commit": "47ab4b4723943136c3075817ad145750332b8879",
+  "source_repository": "spirit-bear-productions/dota_vpk_updates",
+  "client_version": "6993",
+  "source_revision": "11269454",
+  "manifest_sha256": "7e5bd85a8d77b82650bbbfcc80d9fb8e12b7d839718ed3dc076d67ef7d515109",
+  "selector_version": "hero-catalog-selector-v1",
+  "files": [
+    {
+      "source_path": "steam.inf",
+      "raw_sha256": "ecdbe4bef60cd33e6d8bdb31f47e95a307be94ff0b71029cbadbfeed167beca3"
+    },
+    {
+      "source_path": "scripts/change_log.txt",
+      "raw_sha256": "178c3ab8e0a0214772c820a71f55ddceccefe5f24d9356f59c598b1fb9d129df"
+    },
+    {
+      "source_path": "scripts/npc/heroes/npc_dota_hero_base.txt",
+      "raw_sha256": "1a8640f0685567dfeb4b3018df6d191e5792d6ab9db9aaaf232644acde407614"
+    },
+    {
+      "source_path": "resource/localization/dota_english.txt",
+      "raw_sha256": "6adc51709793e66d19ae6c58d737e1269a0864192cfc11ef3ac2f05a0d970865"
+    },
+    {
+      "source_path": "scripts/npc/npc_units.txt",
+      "raw_sha256": "8c03a13181777495ce46dbb5c183a5ecd14281eb040b4c29e9d3157da302fdb7"
+    },
+    {
+      "source_path": "scripts/npc/items.txt",
+      "raw_sha256": "d4923ea8d11f55147140eeda13924ec9deed7bbdc675a0c04c3c6dbf20eaa8be"
+    },
+    {
+      "source_path": "scripts/npc/neutral_items.txt",
+      "raw_sha256": "15d506cf7646f6e487fc79f6532f333a25f5d80bff41c44431ac8d41251176f7"
+    }
+  ]
+}

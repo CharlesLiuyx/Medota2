@@ -1,4 +1,5 @@
 import "server-only";
+import { getHeroSearchIndex } from "@/server/services/catalog-search";
 import { getHeroMapAssets } from "@/server/repositories/hero-map-assets";
 import { heroMinimapUrl } from "./hero-icons";
 import { packageIconUrl, hasNativeMapIcons } from "./package-icons";
@@ -10,8 +11,9 @@ import type { VisionPreset } from "@/domain/map/vision-sources";
 /** Selected Release Catalog and its asset heads; never fall back to active head. */
 export async function readVisionPresets(meta: ActiveDatasetMeta) {
   const db = await getWebDatabase();
-  const [heroes, items, heroAssets] = await Promise.all([
+  const [heroes, items, heroAssets, heroIndex] = await Promise.all([
     db.query<{
+      heroId: string;
       key: string;
       zhName: string;
       enName: string;
@@ -19,11 +21,12 @@ export async function readVisionPresets(meta: ActiveDatasetMeta) {
       night: string;
       baseMovementSpeed: string | null;
     }>(
-      `SELECT h.internal_name AS key, zh.display_name AS "zhName", en.display_name AS "enName", h.day_vision AS day, h.night_vision AS night, h.movement_speed AS "baseMovementSpeed" FROM heroes h JOIN hero_localizations zh ON zh.dataset_version_id=h.dataset_version_id AND zh.hero_id=h.hero_id AND zh.locale='zh-CN' JOIN hero_localizations en ON en.dataset_version_id=h.dataset_version_id AND en.hero_id=h.hero_id AND en.locale='en' WHERE h.dataset_version_id=$1 AND h.enabled=true ORDER BY h.hero_id`,
+      `SELECT h.hero_id::text AS "heroId", h.internal_name AS key, zh.display_name AS "zhName", en.display_name AS "enName", h.day_vision AS day, h.night_vision AS night, h.movement_speed AS "baseMovementSpeed" FROM heroes h JOIN hero_localizations zh ON zh.dataset_version_id=h.dataset_version_id AND zh.hero_id=h.hero_id AND zh.locale='zh-CN' JOIN hero_localizations en ON en.dataset_version_id=h.dataset_version_id AND en.hero_id=h.hero_id AND en.locale='en' WHERE h.dataset_version_id=$1 AND h.enabled=true ORDER BY h.hero_id`,
       [meta.datasetVersionId],
     ),
     getItemOverview(meta.datasetVersionId),
     getHeroMapAssets(meta),
+    getHeroSearchIndex(meta.datasetVersionId),
   ]);
   const value = (key: string, field: string) => {
     const raw = items.snapshot?.items
@@ -33,6 +36,7 @@ export async function readVisionPresets(meta: ActiveDatasetMeta) {
     const n = Number(raw);
     return Number.isFinite(n) && n >= 0 && n <= 32768 ? n : null;
   };
+  const terms = new Map(heroIndex.documents.map((d) => [d.id, d]));
   const presets: VisionPreset[] = [
     ...(["observer", "sentry"] as const).map((kind) => {
       const key = `item_ward_${kind}`;
@@ -56,7 +60,8 @@ export async function readVisionPresets(meta: ActiveDatasetMeta) {
         detection: kind === "sentry" ? value(key, "true_sight_range") : 0,
       };
     }),
-    ...heroes.rows.map((h) => ({
+    ...heroes.rows.map(({ heroId, ...h }) => ({
+      search: terms.get(heroId),
       ...h,
       collisionRadius: heroAssets.get(h.key)?.collisionRadius ?? null,
       kind: "hero" as const,
