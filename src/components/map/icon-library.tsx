@@ -24,7 +24,7 @@ export function MapIconLibrary({ assets }: { assets: MapIconSet }) {
         <div className="mt-2 space-y-2">
           <p className="text-[var(--text-muted)]">
             {t(
-              "当前点位已使用对应图标；备用样式、英雄变体和界面素材可在此查看。智慧圣坛专用图暂缺。",
+              "这里可查看备用样式、英雄变体和界面素材。缺少专用图标的点位使用图层符号。",
             )}
           </p>
           <input

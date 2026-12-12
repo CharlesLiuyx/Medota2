@@ -235,9 +235,9 @@ const documentationInputs = [
 // File-backed map computation does not read the product database. store.ts and
 // app/map still read Catalog metadata and retain the normal database checks.
 const mapOnly =
-  /^(?:src\/(?:domain\/map\/|importers\/dota-map\/|components\/map\/|server\/map\/(?:packages|navigation|vision)\.ts)|src\/workers\/(?:index-maps|extract-map-vpk|extract-local-map|import-public-map|import-local-map|import-map|enrich-map-economy|sample-map-vision)\.ts|tests\/unit\/map(?:[.-]))/;
+  /^(?:src\/(?:domain\/map\/|importers\/dota-map\/|components\/map\/|presentation\/map-labels\.ts|server\/map\/(?:packages|navigation|vision|map-template)\.ts)|src\/workers\/(?:index-maps|extract-map-vpk|extract-local-map|import-public-map|import-local-map|import-map|enrich-map-economy|sample-map-vision)\.ts|tests\/unit\/map(?:[.-]))/;
 const mapScope =
-  /^(?:src\/(?:domain\/map\/|importers\/dota-map\/|components\/map\/|server\/map\/|app\/(?:api\/)?map)|src\/workers\/[^/]*map|tests\/unit\/map(?:[.-]))/;
+  /^(?:src\/(?:domain\/map\/|importers\/dota-map\/|components\/map\/|presentation\/map-labels\.ts|server\/map\/|app\/(?:api\/)?map)|src\/workers\/[^/]*map|tests\/unit\/map(?:[.-]))/;
 const unitScope =
   /(?:^src\/(?:domain\/units\.ts|importers\/dota-vpk\/unit-(?:adapter|snapshot)\.ts|server\/repositories\/units\.ts|workers\/import-unit-assets\.ts|app\/units\/|components\/unit)|unit-(?:assets|ability-icons)|tests\/unit\/unit-)/;
 const mapTests = [
@@ -692,7 +692,7 @@ export function createPlan(inputPaths, { extended = false } = {}) {
       include("catalog-assets.test.ts", "asset-route.test.ts");
     if (
       affects(
-        /map-package-assets|map-unit-bindings|package-icons|import-map-icons/,
+        /map-package-assets|map-unit-bindings|package-icons|map-template|import-map-icons/,
       )
     )
       include("map-package-assets.test.ts");

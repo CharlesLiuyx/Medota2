@@ -2,7 +2,7 @@
 import { DataTable } from "@/components/ui/data-table";
 import { gameLocale } from "@/i18n/config";
 import { useLocale } from "@/i18n/provider";
-import { mapPointLabel, campGroupLabel } from "@/presentation/map-labels";
+import { mapPointLabel, campCompositionLabel } from "@/presentation/map-labels";
 import { Message, useTranslations } from "@/i18n/provider";
 
 import { CompactSelect } from "@/components/ui/compact-select";
@@ -52,6 +52,8 @@ export function MapEconomyPanel({
   const [team, setTeam] = useState<"radiant" | "dire">("radiant");
   const [lane, setLane] = useState("mid");
   const economy = data.economy;
+  const experienceLabel = (xp: Parameters<typeof xpText>[0]) =>
+    xp ? xpText(xp) : t("待补全");
   if (!economy && data.timings?.length)
     return (
       <details className="mt-3 rounded bg-white/[0.025] p-3 text-xs text-[var(--text-secondary)]">
@@ -70,6 +72,10 @@ export function MapEconomyPanel({
             return (
               <button
                 key={c.pointId}
+                onPointerEnter={() => onHover(point)}
+                onPointerLeave={() => onHover(null)}
+                onFocus={() => onHover(point)}
+                onBlur={() => onHover(null)}
                 onClick={() => onFocus(point)}
                 className="rounded bg-white/5 p-2 text-left hover:bg-white/10"
               >
@@ -79,7 +85,7 @@ export function MapEconomyPanel({
                 <span className="text-[#d7ead5]">
                   {c.stack
                     ? t("叠 {value0}秒", { value0: c.stack.join("–") })
-                    : t("未收录")}
+                    : t("待补全")}
                 </span>
                 {c.pulls.map((p) => (
                   <span key={p.team} className="ml-2 text-[#e5c384]">
@@ -198,14 +204,14 @@ export function MapEconomyPanel({
                       </button>
                     </td>
                     <td className="text-[#e8c781]">
-                      {gold ? goldText(gold) : t("未收录")}
+                      {gold ? goldText(gold) : t("待补全")}
                     </td>
                     <td className="text-[#a6daf4]">
-                      {xpText(
+                      {experienceLabel(
                         campExperience(economy, c, time, includeChildren),
                       )}
                     </td>
-                    <td>{c.stack?.join("–") ?? t("未提供")}</td>
+                    <td>{c.stack?.join("–") ?? t("待补全")}</td>
                   </tr>
                 );
               })}
@@ -224,27 +230,36 @@ export function MapEconomyPanel({
                 values={{
                   value0: selected!.x.toFixed(1),
                   value1: selected!.y.toFixed(1),
-                  value2: selected!.z?.toFixed(1) ?? t("未知"),
+                  value2: selected!.z?.toFixed(1) ?? t("待补全"),
                 }}
               />
             </p>
             {zones.map((z) => (
               <details key={z.id} className="mt-2 rounded bg-white/5 p-2">
                 <summary className="cursor-pointer">
-                  <Message
-                    id="刷新体积 Z 轴范围：{value0}～{value1} · 查看XYZ顶点"
-                    values={{
-                      value0: z.zMin?.toFixed(1) ?? t("未知"),
-                      value1: z.zMax?.toFixed(1) ?? t("未知"),
-                    }}
-                  />
+                  {z.zMin == null && z.zMax == null ? (
+                    t("刷新区域 Z 轴范围待补全 · 查看 XY 顶点")
+                  ) : (
+                    <Message
+                      id="刷新体积 Z 轴范围：{value0}～{value1} · 查看XYZ顶点"
+                      values={{
+                        value0: z.zMin?.toFixed(1) ?? t("待补全"),
+                        value1: z.zMax?.toFixed(1) ?? t("待补全"),
+                      }}
+                    />
+                  )}
                 </summary>
                 <p className="mt-2 font-mono text-[10px]">
                   {z.worldVertices?.map((v, i) => (
                     <span key={i} className="block">
                       {v.x.toFixed(1)}, {v.y.toFixed(1)}, {v.z.toFixed(1)}
                     </span>
-                  )) ?? t("此来源只有二维边界")}
+                  )) ??
+                    z.vertices.map((v, i) => (
+                      <span className="block" key={i}>
+                        {v.x.toFixed(1)}, {v.y.toFixed(1)}
+                      </span>
+                    ))}
                 </p>
               </details>
             ))}
@@ -253,7 +268,7 @@ export function MapEconomyPanel({
                 id="叠野：每分钟 {value0}。整分钟前将野怪引出整个刷新体积。"
                 values={{
                   value0:
-                    camp.stack?.map((n) => `:${n}`).join("–") ?? t("未提供"),
+                    camp.stack?.map((n) => `:${n}`).join("–") ?? t("待补全"),
                 }}
               />
             </p>
@@ -303,18 +318,7 @@ export function MapEconomyPanel({
                   open={campGroups(economy, camp, time).length === 1}
                 >
                   <summary className="cursor-pointer">
-                    <strong>
-                      {economy.rosterBuild && !g.id.startsWith("neutralcamp")
-                        ? g.members
-                            .map(
-                              (m) =>
-                                data.unitNames?.[m.unit]?.[
-                                  gameLocale(locale)
-                                ] || economy.units[m.unit].name,
-                            )
-                            .join(" / ")
-                        : campGroupLabel(g.label, locale)}
-                    </strong>
+                    <strong>{campCompositionLabel(g, data, locale)}</strong>
                     <span className="float-right text-[#e8c781]">
                       <Message
                         id="{value0} 金 · {value1}"
@@ -327,7 +331,7 @@ export function MapEconomyPanel({
                               <Message
                                 id="{value0} 经验"
                                 values={{
-                                  value0: xpText(
+                                  value0: experienceLabel(
                                     groupExperience(
                                       economy,
                                       g,
@@ -392,7 +396,7 @@ export function MapEconomyPanel({
                           </td>
                           <td>
                             {unitExperience(economy, m.unit, time) ??
-                              t("未收录")}
+                              t("待补全")}
                           </td>
                         </tr>
                       ))}
@@ -510,7 +514,7 @@ export function MapEconomyPanel({
             <Message
               id="{value0} 经验"
               values={{
-                value0: wave.xp ?? t("未收录"),
+                value0: wave.xp ?? t("待补全"),
               }}
             />
           </strong>
@@ -532,7 +536,7 @@ export function MapEconomyPanel({
                 <td>×{r.count}</td>
                 <td>{goldText(r.direct)}</td>
                 <td>{goldText(r.total)}</td>
-                <td>{r.totalXp ?? t("未收录")}</td>
+                <td>{r.totalXp ?? t("待补全")}</td>
               </tr>
             ))}
           </tbody>

@@ -8,6 +8,7 @@ export type MapIcon = {
   height: number;
 };
 export type MapIconSet = {
+  templatePatch?: string;
   bundleVersion: string;
   icons: MapIcon[];
   points: Record<string, string>;

@@ -43,6 +43,61 @@ test("map: public layers, estimates and terrain across the release menu", async 
     }
     if (release.patch === "7.41e")
       await expect(page.getByText(/营地拉野与叠野时间/)).toContainText("28");
+    const campLayer = page
+      .locator("label")
+      .filter({ hasText: "野怪营地" })
+      .locator("img");
+    await expect(campLayer).toHaveAttribute(
+      "src",
+      /\/map\/icons\/minimap_creepcamp_mid\?v=[0-9a-f]{64}$/,
+    );
+    const timings = page.locator("details").filter({
+      has: page.locator("summary").filter({ hasText: "营地拉野与叠野时间" }),
+    });
+    if (release.patch === "7.41e") await timings.locator("summary").click();
+    const target =
+      release.patch === "7.41e"
+        ? timings.getByRole("button").filter({ hasText: /拉 / })
+        : page.locator("table tbody button");
+    await target.first().click();
+    await page.getByRole("button", { name: "关闭点位详情" }).click();
+    await canvas.scrollIntoViewIfNeeded();
+    const rect = (await canvas.boundingBox())!;
+    const x = rect.x + rect.width / 2,
+      y = rect.y + rect.height / 2;
+    await page.mouse.move(x, y);
+    const card = page
+      .getByRole("complementary", { name: "选中对象属性与操作" })
+      .getByRole("region", { name: "营地组合详情" });
+    await expect(card).toContainText(/叠野.*:\d+/);
+    await expect(card).toContainText("生成点 X");
+    if (release.patch === "7.41e") {
+      await expect(card).toContainText(/拉野：:\d+/);
+      await expect(card).toContainText("野怪组合待补全");
+      await expect(card).toContainText("金币 待补全");
+    } else {
+      await expect(card).toContainText(/金币 \d+/);
+      await expect(card).toContainText(/经验 \d+/);
+      await expect(card).toContainText("×");
+    }
+    if (release.patch === "7.41f")
+      await expect(card).not.toContainText("待补全");
+    else {
+      await expect(card).toContainText("刷新区域 Z 轴范围待补全");
+      await expect(card).toContainText("点击营地");
+      await expect(card.getByRole("link")).toHaveCount(0);
+      await page.mouse.click(x, y);
+      await page.mouse.move(5, 5);
+      const link = card.getByRole("link", { name: /charlesliu@one2x.ai/ });
+      await expect(link).toBeVisible();
+      const url = new URL((await link.getAttribute("href"))!);
+      expect(url.protocol).toBe("mailto:");
+      expect(url.pathname).toBe("charlesliu@one2x.ai");
+      expect(url.searchParams.get("subject")).toContain(release.patch);
+      expect(url.searchParams.get("body")).toMatch(
+        /neutralcamp_.*\s+X -?\d+.*Y -?\d+.*\s+待补全项目 .*生成点高度/,
+      );
+    }
     await page.setViewportSize({ width: 390, height: 844 });
     expect(
       await page.evaluate(
@@ -52,4 +107,76 @@ test("map: public layers, estimates and terrain across the release menu", async 
     await page.setViewportSize({ width: 1400, height: 900 });
   }
   expect(errors).toEqual([]);
+});
+
+test("map: switching from 7.41f to 7.42a keeps the same Ancient and map artwork", async ({
+  page,
+  request,
+}, testInfo) => {
+  const index = await (await request.get("/api/releases")).json();
+  const find = (patch: string) =>
+    index.releases.find(
+      (r: { patch: string; mapId: string | null }) =>
+        r.patch === patch && r.mapId,
+    );
+  const reference = find("7.41f"),
+    next = find("7.42a");
+  test.skip(!reference || !next, "Both maps are required to compare artwork.");
+  // Only count images drawn into a background that actually reached the visible canvas.
+  await page.addInitScript(() => {
+    const artwork = new WeakMap<HTMLCanvasElement, Set<string>>();
+    const prototype = CanvasRenderingContext2D.prototype;
+    prototype.drawImage = new Proxy(prototype.drawImage, {
+      apply(draw, ctx: CanvasRenderingContext2D, args) {
+        const result = Reflect.apply(draw, ctx, args);
+        const image = args[0];
+        if (
+          image instanceof HTMLImageElement &&
+          image.src.includes("/map/icons/")
+        ) {
+          let urls = artwork.get(ctx.canvas);
+          if (!urls) artwork.set(ctx.canvas, (urls = new Set()));
+          urls.add(image.src);
+        } else if (image instanceof HTMLCanvasElement) {
+          const urls = artwork.get(image);
+          if (urls)
+            ctx.canvas.dataset.paintedIcons = JSON.stringify([...urls].sort());
+        }
+        return result;
+      },
+    });
+  });
+  await page.goto(
+    "/map?lang=zh-CN&release=" + encodeURIComponent(reference.id),
+  );
+  const canvas = page.locator("canvas").first();
+  const capture = async (patch: string) => {
+    await expect(canvas).toHaveAttribute("data-background-ready", "true");
+    const legend = page.locator("aside label img");
+    await expect(legend).toHaveCount(13);
+    const layers = await legend.evaluateAll((images) =>
+      images.map((img) => (img as HTMLImageElement).src),
+    );
+    const ancient = layers.find((url) =>
+      url.includes("/map/icons/minimap_ancient?v="),
+    );
+    expect(ancient).toBeTruthy();
+    const painted: string[] = JSON.parse(
+      (await canvas.getAttribute("data-painted-icons")) ?? "[]",
+    );
+    expect(painted).toContain(ancient);
+    expect(painted).toHaveLength(20);
+    await page.screenshot({
+      path: testInfo.outputPath("map-" + patch + ".png"),
+    });
+    return { layers, painted };
+  };
+  const baseline = await capture("7.41f");
+  await page.getByRole("combobox", { name: "全局版本", exact: true }).click();
+  await page.getByRole("option", { name: next.label, exact: true }).click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("release") === next.id,
+  );
+  await expect(page.getByText(/图标沿用 7\.41f/)).toBeAttached();
+  expect(await capture("7.42a")).toEqual(baseline);
 });

@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
+import { templateKey } from "@/server/map/map-template";
+import { templateCampTitle } from "@/importers/dota-map/economy";
+import type { MapPoint, MapPackage } from "@/domain/map/schema";
 import manifest from "@/data/map/package-icons.v1.json";
 import { canonicalJsonSha256 } from "@/lib/hash";
 import { supplementUnitBindings } from "@/server/assets/map-unit-bindings";
 import {
   mapPackageIcons,
+  mapDisplayIcons,
   nativeHeroIconUrl,
   readMapPackageIcon,
 } from "@/server/map/package-icons";
@@ -95,5 +99,114 @@ describe("reviewed v3 map artwork", () => {
     });
     expect(result[4]).toBe(previous[4]);
     expect(supplementUnitBindings(result, icons)).toEqual(result);
+  });
+});
+
+describe("7.41f display template", () => {
+  const point: MapPoint = {
+    id: "different-id",
+    kind: "camp",
+    label: "camp",
+    x: 0,
+    y: 0,
+    z: null,
+    team: "unknown",
+    sourceClass: "npc_dota_neutral_spawner",
+    sourcePath: "example",
+    properties: { neutralType: "1" },
+  };
+  const layout = { lanes: [], shops: [] };
+  it("matches semantic variants, never IDs, ordering or an unknown tier", () => {
+    for (const [tier, suffix] of ["", "_mid", "_big", "_ancient"].entries()) {
+      for (const prop of ["neutraltype", "neutralType"])
+        expect(
+          templateKey(
+            { ...point, properties: { [prop]: String(tier) } },
+            layout,
+          ),
+        ).toBe("minimap_creepcamp" + suffix);
+    }
+    expect(
+      templateKey({ ...point, properties: { neutralType: "4" } }, layout),
+    ).toBeUndefined();
+    expect(
+      templateKey({ ...point, sourceClass: "new_spawner" }, layout),
+    ).toBeUndefined();
+    const shop = {
+      ...point,
+      kind: "shop",
+      sourceClass: "ent_dota_shop",
+      properties: {},
+    } as const;
+    const area = {
+      shopType: "2",
+      points: [
+        { x: -2, y: -1 },
+        { x: 2, y: -1 },
+        { x: 0, y: 2 },
+      ],
+    };
+    expect(templateKey(shop, { ...layout, shops: [area] })).toBe(
+      "minimap_secretshop",
+    );
+    expect(
+      templateKey(shop, {
+        ...layout,
+        shops: [area, { ...area, shopType: "0" }],
+      }),
+    ).toBeUndefined();
+    const tower = {
+      ...point,
+      kind: "tower",
+      sourceClass: "npc_dota_tower",
+      properties: { subType: "tower1" },
+    } as const;
+    expect(templateKey(tower, layout)).toBeUndefined();
+    const lanes = (["top", "mid", "bot"] as const).map((lane, i) => ({
+      id: lane,
+      team: "dire" as const,
+      lane,
+      vertices: [
+        { x: -1, y: i - 1 },
+        { x: 1, y: i - 1 },
+      ],
+    }));
+    expect(templateKey(tower, { ...layout, lanes })).toBe("minimap_tower45");
+    expect(templateKey({ ...tower, y: 1 }, { ...layout, lanes })).toBe(
+      "minimap_tower90",
+    );
+  });
+  it("keeps current point IDs and falls back on a missing or mismatched asset", async () => {
+    const asset = manifest.assets.find(
+      (a) => a.key === "minimap_creepcamp_mid",
+    )!;
+    const map = {
+      provenance: { client_version: null },
+      points: [point],
+    } as MapPackage;
+    for (const valid of [false, true]) {
+      db.query.mockResolvedValueOnce({
+        rows: [
+          { key: asset.key, hash: valid ? asset.objectSha256 : "0".repeat(64) },
+        ],
+      });
+      const result = await mapDisplayIcons("", map, "new");
+      expect(result.templatePatch).toBe("7.41f");
+      expect(result.points).toEqual(valid ? { [point.id]: asset.key } : {});
+      expect(result.missing).toEqual(valid ? [] : [point.id]);
+    }
+  });
+  it("uses a short title only for a matching composition", () => {
+    const group = {
+      id: "changed",
+      tier: 0,
+      spawnType: 9,
+      label: "",
+      members: [{ unit: "npc_dota_neutral_gnoll_assassin", count: 3 }],
+      children: [],
+    };
+    expect(templateCampTitle(group)).toBe("豺狼人");
+    group.members[0].count = 2;
+    expect(templateCampTitle(group)).toBeUndefined();
   });
 });

@@ -244,6 +244,20 @@ const ROSTERS: [number, number, string, [string, number][]][] = [
     ],
   ],
 ];
+// SpawnType indexes change between patches. Match titles by actual composition.
+export function templateCampTitle(group: CreepGroup) {
+  return ROSTERS.find(
+    ([tier, , , members]) =>
+      tier === group.tier &&
+      members.length === group.members.length &&
+      members.every(([key, count]) =>
+        group.members.some(
+          (m) => m.unit === "npc_dota_neutral_" + key && m.count === count,
+        ),
+      ),
+  )?.[2];
+}
+
 export function adaptEconomy(
   map: MapPackage,
   unitText: string,

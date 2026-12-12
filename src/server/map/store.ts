@@ -7,9 +7,10 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { VISION_SCENE_FORMAT } from "@/domain/map/vision";
 import { readVisionPresets } from "./vision-presets";
-import { mapPackageIcons } from "./package-icons";
+import { mapDisplayIcons } from "./package-icons";
 import { readRoutingData } from "./navigation";
 import { loadLocalEnv } from "@/config/env";
+import { templateCampTitle } from "@/importers/dota-map/economy";
 import { parseOverview } from "@/importers/dota-map/adapter";
 import { getCatalogMeta } from "@/server/repositories/heroes";
 import { getGameplayVersion } from "@/server/services/gameplay-version";
@@ -85,6 +86,7 @@ export async function getMapPageData(id?: string, catalogId?: string | null) {
             ]),
           )
         : undefined;
+      const mapIcons = await mapDisplayIcons(pkg.root, pkg.map, pkg.revision);
       const assetUrl = (name: string) =>
         `/map/assets/${name}?v=${pkg.revision}${pkg.id ? `&version=${encodeURIComponent(pkg.id)}` : ""}`;
       return {
@@ -95,16 +97,28 @@ export async function getMapPageData(id?: string, catalogId?: string | null) {
         catalogPatch,
         catalogClient: meta?.clientVersion ?? null,
         data: {
-          mapIcons: mapPackageIcons(
-            pkg.map.provenance.client_version,
-            pkg.revision,
-          ),
-          visionPresets: meta ? await readVisionPresets(meta) : undefined,
+          mapVersion:
+            pkg.map.provenance.public_source?.patch ??
+            pkg.id ??
+            pkg.map.provenance.client_version ??
+            pkg.revision.slice(0, 12),
+          mapIcons,
+          visionPresets: meta
+            ? await readVisionPresets(meta, mapIcons)
+            : undefined,
           visionResource: {
             url: `/api/map/vision?${new URLSearchParams({ version: pkg.id ?? "", revision: pkg.revision, format: VISION_SCENE_FORMAT })}`,
             datasetRevision: pkg.revision,
           },
           unitNames,
+          campTitles: pkg.map.economy?.rosterBuild
+            ? Object.fromEntries(
+                pkg.map.economy.groups.flatMap((group) => {
+                  const title = templateCampTitle(group);
+                  return title ? [[group.id, title]] : [];
+                }),
+              )
+            : undefined,
           routing,
           watcherRules,
           visions,
@@ -119,6 +133,8 @@ export async function getMapPageData(id?: string, catalogId?: string | null) {
           points: pkg.map.points.map((point) => ({
             ...point,
             properties: {
+              subType: point.properties.subType ?? "",
+              mapunitname: point.properties.mapunitname ?? "",
               targetname: point.properties.targetname ?? "",
               volumename:
                 point.properties.volumename ??

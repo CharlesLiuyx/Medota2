@@ -1,6 +1,7 @@
 import "server-only";
 import { getHeroSearchIndex } from "@/server/services/catalog-search";
 import { getHeroMapAssets } from "@/server/repositories/hero-map-assets";
+import type { MapIconSet } from "@/domain/map/icons";
 import { heroMinimapUrl } from "./hero-icons";
 import { packageIconUrl, hasNativeMapIcons } from "./package-icons";
 import type { ActiveDatasetMeta } from "@/server/repositories/heroes";
@@ -9,7 +10,13 @@ import { getItemOverview } from "@/server/repositories/items";
 import type { VisionPreset } from "@/domain/map/vision-sources";
 
 /** Selected Release Catalog and its asset heads; never fall back to active head. */
-export async function readVisionPresets(meta: ActiveDatasetMeta) {
+export async function readVisionPresets(
+  meta: ActiveDatasetMeta,
+  icons?: MapIconSet,
+) {
+  const template = new Map(
+    icons?.templatePatch ? icons.icons.map((i) => [i.key, i.url]) : [],
+  );
   const db = await getWebDatabase();
   const [heroes, items, heroAssets, heroIndex] = await Promise.all([
     db.query<{
@@ -40,6 +47,9 @@ export async function readVisionPresets(meta: ActiveDatasetMeta) {
   const presets: VisionPreset[] = [
     ...(["observer", "sentry"] as const).map((kind) => {
       const key = `item_ward_${kind}`;
+      const ward = hasNativeMapIcons(meta)
+        ? packageIconUrl(`devilesk_ward_${kind}`)
+        : template.get(`devilesk_ward_${kind}`);
       const radius = value(
         key,
         kind === "observer" ? "vision_range_tooltip" : "vision_range",
@@ -49,12 +59,12 @@ export async function readVisionPresets(meta: ActiveDatasetMeta) {
         kind,
         zhName: kind === "observer" ? "侦查守卫" : "岗哨守卫",
         enName: kind === "observer" ? "Observer Ward" : "Sentry Ward",
-        imageUrl: hasNativeMapIcons(meta)
-          ? packageIconUrl(`devilesk_ward_${kind}`)
-          : items.imageVersion
+        imageUrl:
+          ward ??
+          (items.imageVersion
             ? `/valve-assets/item/${key}?v=${items.imageVersion}`
-            : null,
-        imageAnchor: hasNativeMapIcons(meta) ? ([0.5, 1] as const) : undefined,
+            : null),
+        imageAnchor: ward ? ([0.5, 1] as const) : undefined,
         day: radius,
         night: radius,
         detection: kind === "sentry" ? value(key, "true_sight_range") : 0,
@@ -73,7 +83,10 @@ export async function readVisionPresets(meta: ActiveDatasetMeta) {
           ? Number(h.baseMovementSpeed)
           : null,
       detection: 0,
-      imageUrl: heroAssets.get(h.key)?.imageUrl ?? heroMinimapUrl(meta, h.key),
+      imageUrl:
+        template.get(`minimap_heroicon_${h.key}`) ??
+        heroAssets.get(h.key)?.imageUrl ??
+        heroMinimapUrl(meta, h.key),
     })),
   ];
   return {

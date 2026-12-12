@@ -32,6 +32,7 @@ import { ShortcutKey } from "./shortcut-key";
 import { TerrainLegend } from "./terrain-legend";
 import { MapIconLibrary } from "./icon-library";
 import { MapEconomyPanel } from "./economy-panel";
+import { MapGaps } from "./map-gaps";
 import { CampHoverCard } from "./camp-hover-card";
 import { RoutePanel, useRoutePlanner } from "./route-planner";
 import { createPinchAcceleration, wheelPixels } from "@/domain/map/gestures";
@@ -369,13 +370,22 @@ export function MapViewer({
       MapLayer,
       NonNullable<MapViewData["mapIcons"]>["icons"][number]
     >();
+    const preferred: Partial<Record<MapLayer, string>> = {
+      camp: "minimap_creepcamp_mid",
+      tower: "minimap_tower90",
+      barracks: "minimap_racks45",
+      shop: "minimap_shop",
+      boss: "minimap_roshancamp",
+      rune: "minimap_rune_bounty",
+    };
     const assets = new Map(
       data.mapIcons?.icons.map((icon) => [icon.key, icon]),
     );
     for (const point of data.points) {
       const key = data.mapIcons?.points[point.id];
       const icon = key ? assets.get(key) : undefined;
-      if (icon && !result.has(point.kind)) result.set(point.kind, icon);
+      if (icon && (!result.has(point.kind) || key === preferred[point.kind]))
+        result.set(point.kind, icon);
     }
     return result;
   }, [data]);
@@ -451,49 +461,45 @@ export function MapViewer({
   const campLabels = useMemo(
     () =>
       new Map(
-        (data.economy?.camps ?? data.timings ?? []).map((camp) => {
-          const full = data.economy?.camps.find(
-            (c) => c.pointId === camp.pointId,
-          );
-          const gold =
-            full && data.economy
-              ? campGold(data.economy, full, time, includeChildren)
-              : null;
-          return [
-            camp.pointId,
-            {
-              gold: gold ? goldText(gold) : null,
-              xp:
-                data.economy && full
-                  ? t(
-                      xpText(
-                        campExperience(
-                          data.economy,
-                          full,
-                          time,
-                          includeChildren,
-                        ),
-                      ),
-                    )
-                  : t("未收录"),
-              timing: [
-                camp.stack
-                  ? t("叠 {value0}秒", {
-                      value0: camp.stack.join("–"),
-                    })
-                  : "",
-                ...camp.pulls.map((p) =>
-                  t("{value0}拉 {value1}秒", {
-                    value0: p.team === "radiant" ? t("天") : t("夜"),
-                    value1: p.windows.map((w) => w.join("–")).join("/"),
-                  }),
-                ),
-              ].filter(Boolean),
-            },
-          ];
-        }),
+        data.points
+          .filter((p) => p.kind === "camp")
+          .map((point) => {
+            const full = data.economy?.camps.find(
+              (c) => c.pointId === point.id,
+            );
+            const camp =
+              full ?? data.timings?.find((c) => c.pointId === point.id);
+            const experience =
+              full && data.economy
+                ? campExperience(data.economy, full, time, includeChildren)
+                : null;
+            const gold =
+              full && data.economy
+                ? campGold(data.economy, full, time, includeChildren)
+                : null;
+            return [
+              point.id,
+              {
+                gold: gold ? goldText(gold) : null,
+                xp: experience ? xpText(experience) : null,
+                timing: [
+                  camp?.stack
+                    ? t("叠 {value0}秒", {
+                        value0: camp.stack.join("–"),
+                      })
+                    : t("叠野时间待补全"),
+                  ...(camp?.pulls ?? []).map((p) =>
+                    t("{value0}拉 {value1}秒", {
+                      value0: p.team === "radiant" ? t("天") : t("夜"),
+                      value1: p.windows.map((w) => w.join("–")).join("/"),
+                    }),
+                  ),
+                ].filter(Boolean),
+              },
+            ];
+          }),
       ),
-    [data.economy, data.timings, time, includeChildren, t],
+    [data.points, data.economy, data.timings, time, includeChildren, t],
   );
   const drawState = useMemo(
     () => ({
@@ -1101,20 +1107,19 @@ export function MapViewer({
             step: -16,
           },
           {
-            rows: !data.economy
-              ? []
-              : [
-                  {
-                    text: labels.gold ?? t("未收录"),
-                    color: "#f0cd86",
-                    visible: showGold,
-                  },
-                  {
-                    text: t("经验 {value0}", { value0: labels.xp }),
-                    color: "#a6daf4",
-                    visible: showExperience,
-                  },
-                ],
+            rows: [
+              {
+                text:
+                  labels.gold ?? t("金币 {value0}", { value0: t("待补全") }),
+                color: "#f0cd86",
+                visible: showGold,
+              },
+              {
+                text: t("经验 {value0}", { value0: labels.xp ?? t("待补全") }),
+                color: "#a6daf4",
+                visible: showExperience,
+              },
+            ],
             y: Math.max(bottom + 10, screen(point).y + 39),
             step: 16,
           },
@@ -2365,9 +2370,6 @@ export function MapViewer({
       )),
     [visible, focusPoint, hoverPoint, locale],
   );
-  const hoveredCamp = data.economy?.camps.find(
-    (c) => c.pointId === hovered?.id,
-  );
   const hoveredCampLabels = campLabels.get(hovered?.id ?? "");
   const lanePreviews =
     showLanes && !planner.enabled
@@ -2729,16 +2731,16 @@ export function MapViewer({
                       value3: hovered!.kind === "camp" ? t("Z 轴") : "Z",
                       value4:
                         hovered!.z === null
-                          ? t("未知")
+                          ? t("待补全")
                           : Math.round(hovered!.z),
                     })}
-                    {hoveredCamp && data.economy && (
+                    {hoveredCampLabels && (
                       <p className="truncate">
                         <span className="text-[#e8c781]">
                           <Message
                             id="金币 {value0}"
                             values={{
-                              value0: hoveredCampLabels?.gold ?? t("未收录"),
+                              value0: hoveredCampLabels.gold ?? t("待补全"),
                             }}
                           />
                         </span>
@@ -2746,7 +2748,7 @@ export function MapViewer({
                           <Message
                             id="经验 {value0}"
                             values={{
-                              value0: hoveredCampLabels?.xp ?? t("未收录"),
+                              value0: hoveredCampLabels.xp ?? t("待补全"),
                             }}
                           />
                         </span>
@@ -2967,7 +2969,8 @@ export function MapViewer({
                   time={time}
                   includeChildren={includeChildren}
                   gold={hoveredCampLabels?.gold ?? null}
-                  xp={hoveredCampLabels?.xp ?? t("未收录")}
+                  preview
+                  xp={hoveredCampLabels?.xp ?? null}
                 />
               </div>
             )}
@@ -3110,7 +3113,7 @@ export function MapViewer({
                       : t("阵营未提供")}{" "}
                 ·{" "}
                 {selected.z === null
-                  ? t("高度未提供")
+                  ? t("高度待补全")
                   : t("高度 {value0}", {
                       value0: Math.round(selected.z),
                     })}
@@ -3118,6 +3121,9 @@ export function MapViewer({
               <p className="mt-1 font-mono text-[10px]">
                 {Math.round(selected.x)}, {Math.round(selected.y)}
               </p>
+              {selected.kind !== "camp" && (
+                <MapGaps data={data} point={selected} />
+              )}
               {selected.kind === "barracks" && (
                 <p
                   className={`mt-2 ${barracksDestroyed(selected, barracks) ? "text-[#ef8a83]" : "text-[var(--text-muted)]"}`}
@@ -3142,7 +3148,7 @@ export function MapViewer({
                     time={time}
                     includeChildren={includeChildren}
                     gold={campLabels.get(selected.id)?.gold ?? null}
-                    xp={campLabels.get(selected.id)?.xp ?? t("未收录")}
+                    xp={campLabels.get(selected.id)?.xp ?? null}
                   />
                 </div>
               )}
@@ -3348,7 +3354,16 @@ export function MapViewer({
           {t("部分地图图标加载失败，请刷新重试。")}
         </p>
       )}
-      {data.mapIcons && <MapIconLibrary assets={data.mapIcons} />}
+      {data.mapIcons?.templatePatch && (
+        <p className="mt-3 text-xs text-[var(--text-muted)]">
+          {t("图标沿用 {version} 的样式，位置与数值以当前地图为准。", {
+            version: data.mapIcons.templatePatch,
+          })}
+        </p>
+      )}
+      {!!data.mapIcons?.icons.length && (
+        <MapIconLibrary assets={data.mapIcons} />
+      )}
       <p className="mt-2 text-[10px] text-[var(--text-muted)]">
         <Message
           id="键盘：方向键平移，＋ / − 缩放，0 复位，Esc 清除选择。{value0}"

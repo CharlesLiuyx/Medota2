@@ -1,4 +1,6 @@
 import "server-only";
+import type { MapPackage } from "@/domain/map/schema";
+import { templateKey, templateLayout } from "./map-template";
 import manifest from "@/data/map/package-icons.v1.json";
 import { MAP_ICON_PROVIDER, type MapIconSet } from "@/domain/map/icons";
 import { getWebDatabase } from "@/server/db/client";
@@ -32,6 +34,9 @@ export function mapPackageIcons(
     revision !== manifest.mapRevision
   )
     return undefined;
+  return { ...artwork(), points: manifest.points, missing: manifest.missing };
+}
+function artwork() {
   return {
     bundleVersion: manifest.bundleVersion,
     icons: manifest.assets.map((a) => ({
@@ -42,8 +47,49 @@ export function mapPackageIcons(
       width: a.width,
       height: a.height,
     })),
-    points: manifest.points,
-    missing: manifest.missing,
+  };
+}
+export async function mapDisplayIcons(
+  root: string,
+  map: MapPackage,
+  revision: string,
+): Promise<MapIconSet> {
+  const native = mapPackageIcons(map.provenance.client_version, revision);
+  if (native) return native;
+  const layout = await templateLayout(root, map);
+  const available = new Set<string>();
+  try {
+    const db = await getWebDatabase();
+    const result = await db.query<{ key: string; hash: string }>(
+      `SELECT o.metadata->>'map_icon_key' AS key, o.object_sha256 AS hash
+      FROM asset_objects o WHERE o.provider_version=$1 AND EXISTS (
+        SELECT 1 FROM asset_variants v JOIN asset_blobs b ON b.content_sha256=v.blob_sha256
+        WHERE v.asset_object_id=o.id)`,
+      [MAP_ICON_PROVIDER],
+    );
+    for (const { key, hash } of result.rows)
+      if (byKey.get(key)?.objectSha256 === hash) available.add(key);
+  } catch (error) {
+    console.warn(
+      "Map icon template unavailable",
+      error instanceof Error ? error.name : "database",
+    );
+  }
+  const assets = artwork();
+  const points: Record<string, string> = {},
+    missing: string[] = [];
+  for (const p of map.points) {
+    if (p.kind === "tree") continue;
+    const key = templateKey(p, layout);
+    if (key && available.has(key)) points[p.id] = key;
+    else if (key || p.kind !== "other") missing.push(p.id);
+  }
+  return {
+    ...assets,
+    templatePatch: "7.41f",
+    icons: assets.icons.filter((i) => available.has(i.key)),
+    points,
+    missing,
   };
 }
 export async function readMapPackageIcon(

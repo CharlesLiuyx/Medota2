@@ -255,6 +255,7 @@ export const mapPackageSchema = z
   });
 export type MapPackage = z.infer<typeof mapPackageSchema>;
 export type MapViewData = {
+  mapVersion?: string;
   mapIcons?: import("./icons").MapIconSet;
   visionPresets?: {
     catalogId: string;
@@ -267,6 +268,7 @@ export type MapViewData = {
     scene: import("./vision").VisionScene;
     datasetRevision: string;
   };
+  campTitles?: Record<string, string>;
   unitNames?: Record<string, { "zh-CN": string; en: string }>;
   visions?: Record<
     string,
