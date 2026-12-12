@@ -29,7 +29,14 @@ export default defineConfig({
     ["list"],
     ["html", { open: "never", outputFolder: `${artifacts}/report` }],
   ],
-  use: { baseURL, trace: "retain-on-failure", screenshot: "only-on-failure" },
+  use: {
+    baseURL,
+    // Keep DOM snapshots and the failure screenshot without recording a filmstrip.
+    trace: process.env.CI
+      ? "retain-on-failure"
+      : { mode: "retain-on-first-failure", screenshots: false },
+    screenshot: "only-on-failure",
+  },
   webServer:
     shared || process.env.MEDOTA2_FIXTURE_BROWSER_BATCH === "1"
       ? undefined

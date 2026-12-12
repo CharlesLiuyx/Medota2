@@ -48,11 +48,17 @@ const policySchema = z
   })
   .strict();
 export type StoragePolicy = z.infer<typeof policySchema>;
-export type StorageScope = "releases" | "tests" | "data-sync";
+export const storageScopes = [
+  "releases",
+  "tests",
+  "data-sync",
+  "build-cache",
+] as const;
+export type StorageScope = (typeof storageScopes)[number];
 export const defaultStoragePolicy = policySchema.parse({});
 export interface StorageAction {
   path: string;
-  kind: "directory" | "duplicate-trace";
+  kind: "directory" | "duplicate-trace" | "duplicate-screenshot";
   reason: string;
   bytes: number;
   retained?: string;
@@ -149,8 +155,8 @@ const terminal = new Set(["passed", "failed", "stale", "interrupted"]);
 const attachments = ["report", "test-results", "playwright"];
 const safeDirectory =
   /^(?:\.next-release\/cache|\.medota2\/releases\/[a-f0-9]{64}|\.medota2\/shared-tests\/runs\/\d+-[a-f0-9-]+\/(?:report|test-results|playwright)|\.medota2\/test-runs\/(?:integration|e2e|verify)-[a-z0-9-]+\/(?:artifacts|next))$/;
-const safeTrace =
-  /^\.medota2\/(?:shared-tests\/runs\/\d+-[a-f0-9-]+|test-runs\/(?:integration|e2e|verify)-[a-z0-9-]+)\/(?:test-results|artifacts\/test-results)\/.+\.zip$/;
+const safeAttachment =
+  /^\.medota2\/(?:shared-tests\/runs\/\d+-[a-f0-9-]+|test-runs\/(?:integration|e2e|verify)-[a-z0-9-]+)\/((?:artifacts\/)?(?:playwright\/)?)test-results\/.+\.(zip|png)$/;
 
 /** Caller holds test-database and has destroyed and unlinked this exact lease. */
 export async function removeRetiredTestBuild(
@@ -190,21 +196,42 @@ export async function removeRetiredTestBuild(
   );
 }
 
-/** Caller holds workbench lock and has awaited all owned Web processes exiting. */
+/** Caller holds workbench lock and has no owned Web processes. */
 export async function trimStoppedDevelopmentCache(
   root = process.cwd(),
 ): Promise<void> {
   const path = ".next";
-  if (!(await exists(root, path)) || (await exists(root, `${path}/.keep`)))
-    return;
-  const owner = await readJson<{ pid: number }>(
-    await managedStoragePath(root, ".medota2/development/owner.json"),
-  );
-  // The owning supervisor can be alive during stop; its caller has awaited Web exit.
-  if (owner && owner.pid !== process.pid && processAlive(owner.pid))
-    throw new Error("Another workbench owns the development cache.");
+  if (!(await exists(root, path))) return;
+  async function canTrim() {
+    if (await exists(root, ".next/.keep")) return false;
+    const owner = await readJson<{ pid: number }>(
+      await managedStoragePath(root, ".medota2/development/owner.json"),
+    );
+    if (owner && owner.pid !== process.pid && processAlive(owner.pid))
+      throw new Error("Another workbench owns the development cache.");
+    // A previous supervisor may have died while Next was still running.
+    for (const lock of [".next/dev/lock", ".next/lock"]) {
+      if (!(await exists(root, lock))) continue;
+      const active = await readJson<{ pid: number }>(
+        await managedStoragePath(root, lock),
+      );
+      if (
+        !active ||
+        !Number.isSafeInteger(active.pid) ||
+        active.pid <= 0 ||
+        processAlive(active.pid)
+      )
+        return false;
+    }
+    return true;
+  }
+  if (!(await canTrim())) return;
   const bytes = await treeBytes(root, path);
-  if (bytes <= (await readStoragePolicy(root)).developmentCacheMaxBytes) return;
+  if (
+    bytes <= (await readStoragePolicy(root)).developmentCacheMaxBytes ||
+    !(await canTrim())
+  )
+    return;
   await rm(await managedStoragePath(root, path), { recursive: true });
   await writeJson(
     await managedStoragePath(
@@ -218,6 +245,62 @@ export async function trimStoppedDevelopmentCache(
       reason: "已停止的开发编译缓存超过容量预算",
     },
   );
+}
+
+// Each Playwright reporter owns its own test-results and report/data pair.
+async function duplicateAttachments(
+  root: string,
+  base: string,
+): Promise<StorageAction[]> {
+  const actions: StorageAction[] = [];
+  const result = base + "/test-results";
+  const report = base + "/report/data";
+  if (!(await exists(root, result)) || !(await exists(root, report)))
+    return actions;
+  const copies = new Map<number, string[]>();
+  for (const name of await readdir(await managedStoragePath(root, report))) {
+    if (!/\.(zip|png)$/.test(name)) continue;
+    const path = `${report}/${name}`,
+      size = (await lstat(await managedStoragePath(root, path))).size;
+    copies.set(size, [...(copies.get(size) ?? []), path]);
+  }
+  async function visit(path: string): Promise<void> {
+    for (const name of await readdir(await managedStoragePath(root, path), {
+      withFileTypes: true,
+    })) {
+      const file = `${path}/${name.name}`;
+      if (name.isSymbolicLink())
+        throw new Error(`Storage cleanup refuses links: ${file}`);
+      if (name.isDirectory()) await visit(file);
+      else if (name.isFile() && /\.(zip|png)$/.test(name.name)) {
+        const size = (await lstat(await managedStoragePath(root, file))).size;
+        const candidates = copies.get(size) ?? [];
+        if (!candidates.length) continue;
+        const hash = await digest(root, file);
+        for (const retained of candidates)
+          if (
+            retained.slice(-4) === file.slice(-4) &&
+            hash === (await digest(root, retained))
+          ) {
+            if (!safeAttachment.test(file))
+              throw new Error(`Unsupported attachment path: ${file}`);
+            actions.push({
+              path: file,
+              kind: file.endsWith(".zip")
+                ? "duplicate-trace"
+                : "duplicate-screenshot",
+              reason: "完整HTML报告保留相同附件",
+              bytes: size,
+              retained,
+              sha256: hash,
+            });
+            break;
+          }
+      }
+    }
+  }
+  if (copies.size) await visit(result);
+  return actions;
 }
 
 export async function buildStoragePlan(
@@ -251,17 +334,30 @@ export async function buildStoragePlan(
         bytes: await treeBytes(root, path),
       });
   }
-  if (!options.scope || options.scope === "releases") {
-    if (
-      (await exists(root, ".next-release/cache")) &&
-      !(await pinned(".next-release")) &&
-      !(await pinned(".next-release/cache")) &&
-      (await treeBytes(root, ".next-release/cache")) > policy.buildCacheMaxBytes
-    )
-      await add(
-        ".next-release/cache",
-        "正式构建编译缓存超过容量预算；已持release锁",
-      );
+  const releases = !options.scope || options.scope === "releases";
+  const cacheOnly = options.scope === "build-cache";
+  if (releases || cacheOnly) {
+    const path = ".next-release/cache";
+    if (await exists(root, path)) {
+      if ((await pinned(".next-release")) || (await pinned(path)))
+        plan.retained.push({ path, reason: "固定保留" });
+      else if (await exists(root, ".next-release/lock"))
+        plan.retained.push({ path, reason: "Next 构建锁仍在" });
+      else {
+        const bytes = await treeBytes(root, path);
+        if (cacheOnly || bytes > policy.buildCacheMaxBytes)
+          plan.actions.push({
+            path,
+            bytes,
+            kind: "directory",
+            reason: cacheOnly
+              ? "手动清理正式构建缓存"
+              : "正式构建编译缓存超过容量预算",
+          });
+      }
+    }
+  }
+  if (releases) {
     const records: RecordEntry[] = [];
     for (const path of await directories(root, ".medota2/releases")) {
       if (!/^[a-f0-9]{64}$/.test(path.split("/").at(-1)!)) continue;
@@ -380,79 +476,56 @@ export async function buildStoragePlan(
     let retainedBytes = 0;
     for (const entry of records) {
       const isolated = entry.path.startsWith(".medota2/test-runs/");
-      const folders = isolated ? ["artifacts", "next"] : attachments;
+      const names = await readdir(await managedStoragePath(root, entry.path));
+      const folders = (isolated ? ["artifacts", "next"] : attachments).filter(
+        (name) => names.includes(name),
+      );
+      if (!folders.length) continue;
       let bytes = 0;
-      for (const folder of folders)
-        if (await exists(root, `${entry.path}/${folder}`))
-          bytes += await treeBytes(root, `${entry.path}/${folder}`);
+      let fixed = false;
+      for (const folder of folders) {
+        const path = entry.path + "/" + folder;
+        if (await pinned(path)) fixed = true;
+        bytes += await treeBytes(root, path);
+      }
+      if (fixed) {
+        plan.retained.push({ path: entry.path, reason: "附件固定保留" });
+        continue;
+      }
       const protectedFailure =
         entry.status !== "passed" &&
         !entry.resolved &&
         now - entry.time < policy.failureGraceDays * 86400000;
-      const withinBudget =
-        retainedBytes + bytes <= policy.testArtifactsMaxBytes;
-      const keep =
-        entry.status === "passed"
-          ? passed++ < policy.successfulTests && withinBudget
-          : protectedFailure || (failed++ < policy.failedTests && withinBudget);
-      if (keep) retainedBytes += bytes;
-      if (!keep) {
-        for (const folder of isolated ? ["artifacts", "next"] : attachments)
-          await add(
-            `${entry.path}/${folder}`,
-            "已超过测试完整附件保留范围；摘要和日志保留",
-          );
-      } else {
+      const recent =
+        protectedFailure ||
+        (entry.status === "passed"
+          ? passed++ < policy.successfulTests
+          : failed++ < policy.failedTests);
+      const duplicates: StorageAction[] = [];
+      if (recent) {
+        const base = isolated ? entry.path + "/artifacts" : entry.path;
+        for (const prefix of [base, base + "/playwright"])
+          duplicates.push(...(await duplicateAttachments(root, prefix)));
+      }
+      // Decide retention on the final size, so a second copy cannot evict a report.
+      const uniqueBytes =
+        bytes - duplicates.reduce((sum, item) => sum + item.bytes, 0);
+      if (
+        protectedFailure ||
+        (recent && retainedBytes + uniqueBytes <= policy.testArtifactsMaxBytes)
+      ) {
+        retainedBytes += uniqueBytes;
+        plan.actions.push(...duplicates);
         plan.retained.push({
           path: entry.path,
-          reason: "近期测试或待解决失败",
+          reason: protectedFailure ? "失败诊断保护期内" : "近期测试",
         });
-        const result = `${entry.path}/${isolated ? "artifacts/" : ""}test-results`;
-        const report = `${entry.path}/${isolated ? "artifacts/" : ""}report/data`;
-        if (!(await exists(root, result)) || !(await exists(root, report)))
-          continue;
-        const copies = new Map<number, string[]>();
-        for (const name of await readdir(
-          await managedStoragePath(root, report),
-        )) {
-          if (!name.endsWith(".zip")) continue;
-          const path = `${report}/${name}`,
-            size = (await lstat(await managedStoragePath(root, path))).size;
-          copies.set(size, [...(copies.get(size) ?? []), path]);
-        }
-        async function visit(path: string): Promise<void> {
-          for (const name of await readdir(
-            await managedStoragePath(root, path),
-            { withFileTypes: true },
-          )) {
-            const file = `${path}/${name.name}`;
-            if (name.isSymbolicLink())
-              throw new Error(`Storage cleanup refuses links: ${file}`);
-            if (name.isDirectory()) await visit(file);
-            else if (name.isFile() && name.name.endsWith(".zip")) {
-              const size = (await lstat(await managedStoragePath(root, file)))
-                .size;
-              const candidates = copies.get(size) ?? [];
-              if (!candidates.length) continue;
-              const hash = await digest(root, file);
-              for (const retained of candidates)
-                if (hash === (await digest(root, retained))) {
-                  if (!safeTrace.test(file))
-                    throw new Error(`Unsupported trace path: ${file}`);
-                  plan.actions.push({
-                    path: file,
-                    kind: "duplicate-trace",
-                    reason: "完整HTML报告保留相同附件",
-                    bytes: size,
-                    retained,
-                    sha256: hash,
-                  });
-                  break;
-                }
-            }
-          }
-        }
-        await visit(result);
+      } else {
+        for (const folder of folders)
+          await add(
+            entry.path + "/" + folder,
+            "已超过测试完整附件保留范围；摘要和日志保留",
+          );
       }
     }
   }
@@ -500,6 +573,11 @@ export async function executeStoragePlan(
     if (entry.kind === "directory") {
       if (!safeDirectory.test(entry.path))
         throw new Error("Unsupported cleanup directory.");
+      if (
+        entry.path === ".next-release/cache" &&
+        (await exists(root, ".next-release/lock"))
+      )
+        throw new Error("Next build lock is present.");
       // Recheck descendants before recursive removal; do not follow links.
       if ((await treeBytes(root, entry.path)) !== entry.bytes)
         throw new Error(`Storage candidate changed: ${entry.path}`);
@@ -517,14 +595,20 @@ export async function executeStoragePlan(
       }
       await rm(path, { recursive: true });
     } else {
+      const match = safeAttachment.exec(entry.path);
+      const base = owner + "/" + (match?.[1] ?? "");
       if (
-        !safeTrace.test(entry.path) ||
+        !match ||
         !entry.retained ||
-        !entry.retained.startsWith(`${owner}/`) ||
+        !entry.retained.startsWith(base + "report/data/") ||
+        !entry.retained.endsWith("." + match[2]) ||
         !entry.sha256 ||
-        !/\/(?:report\/data)\/[^/]+\.zip$/.test(entry.retained)
+        !/\/report\/data\/[^/]+$/.test(entry.retained)
       )
-        throw new Error("Unsupported duplicate trace.");
+        throw new Error("Unsupported duplicate attachment.");
+      const folder = entry.path.slice(owner.length + 1).split("/")[0];
+      if (await exists(root, owner + "/" + folder + "/.keep"))
+        throw new Error("Storage candidate was pinned: " + owner);
       if (
         (await digest(root, entry.path)) !== entry.sha256 ||
         (await digest(root, entry.retained)) !== entry.sha256
@@ -559,7 +643,11 @@ export async function maintainStorage(
   try {
     if (options.apply) {
       for (const name of [
-        ...(!options.scope || options.scope === "releases" ? ["release"] : []),
+        ...(!options.scope ||
+        options.scope === "releases" ||
+        options.scope === "build-cache"
+          ? ["release"]
+          : []),
         ...(!options.scope || options.scope === "tests"
           ? ["test-database"]
           : []),

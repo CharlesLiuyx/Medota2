@@ -1,5 +1,5 @@
 import { lstat, readdir } from "node:fs/promises";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { readJson, writeJson } from "./runtime";
 
 // These are alert thresholds, not permission to delete business data or evidence.
@@ -17,6 +17,11 @@ const budgets: Record<string, number> = {
   ".medota2/linux-visual": 512,
 };
 export async function auditStorage(root = process.cwd()) {
+  const testRuns: Array<{ path: string; bytes: number }> = [];
+  const runParents = new Set([
+    resolve(root, ".medota2/shared-tests/runs"),
+    resolve(root, ".medota2/test-runs"),
+  ]);
   async function bytes(path: string): Promise<number> {
     const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return null;
@@ -25,8 +30,16 @@ export async function auditStorage(root = process.cwd()) {
     if (!info) return 0;
     if (!info.isDirectory()) return info.size; // Never traverse links/junctions.
     let size = 0;
-    for (const entry of await readdir(path))
-      size += await bytes(resolve(path, entry));
+    for (const entry of await readdir(path)) {
+      const child = resolve(path, entry);
+      const childBytes = await bytes(child);
+      size += childBytes;
+      if (runParents.has(path) && childBytes > 0)
+        testRuns.push({
+          path: relative(root, child).replaceAll("\\", "/"),
+          bytes: childBytes,
+        });
+    }
     return size;
   }
   const entries: Array<{
@@ -58,6 +71,7 @@ export async function auditStorage(root = process.cwd()) {
     measuredAt: new Date().toISOString(),
     totalBytes: entries.reduce((sum, entry) => sum + entry.bytes, 0),
     entries,
+    largestTestRuns: testRuns.sort((a, b) => b.bytes - a.bytes).slice(0, 5),
   };
 }
 

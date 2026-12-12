@@ -23,7 +23,19 @@ it("reports unbudgeted growth without following links or deleting evidence", asy
       resolve(root, "cycle"),
       process.platform === "win32" ? "junction" : "dir",
     );
+    for (let i = 1; i <= 6; i++) {
+      const run = resolve(root, ".medota2/shared-tests/runs", String(i));
+      await mkdir(run, { recursive: true });
+      await writeFile(resolve(run, "runner.log"), "x".repeat(i));
+    }
     const audit = await auditStorage(root);
+    expect(audit.largestTestRuns.map((item) => item.bytes)).toEqual([
+      6, 5, 4, 3, 2,
+    ]);
+    expect(
+      audit.entries.find((item) => item.path === ".medota2/shared-tests")
+        ?.bytes,
+    ).toBe(21);
     expect(
       audit.entries.find((entry) => entry.path === ".medota2/research"),
     ).toMatchObject({ bytes: 257 * 1024 ** 2, warning: true });

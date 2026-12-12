@@ -67,6 +67,19 @@ async function requestStop(owner: Owner, keepDatabase = false): Promise<void> {
     throw new Error(final.message);
 }
 
+// Only while holding workbench, before spawning Web or after awaiting its exit.
+async function maintainIdleDevelopmentCache(): Promise<void> {
+  if (process.env.MEDOTA2_AUTO_CLEANUP === "0" || process.env.CI) return;
+  try {
+    await trimStoppedDevelopmentCache();
+  } catch (error) {
+    console.warn(
+      "Development cache cleanup deferred:",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
 async function cleanStoppedResources(): Promise<void> {
   try {
     await withTestEnvironment(async () => undefined, {
@@ -115,13 +128,7 @@ async function main(): Promise<void> {
         if (process.env.MEDOTA2_WORKBENCH_MAPS_ONLY !== "1")
           await stopDatabase(getPreviewDataSource());
         await cleanStoppedResources();
-        if (process.env.MEDOTA2_AUTO_CLEANUP !== "0" && !process.env.CI)
-          await trimStoppedDevelopmentCache().catch((error: unknown) => {
-            console.warn(
-              "Development cache cleanup deferred:",
-              error instanceof Error ? error.message : String(error),
-            );
-          });
+        await maintainIdleDevelopmentCache();
         await automaticStorageCleanup("tests");
         await automaticStorageCleanup("releases");
       } finally {
@@ -354,13 +361,7 @@ async function serve(): Promise<void> {
       if (!keepDatabase && databaseSource) await stopDatabase(databaseSource);
       if (!keepDatabase) {
         await cleanStoppedResources();
-        if (process.env.MEDOTA2_AUTO_CLEANUP !== "0" && !process.env.CI)
-          await trimStoppedDevelopmentCache().catch((error: unknown) => {
-            console.warn(
-              "Development cache cleanup deferred:",
-              error instanceof Error ? error.message : String(error),
-            );
-          });
+        await maintainIdleDevelopmentCache();
         await automaticStorageCleanup("tests");
         await automaticStorageCleanup("releases");
       }
@@ -442,6 +443,9 @@ async function serve(): Promise<void> {
     if (stopping) return;
     if (!mapsOnly) databaseSource = dataSource;
     preparing = (async () => {
+      // Quick restarts keep the database and skip the normal shutdown sweep.
+      await maintainIdleDevelopmentCache();
+      preparation.signal.throwIfAborted();
       if (mapsOnly) {
         const { readCollection } = await import("@/server/map/packages");
         await readCollection(process.env.DOTA_MAP_COLLECTION_PATH!);

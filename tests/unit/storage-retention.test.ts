@@ -81,6 +81,10 @@ describe("storage retention flows", () => {
     await trimStoppedDevelopmentCache(root);
     expect(await readdir(resolve(root, ".next"))).toContain("cache");
     await rm(resolve(root, ".next/.keep"));
+    await json(root, ".next/dev/lock", { pid: process.pid });
+    await trimStoppedDevelopmentCache(root);
+    expect(await readdir(resolve(root, ".next"))).toContain("cache");
+    await json(root, ".next/dev/lock", { pid: 2147483647 });
     await trimStoppedDevelopmentCache(root);
     await expect(readdir(resolve(root, ".next"))).rejects.toThrow();
     await file(root, ".next-release/cache/data", "x".repeat(2048));
@@ -96,6 +100,33 @@ describe("storage retention flows", () => {
         "utf8",
       ),
     ).toBe("runtime");
+  });
+  it("allows an explicit compiler cache sweep without selecting releases or active development files", async () => {
+    const root = await workspace();
+    await file(root, ".next-release/cache/pack");
+    await file(root, ".next-release/server/app");
+    await file(root, ".next/dev/cache/data");
+    await json(root, release(1) + "/manifest.json", {
+      status: "passed",
+      key: release(1).split("/").at(-1),
+      builtAt: new Date(now - 10 * day).toISOString(),
+    });
+    expect(
+      (await buildStoragePlan({ root, now })).actions.map((a) => a.path),
+    ).toEqual([release(1)]);
+    const plan = await buildStoragePlan({ root, now, scope: "build-cache" });
+    expect(plan.actions.map((a) => a.path)).toEqual([".next-release/cache"]);
+    await file(root, ".next-release/.keep");
+    await expect(executeStoragePlan(plan, root)).rejects.toThrow("was pinned");
+    await rm(resolve(root, ".next-release/.keep"));
+    await file(root, ".next-release/lock");
+    await expect(executeStoragePlan(plan, root)).rejects.toThrow("build lock");
+    await rm(resolve(root, ".next-release/lock"));
+    await executeStoragePlan(plan, root);
+    expect(await readdir(resolve(root, ".next-release"))).toEqual(["server"]);
+    expect((await buildStoragePlan({ root, scope: "build-cache" })).bytes).toBe(
+      0,
+    );
   });
   it("reclaims only retired fixture compilation, protecting active leases, pins and outside paths", async () => {
     const root = await workspace();
@@ -292,6 +323,46 @@ describe("storage retention flows", () => {
     expect(await readFile(resolve(root, retained), "utf8")).toBe(
       "trace content",
     );
+  });
+  it("counts nested Playwright attachments once and preserves unique screenshots and pinned runs", async () => {
+    const root = await workspace();
+    await json(root, ".medota2/storage-policy.json", {
+      testArtifactsMaxBytes: 1024,
+    });
+    const owner = await testRun(root, 1, "passed", now);
+    const base = owner + "/playwright";
+    for (const ext of ["png", "zip"]) {
+      await file(
+        root,
+        base + "/test-results/case/failed." + ext,
+        "x".repeat(400),
+      );
+      await file(root, base + "/report/data/abcd." + ext, "x".repeat(400));
+    }
+    await file(root, base + "/test-results/case/unique.png", "only here");
+    await file(root, base + "/manual.png", "manual");
+    const plan = await buildStoragePlan({ root, scope: "tests", now });
+    expect(plan.actions.map((a) => a.kind).sort()).toEqual([
+      "duplicate-screenshot",
+      "duplicate-trace",
+    ]);
+    expect(plan.bytes).toBe(800);
+    await file(root, base + "/.keep");
+    await expect(executeStoragePlan(plan, root)).rejects.toThrow("was pinned");
+    expect(
+      (await buildStoragePlan({ root, scope: "tests", now })).actions,
+    ).toEqual([]);
+    await rm(resolve(root, base + "/.keep"));
+    await executeStoragePlan(plan, root);
+    expect(await readdir(resolve(root, base + "/test-results/case"))).toEqual([
+      "unique.png",
+    ]);
+    expect(await readFile(resolve(root, base + "/manual.png"), "utf8")).toBe(
+      "manual",
+    );
+    expect(
+      (await buildStoragePlan({ root, scope: "tests", now })).actions,
+    ).toEqual([]);
   });
   it("rejects linked managed roots, newly pinned candidates and malformed policy", async () => {
     const root = await workspace(),
