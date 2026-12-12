@@ -1,9 +1,9 @@
 {
   "version": 1,
   "repository": "medota2-development-data",
-  "commit": "4ac45f86cc27932c569ec2d9933658c4b434c7e9",
-  "snapshotId": "008d010eb36d01693c74ad98d386c09ee690b07b603ad41d3a8c8a61131b7aa9",
-  "manifestSha256": "99b554aaa7830273f4fae50d0fab1fb13bdd90699062ee3e9cd1b9bc1f7a2501",
+  "commit": "7933fea7c0882570a84ce02a8eb048ed5d5cc904",
+  "snapshotId": "2ed37d8077ef06dfbce7f457575ec41f830551feb7847fc4fe939327730016d0",
+  "manifestSha256": "d6f81df033aa1ad87a1e35ec2d7b7dc0c3e2d8ccc5ccb98f89e0d7ed83e188bf",
   "schemaDigest": "6a5936968d67f100a382fddbd9abda924285071043df90eb5c0777be626d3cf2",
   "migrationsDigest": "d26587edf878d45d8ac98f1116e76777ae869eee2e21eb704fe079d84ffad60e"
 }
