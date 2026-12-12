@@ -8,7 +8,7 @@ import type {
   HeroStatusDefinition,
 } from "@/domain/hero-inventory";
 import type { FlatHeroStat, HeroStatModifier } from "@/domain/hero-build";
-import { supportsHeroModifiers } from "@/domain/attribute-rules";
+import { supportsInventory } from "@/domain/attribute-rules";
 
 const scalar = (root: KeyValuesObject, key: string) => {
   const value = root.entries.findLast((entry) => entry.key === key)?.value;
@@ -47,6 +47,7 @@ const boots = new Set(
     "arcane_boots",
     "guardian_greaves",
     "boots_of_bearing",
+    "berserkers_sabatons",
   ].map((id) => `item_${id}`),
 );
 const yasha = new Set([
@@ -146,11 +147,22 @@ function adaptInventoryItems(
     for (const [field, stat] of Object.entries(flatFields)) {
       // Hurricane Pike's attack speed is a target-restricted active effect.
       if (
-        ["item_hurricane_pike", "item_duelist_gloves"].includes(id) &&
+        [
+          "item_hurricane_pike",
+          "item_duelist_gloves",
+          "item_berserkers_hood",
+        ].includes(id) &&
         stat === "attackSpeed"
       )
         continue;
-      if (id === "item_rapier" && field === "bonus_damage") continue;
+      // Next-hit damage and regeneration granted to an ally are not
+      // constant owner bonuses, even when the field has a familiar name.
+      if (
+        ["item_rapier", "item_gunpowder_gauntlets"].includes(id) &&
+        field === "bonus_damage"
+      )
+        continue;
+      if (id === "item_balmhook" && field === "bonus_health_regen") continue;
       flat(field, stat);
     }
     for (const field of ["bonus_all_stats", "bonus_stats"])
@@ -194,24 +206,26 @@ function adaptInventoryItems(
       "nightVision",
       id === "item_moon_shard" ? "moon-vision" : undefined,
     );
-    for (const field of [
-      "bonus_magical_armor",
-      "bonus_spell_resist",
-      "magic_resistance",
-    ])
-      add(
-        effects,
-        field,
-        { kind: "resistance", stat: "magicResistance" },
-        `resist:${id}`,
-      );
-    for (const field of ["bonus_evasion", "evasion"])
-      add(
-        effects,
-        field,
-        { kind: "resistance", stat: "evasion" },
-        `evasion:${id}`,
-      );
+    if (id !== "item_ceremonial_robe")
+      for (const field of [
+        "bonus_magical_armor",
+        "bonus_spell_resist",
+        "magic_resistance",
+      ])
+        add(
+          effects,
+          field,
+          { kind: "resistance", stat: "magicResistance" },
+          `resist:${id}`,
+        );
+    if (id !== "item_idol_of_screeauk")
+      for (const field of ["bonus_evasion", "evasion"])
+        add(
+          effects,
+          field,
+          { kind: "resistance", stat: "evasion" },
+          `evasion:${id}`,
+        );
     percent("bonus_max_mana_percentage", "mana");
     percent("mana_regen_multiplier", "manaRegen", "kaya-regen");
     percent("hp_regen_amp", "healthRegen", "sange-regen");
@@ -221,7 +235,7 @@ function adaptInventoryItems(
     if (id === "item_butterfly")
       percent("bonus_attack_speed_pct", "baseAttackSpeed");
     for (const field of ["spell_amp", "bonus_spell_amp"])
-      if (id !== "item_rapier")
+      if (id !== "item_rapier" && id !== "item_harmonizer")
         flat(
           field,
           "spellAmplification",
@@ -234,7 +248,8 @@ function adaptInventoryItems(
     );
     flat("bonus_cooldown", "cooldownReduction", `cooldown:${id}`);
     flat("lifesteal_percent", "lifesteal", `lifesteal:${id}`);
-    flat("spell_lifesteal", "spellLifesteal", "spell-lifesteal");
+    if (id !== "item_harmonizer")
+      flat("spell_lifesteal", "spellLifesteal", "spell-lifesteal");
     // These unprefixed fields have passive semantics only for these specific items.
     if (["item_pipe", "item_headdress"].includes(id))
       flat("health_regen", "healthRegen");
@@ -242,6 +257,7 @@ function adaptInventoryItems(
       [
         "item_infused_raindrop",
         "item_vladmir",
+        "item_ristuls_devotion",
         "item_ring_of_basilius",
         "item_urn_of_shadows",
         "item_spirit_vessel",
@@ -250,7 +266,8 @@ function adaptInventoryItems(
       ].includes(id)
     )
       flat("mana_regen", "manaRegen");
-    if (["item_vladmir", "item_buckler"].includes(id)) flat("armor", "armor");
+    if (["item_vladmir", "item_ristuls_devotion", "item_buckler"].includes(id))
+      flat("armor", "armor");
     if (["item_specialists_array", "item_hydras_breath"].includes(id)) {
       flat("strength", "strength");
       flat("agility", "agility");
@@ -280,7 +297,8 @@ function adaptInventoryItems(
         "manaRegen",
         id === "item_guardian_greaves" ? "greaves-aura" : "basilius-aura",
       );
-    if (id === "item_vladmir") {
+    if (id === "item_vladmir" || id === "item_ristuls_devotion") {
+      flat("spell_lifesteal_aura", "spellLifesteal", "vladmir-aura");
       flat("armor_aura", "armor", "vladmir-aura");
       flat("mana_regen_aura", "manaRegen", "vladmir-aura");
       percent("damage_aura", "baseAttackDamage", "vladmir-aura");
@@ -391,8 +409,7 @@ function adaptInventoryItems(
           flat("primary_stat", primary as FlatHeroStat);
       }
     }
-    if (id === "item_harmonizer")
-      flat("manacost_reduction", "manaCostReduction");
+    // Harmonizer depends on current ability cooldowns, outside this preview.
     const choices: InventoryItem["choices"] = [];
     if (id === "item_stonefeather_satchel") {
       const feathers: InventoryEffect[] = [],
@@ -441,6 +458,11 @@ function adaptInventoryItems(
     };
     if (id === "item_duelist_gloves")
       toggle("附近有敌方英雄", [["bonus_attack_speed", "flat", "attackSpeed"]]);
+    if (id === "item_idol_of_screeauk")
+      toggle("飞天之幻", [
+        ["slow_resist", "flat", "slowResistance"],
+        ["evasion", "resistance", "evasion"],
+      ]);
     if (id === "item_essence_ring")
       toggle("生命精华", [["health_gain", "flat", "health"]]);
     if (id === "item_flayers_bota")
@@ -509,7 +531,17 @@ function adaptInventoryItems(
         add(selected, "bonus_stat", { kind: "flat", stat });
         choices.push({ id: stat, label, effects: selected });
       }
-    if (id === "item_armlet") {
+    if (id === "item_berserkers_hood")
+      toggle("发狂", [
+        ["bonus_attack_speed", "flat", "attackSpeed"],
+        ["status_resistance", "flat", "statusResistance"],
+      ]);
+    if (id === "item_nothl_sigil")
+      flat("mana_cost_reduction_pct", "manaCostReduction");
+    if (id === "item_claszian_timepiece") flat("cast_speed_pct", "castSpeed");
+    if (id === "item_helm_of_the_hivemind")
+      flat("cast_range", "castRangeBonus");
+    if (id === "item_armlet" || id === "item_berserkers_sabatons") {
       const active: InventoryEffect[] = [];
       add(active, "unholy_bonus_damage", {
         kind: "flat",
@@ -517,10 +549,30 @@ function adaptInventoryItems(
       });
       add(active, "unholy_bonus_strength", { kind: "flat", stat: "strength" });
       add(active, "unholy_bonus_armor", { kind: "flat", stat: "armor" });
+      if (id === "item_berserkers_sabatons") {
+        add(
+          active,
+          "phase_movement_speed",
+          { kind: "percent", stat: "movementSpeed" },
+          undefined,
+          "melee",
+        );
+        add(
+          active,
+          "phase_movement_speed_range",
+          { kind: "percent", stat: "movementSpeed" },
+          undefined,
+          "ranged",
+        );
+      }
       // Drain is not health regeneration and must not be multiplied by regen amplification.
       choices.push(
         { id: "off", label: "关闭", effects: [] },
-        { id: "on", label: "邪恶之力", effects: active },
+        {
+          id: "on",
+          label: id === "item_armlet" ? "邪恶之力" : "莫尔迪基安之誓",
+          effects: active,
+        },
       );
     }
     if (id === "item_rapier") {
@@ -538,9 +590,14 @@ function adaptInventoryItems(
       );
     }
     if (id === "item_tranquil_boots") {
-      const speed = value("bonus_movement_speed"),
-        broken = value("broken_movement_speed"),
-        regen = value("bonus_health_regen");
+      const broken: InventoryEffect[] = [];
+      add(
+        broken,
+        "broken_movement_speed",
+        { kind: "flat", stat: "movementSpeed" },
+        "boots",
+      );
+      add(broken, "broken_health_regen", { kind: "flat", stat: "healthRegen" });
       const normal = effects.filter(
         (effect) =>
           effect.stat === "movementSpeed" || effect.stat === "healthRegen",
@@ -552,18 +609,7 @@ function adaptInventoryItems(
         {
           id: "broken",
           label: "破损",
-          effects:
-            speed !== null && broken !== null && regen !== null
-              ? [
-                  {
-                    kind: "flat",
-                    stat: "movementSpeed",
-                    amount: broken,
-                    field: "broken_movement_speed",
-                    group: "boots",
-                  },
-                ]
-              : [],
+          effects: broken,
         },
       );
     }
@@ -622,7 +668,7 @@ export function adaptInventory(
   source: Omit<InventoryCatalog["source"], "adapterVersion">,
   primary = "strength",
 ): InventoryCatalog {
-  const supported = supportsHeroModifiers(source.commit);
+  const supported = supportsInventory(source.commit);
   const all = adaptInventoryItems(snapshot, supported, primary);
   const neutralTiers = neutralPool(snapshot.neutralRaw, primary).map(
     (pool) => ({
@@ -804,11 +850,11 @@ export function adaptInventory(
     statuses,
     neutralTiers,
     supported,
-    source: { ...source, adapterVersion: "hero-inventory-v1" },
+    source: { ...source, adapterVersion: "hero-inventory-v2" },
     provenance: {
       ...snapshot.provenance,
-      importer_version: "hero-inventory-v1",
-      schema_version: "hero-inventory-v1",
+      importer_version: "hero-inventory-v2",
+      schema_version: "hero-inventory-v2",
       primary_attribute: primary,
     },
   };

@@ -122,6 +122,11 @@ export function HeroInventoryPanel({ children }: { children?: ReactNode }) {
           <p className="mt-2">
             {t("临时状态需手动移除。攻击触发、目标和缺血效果见物品简介。")}
           </p>
+          <p className="mt-2">
+            {t(
+              "面板只计算已建模的效果。装备叠加与条件效果仍需在同版本游戏中核对。",
+            )}
+          </p>
         </PageInfoTooltip>
         <span
           className="ml-auto inline-flex items-center gap-1 whitespace-nowrap text-[11px] text-[#e4c584]"
@@ -146,7 +151,12 @@ export function HeroInventoryPanel({ children }: { children?: ReactNode }) {
       </div>
       {!catalog?.supported ? (
         <p role="status" className="text-xs text-[var(--text-secondary)]">
-          {t("该版本的物品模拟资料尚未接入。")}
+          {catalog
+            ? t("物品资料已收录，配装效果待核对。")
+            : t("该版本的物品模拟资料尚未接入。")}
+          <Link href="/items" className="ml-1 text-[#e4c584] underline">
+            {t("物品图鉴")}
+          </Link>
         </p>
       ) : (
         <>

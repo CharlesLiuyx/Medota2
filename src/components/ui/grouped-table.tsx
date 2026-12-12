@@ -61,6 +61,7 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
   groups,
   columns,
   identity,
+  rowHeightIdentity = identity,
   label,
   rowKey,
   rowProps,
@@ -76,6 +77,8 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
   groups: Group[];
   columns: GroupedTableColumn<Group, Row>[];
   identity: string;
+  /** A new batch of cell values can invalidate blocks without changing row layout. */
+  rowHeightIdentity?: string;
   label: string;
   rowKey: (row: Row) => string;
   rowProps?: (
@@ -99,8 +102,12 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
   const [localFrozenCount, setLocalFrozenCount] = useState(1);
   const frozenCount = controlledFrozenCount ?? localFrozenCount;
   const rowHeights = useMemo(
-    () => ({ identity, frozenCount, values: new Map<string, number>() }),
-    [identity, frozenCount],
+    () => ({
+      rowHeightIdentity,
+      frozenCount,
+      values: new Map<string, number>(),
+    }),
+    [rowHeightIdentity, frozenCount],
   ).values;
   const hasHeaderGroups = columns.some((column) => column.headerGroup);
   const useColumnWindow =

@@ -33,3 +33,9 @@ export function attributeRules(commit: string | null) {
 export const supportsHeroModifiers = (commit: string | null) =>
   previous.has(commit ?? "");
 export const hasItemPotency = (commit: string) => currentSources.has(commit);
+
+// Item fields and consumption rules are reviewed independently of hero
+// passives, talents and provider modifiers.
+export function supportsInventory(commit: string) {
+  return previous.has(commit) || currentSources.has(commit);
+}

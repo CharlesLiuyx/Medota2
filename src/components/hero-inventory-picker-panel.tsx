@@ -37,7 +37,16 @@ export function InventoryPickerPanel({
       const element = panel.current;
       if (!element) return;
       const rect = anchor.getBoundingClientRect();
-      const top = rect.bottom + 6;
+      let top = rect.bottom + 6;
+      const controls = relatedControlsRef?.current?.getBoundingClientRect();
+      if (controls) {
+        // Tier controls stay interactive while the neutral picker is open.
+        const below = innerHeight - top - 8;
+        const above = controls.top - 14;
+        const openAbove = above > below;
+        element.style.maxHeight = `${Math.max(0, Math.min(innerHeight - 16, openAbove ? above : below))}px`;
+        if (openAbove) top = controls.top - 6 - element.offsetHeight;
+      }
       element.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - element.offsetWidth - 8))}px`;
       element.style.top = `${Math.max(8, Math.min(top, innerHeight - element.offsetHeight - 8))}px`;
     };
@@ -52,7 +61,7 @@ export function InventoryPickerPanel({
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", position, true);
     };
-  }, [anchor, inputRef]);
+  }, [anchor, inputRef, relatedControlsRef]);
   useEffect(() => {
     const dismiss = (event: Event) => {
       const target = event.target;

@@ -3,7 +3,10 @@ import type {
   InventoryEffect,
 } from "@/domain/hero-inventory";
 import type { StatusProvider } from "@/domain/hero-status-catalog";
-import { supportsHeroModifiers } from "@/domain/attribute-rules";
+import {
+  supportsHeroModifiers,
+  supportsInventory,
+} from "@/domain/attribute-rules";
 
 export interface StatusSource {
   id: string;
@@ -44,6 +47,12 @@ const rules: Record<
     effects: [
       { field: "move_speed", kind: "percent", stat: "movementSpeed" },
       { field: "hp_regen", kind: "flat", stat: "healthRegen" },
+    ],
+  },
+  modifier_item_balmhook_protection: {
+    duration: "buff_duration",
+    effects: [
+      { field: "bonus_health_regen", kind: "flat", stat: "healthRegen" },
     ],
   },
   modifier_item_solar_crest_armor_addition: {
@@ -253,7 +262,11 @@ export function adaptHeroStatuses(
       return numeric(values[Math.min(level - 1, values.length - 1)]);
     };
     const levels = Array.from({ length: maxLevel }, (_, i) => ({
-      effects: supportsHeroModifiers(commit)
+      effects: (
+        source.kind === "item"
+          ? supportsInventory(commit)
+          : supportsHeroModifiers(commit)
+      )
         ? (rule?.effects ?? []).flatMap((effect) => {
             const amount = value(effect.field, i + 1);
             return amount === null

@@ -11,7 +11,7 @@ type Evidence = {
 const parameters: Record<string, Label> = resource.parameters;
 const snapshots: Array<{
   source_commit: string;
-  evidence: Record<string, Evidence>;
+  evidence: Partial<Record<string, Evidence>>;
 }> = resource.snapshots;
 
 export function itemParameterLabel(

@@ -1341,3 +1341,68 @@ test("heroes: compare a build and preview an item without losing the active slot
   await button("清除基线").click();
   await expect(hp).toHaveText(/670 → 1,?065 \(\+395\)/);
 });
+
+test("heroes: 7.42a equipment, consumed Moon Shard and grouped neutral pools", async ({
+  page,
+  request,
+}) => {
+  const index: ReleaseIndex = await (await request.get("/api/releases")).json();
+  const release = index.releases.find(
+    (r) => r.sourceCommit === "4d8a0126ca2dbadbe396dc728c3af38a3c9ef69c",
+  );
+  test.skip(!release, "Requires the pinned 7028 catalog.");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/heroes/axe?lang=zh-CN&release=" + release!.id);
+  const health = page.locator('[data-hero-stat="health"]');
+  const speed = page.locator('[data-hero-stat="attackSpeed"]');
+  await expect(health).toHaveText("700");
+  const equip = async (slot: number, id: string) => {
+    await page
+      .locator(`[data-inventory-slot="${slot}"] button[aria-haspopup="dialog"]`)
+      .click();
+    await page.getByRole("textbox", { name: "搜索并装备物品" }).fill(id);
+    await page.locator(`[data-equip-item="${id}"]`).click();
+  };
+  await equip(0, "item_bracer");
+  await expect(health).toHaveText("850");
+  await expect(speed).toHaveText("120"); // 118 base + 2 agility from Bracer.
+  await equip(1, "item_moon_shard");
+  await expect(speed).toHaveText("260");
+  await page.getByRole("button", { name: "银月祝福", exact: true }).click();
+  await expect(speed).toHaveText("180");
+  await expect(page.locator("[data-inventory-value]")).toHaveText("505");
+  const tiers = page
+    .getByRole("group", { name: "中立档位", exact: true })
+    .getByRole("radio");
+  await expect(tiers).toHaveCount(4);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 720 });
+    await page
+      .getByRole("button", { name: "配置：中立物品", exact: true })
+      .click();
+    for (let i = 0; i < 4; i++) {
+      await tiers.nth(i).check();
+      await expect(tiers.nth(i)).toBeChecked();
+      await expect(page.locator("[data-equip-item]")).toHaveCount(12);
+    }
+    await page.locator('[data-equip-item="item_helm_of_the_hivemind"]').click();
+    await expect(page.locator('[data-hero-stat="castRangeBonus"]')).toHaveText(
+      "120",
+    );
+    await page.getByRole("button", { name: "重置全部模拟" }).click();
+    await expect(health).toHaveText("700");
+    await expect(speed).toHaveText("118");
+  }
+  await page.goto(
+    "/items/item_stone_of_recall?lang=zh-CN&release=" + release!.id,
+  );
+  await expect(page.getByRole("heading", { name: "召回之石" })).toBeVisible();
+  await expect(page.getByText("ID 1949", { exact: true })).toBeVisible();
+  await page.goto("/items/item_blink?lang=zh-CN&release=" + release!.id);
+  await expect(
+    page.getByText("快速点击两次会将自己往己方泉水方向传送。"),
+  ).toBeVisible();
+  await expect(
+    page.getByText("传说中这片大陆上来去如风的刺客使用的匕首。"),
+  ).toBeVisible();
+});

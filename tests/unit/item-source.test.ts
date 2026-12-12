@@ -79,3 +79,22 @@ it("reads the pinned Git objects and rejects commit/checksum conflicts, includin
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("limits the reviewed 7.42 name evidence to matching items and keeps primary text", async () => {
+  const { itemNames, itemIdentifiers } =
+    await import("@/importers/dota-vpk/item-sources");
+  const initial = itemNames("47ab4b4723943136c3075817ad145750332b8879");
+  const later = itemNames("4d8a0126ca2dbadbe396dc728c3af38a3c9ef69c");
+  const stone = "dota_tooltip_ability_item_stone_of_recall";
+  expect(initial.apply({}, "zh-CN")[stone]).toBe("召回之石");
+  expect(initial.apply({ [stone]: "原名" }, "zh-CN")[stone]).toBe("原名");
+  expect(later.apply({}, "zh-CN")[stone]).toBeUndefined();
+  expect(
+    later.apply({}, "en").dota_tooltip_ability_item_bottomless_chalice,
+  ).toContain("(descriptive)");
+  expect(itemNames("a".repeat(40)).apply({}, "en")).toEqual({});
+  const ids = (body: string) =>
+    itemIdentifiers(`"DOTAAbilityIDs" {"ItemAbilities" {"Locked" {${body}}}}`);
+  expect(ids('"item_blink" "1"').get("item_blink")).toBe(1);
+  expect(() => ids('"item_blink" "1" "item_other" "1"')).toThrow(/duplicate/);
+});

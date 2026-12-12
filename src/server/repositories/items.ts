@@ -21,7 +21,8 @@ export async function getItemOverview(datasetVersionId?: string) {
            LEFT JOIN item_asset_heads h ON h.dataset_version_id=v.id
            WHERE v.catalog_dataset_version_id=$1 AND
              (h.dataset_version_id IS NOT NULL OR ($2 AND v.provenance->'images' ? 'missing'))
-           ORDER BY (h.dataset_version_id IS NOT NULL) DESC, v.imported_at DESC, v.id LIMIT 1`,
+           ORDER BY (h.dataset_version_id IS NOT NULL) DESC,
+             jsonb_array_length(v.provenance->'images'->'missing') ASC, v.imported_at DESC, v.id LIMIT 1`,
           [meta.datasetVersionId, publishesOnImport(db.identity.environment)],
         )
       : null;

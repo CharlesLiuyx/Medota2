@@ -12,7 +12,7 @@ import {
 import type { ItemDefinition } from "@/domain/items";
 import { itemParameterLabel } from "@/domain/item-parameter-labels";
 
-export const ITEM_ADAPTER_VERSION = "vpk-items-v4";
+export const ITEM_ADAPTER_VERSION = "vpk-items-v5";
 const scalar = (object: KeyValuesObject, key: string) => {
   const value = object.entries.findLast((entry) => entry.key === key)?.value;
   return typeof value === "string" ? value : undefined;
@@ -35,6 +35,16 @@ export function adaptItems(
     locale: "zh-CN" | "en",
   ) =>
     value ? gameText(value.replace(/<\/h[1-6]>/giu, "\n"), values, locale) : "";
+  const noteKeys = new Map<string, Set<number>>();
+  for (const key of new Set([...Object.keys(zh), ...Object.keys(en)])) {
+    const note = /^(dota_tooltip_ability_item_\w+)_note(\d+)$/u.exec(key);
+    if (!note) continue;
+    const indices = noteKeys.get(note[1]) ?? new Set<number>();
+    indices.add(Number(note[2]));
+    noteKeys.set(note[1], indices);
+  }
+  type Text = { zh: string; en: string };
+  const details = new Map<string, { notes: Text[]; lore: Text }>();
   const seen = new Set<string>();
   const items: ItemDefinition[] = [];
   for (const entry of root.entries) {
@@ -89,6 +99,14 @@ export function adaptItems(
     for (const [key, zhLabel, enLabel] of [
       ["AbilityCooldown", "冷却时间（秒）", "Cooldown (s)"],
       ["AbilityManaCost", "魔法消耗", "Mana cost"],
+      ["AbilityHealthCost", "生命消耗", "Health cost"],
+      ["AbilityChannelTime", "持续施法时间（秒）", "Channel time (s)"],
+      ["AbilityCharges", "最大充能次数", "Maximum charges"],
+      [
+        "AbilityChargeRestoreTime",
+        "充能恢复时间（秒）",
+        "Charge restore time (s)",
+      ],
       ["AbilityCastRange", "施法距离", "Cast range"],
     ]) {
       const raw = values[key.toLowerCase()] ?? scalar(fields, key);
@@ -110,10 +128,7 @@ export function adaptItems(
       }
     }
     for (const [key, value] of Object.entries(values)) {
-      if (
-        ["abilitycooldown", "abilitymanacost", "abilitycastrange"].includes(key)
-      )
-        continue;
+      if (stats.some((stat) => stat.key === key)) continue;
       const zhToken = zh[`${token}_${key}`];
       const enToken = en[`${token}_${key}`];
       const supplement = itemParameterLabel(sourceCommit, entry.key, key);
@@ -143,6 +158,17 @@ export function adaptItems(
             : value,
       });
     }
+    const text = (suffix: string) => ({
+      zh: description(zh[token + suffix], values, "zh-CN"),
+      en: description(en[token + suffix], values, "en"),
+    });
+    const lore = text("_lore");
+    const notes = [...(noteKeys.get(token) ?? [])]
+      .sort((a, b) => a - b)
+      .map((index) => text("_note" + index))
+      .filter((note) => note.zh || note.en);
+    if (lore.zh || lore.en || notes.length)
+      details.set(entry.key, { lore, notes });
     const cost = scalar(fields, "ItemCost");
     items.push({
       internalName: entry.key,
@@ -217,5 +243,5 @@ export function adaptItems(
     });
   }
   if (!items.length) throw new Error("Empty item definitions");
-  return { items, raw: root };
+  return { items, raw: root, details };
 }

@@ -754,6 +754,7 @@ function CatalogRows<T>({
         groups={groups}
         columns={columns}
         identity={`${identity}:${stableRows ? "roster" : JSON.stringify([activeSort, direction, condition, pinned, onlyPinned])}:${selected.join("|")}:${attributes.data?.resourceId ?? "attributes-loading"}:${[...(attributeValues.loaded ?? [])].join("|")}`}
+        rowHeightIdentity={`${identity}:${selected.join("|")}`}
         label={label}
         rowKey={(entry) => entry.entity.key}
         rowProps={(entry) => ({ "data-catalog-entity": entry.entity.key })}

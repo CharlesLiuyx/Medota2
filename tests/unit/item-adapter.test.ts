@@ -148,3 +148,36 @@ it("restores reviewed item parameter labels, units and owner-specific meanings w
     ).items[0].stats[0],
   ).toMatchObject({ zh: "官方概率", en: "OFFICIAL CHANCE", value: "25%" });
 });
+
+it("resolves charge, channel and health placeholders from the same definition", () => {
+  const { items } = adaptItems(
+    '"DOTAAbilities" {"item_sample" {"AbilityCharges" "3" "AbilityChargeRestoreTime" "4" "AbilityChannelTime" "1" "AbilityHealthCost" "170"}}',
+    {},
+    {
+      dota_tooltip_ability_item_sample_description:
+        "%AbilityCharges% / %AbilityChargeRestoreTime% / %AbilityChannelTime% / %AbilityHealthCost%",
+    },
+  );
+  expect(items[0].descriptions.en).toBe("3 / 4 / 1 / 170");
+  expect(items[0].stats).toHaveLength(4);
+});
+it("keeps bilingual lore and nonconsecutive notes in source order with numeric values", () => {
+  const { details } = adaptItems(
+    '"DOTAAbilities" {"item_a" {"AbilityValues" {"power" "8"}}}',
+    {
+      dota_tooltip_ability_item_a_note2: "<b>额外</b>%power%",
+      dota_tooltip_ability_item_a_lore: "故事",
+    },
+    {
+      dota_tooltip_ability_item_a_note0: "First",
+      dota_tooltip_ability_item_a_note2: "Bonus %power%",
+    },
+  );
+  expect(details.get("item_a")).toEqual({
+    notes: [
+      { zh: "", en: "First" },
+      { zh: "额外8", en: "Bonus 8" },
+    ],
+    lore: { zh: "故事", en: "" },
+  });
+});

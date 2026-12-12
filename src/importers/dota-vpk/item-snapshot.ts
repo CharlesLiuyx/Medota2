@@ -9,9 +9,11 @@ import { adaptItems, ITEM_ADAPTER_VERSION } from "./item-adapter";
 import { unitTokens } from "./unit-adapter";
 import { itemParameterProvenance } from "@/domain/item-parameter-labels";
 import {
-  nameSupplementProvenance,
-  supplementEntityNames,
-} from "@/domain/entity-names";
+  availableItemExtras,
+  itemExtras,
+  itemNames,
+  itemIdentifiers,
+} from "./item-sources";
 export interface ItemSnapshotMeta {
   datasetVersionId: string;
   sourceCommit: string;
@@ -22,6 +24,8 @@ const exec = promisify(execFile);
 const cache = new ResourceCache<
   | (ReturnType<typeof adaptItems> & {
       provenance: object;
+      itemIds: Map<string, number>;
+      popularRaw: ReturnType<typeof parseKeyValues> | null;
       neutralRaw: ReturnType<typeof parseKeyValues> | null;
     })
   | null
@@ -30,7 +34,7 @@ const paths = [
   "scripts/npc/items.txt",
   "resource/localization/abilities_schinese.txt",
   "resource/localization/abilities_english.txt",
-  "scripts/npc/neutral_items.txt",
+  ...itemExtras,
 ];
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 export async function readPinnedItemSnapshot(
@@ -45,7 +49,7 @@ export async function readPinnedItemSnapshot(
     meta,
     record.raw_sha256,
     ITEM_ADAPTER_VERSION,
-    "neutral-pool-v1",
+    "neutral-pool-v2",
     roots,
   ]);
   const snapshot = await cache.get(key, async () => {
@@ -61,23 +65,29 @@ export async function readPinnedItemSnapshot(
             )
           ).stdout;
         if (sha(await read("steam.inf")) !== record.raw_sha256) continue;
+        const available = new Set<string>(
+          await availableItemExtras(root, meta.sourceCommit),
+        );
         files = await Promise.all(
           paths.map((path, i) =>
-            i === 3 ? read(path).catch(() => "") : read(path),
+            i < 3 || available.has(path) ? read(path) : "",
           ),
         );
       } catch {
         continue;
       }
       // Validation failures propagate: never silently accept a malformed snapshot.
+      const names = itemNames(meta.sourceCommit);
       const adapted = adaptItems(
         files[0],
-        supplementEntityNames(unitTokens(files[1]), meta.sourceCommit, "zh-CN"),
-        supplementEntityNames(unitTokens(files[2]), meta.sourceCommit, "en"),
+        names.apply(unitTokens(files[1]), "zh-CN"),
+        names.apply(unitTokens(files[2]), "en"),
         meta.sourceCommit,
       );
       const snapshot = {
         ...adapted,
+        itemIds: itemIdentifiers(files[4]),
+        popularRaw: files[5] ? parseKeyValues(files[5]) : null,
         neutralRaw: files[3] ? parseKeyValues(files[3]) : null,
         provenance: {
           source_repository: meta.sourceRepository,
@@ -87,7 +97,8 @@ export async function readPinnedItemSnapshot(
           imported_at: new Date().toISOString(),
           importer_version: ITEM_ADAPTER_VERSION,
           schema_version: "item-read-model-v2",
-          name_supplement: nameSupplementProvenance(meta.sourceCommit),
+          name_supplement: names.provenance,
+          missing_files: paths.filter((_, i) => !files[i]),
           parameter_labels: itemParameterProvenance(meta.sourceCommit),
           files: paths.flatMap((path, i) =>
             files[i]

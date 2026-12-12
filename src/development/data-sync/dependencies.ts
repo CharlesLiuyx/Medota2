@@ -1,3 +1,4 @@
+import { availableItemExtras } from "@/importers/dota-vpk/item-sources";
 import { pinnedVpkRoots } from "@/importers/dota-vpk/source-roots";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -135,6 +136,7 @@ export async function collectSources(
       ...new Set([
         ...expected.map((file) => file.source_path!),
         ...runtimePaths,
+        ...(await availableItemExtras(root, row.source_commit)),
       ]),
     ].sort();
     const source: SnapshotManifest["sources"][number] = {

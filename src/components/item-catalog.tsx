@@ -64,10 +64,18 @@ export function ItemCatalog({
     setDraft(q);
   }
   const update = (values: { q?: string; category?: string; lang?: string }) => {
-    const next = { q, category, lang, ...values };
+    // The previous replaceState may precede the next useSearchParams render.
+    const current = new URLSearchParams(window.location.search);
+    const active = current.get("category") ?? "all";
+    const next = {
+      q: (current.get("q") ?? "").slice(0, 100),
+      category: Object.hasOwn(ITEM_CATEGORIES, active) ? active : "all",
+      lang,
+      ...values,
+    };
     const search = new URLSearchParams();
     for (const key of ["view", "sort", "order"]) {
-      const value = params.get(key);
+      const value = current.get(key);
       if (value) search.set(key, value);
     }
     if (next.q.trim()) search.set("q", next.q.trim());
@@ -78,7 +86,7 @@ export function ItemCatalog({
       "",
       withRelease(
         `/items${search.size ? `?${search}` : ""}`,
-        params.get("release"),
+        current.get("release"),
       ),
     );
   };

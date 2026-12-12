@@ -580,3 +580,42 @@ replenish_health	范围生命恢复量	Area health restored	-
 replenish_mana	范围魔法恢复量	Area mana restored	-
 aura_bonus_armor	光环护甲加成	Aura armor bonus	-
 hp_bonus	生命值加成比例	Health bonus	%
+movespeed_slow_min	最低移动速度减缓	Minimum movement slow	%
+movespeed_slow_max	最高移动速度减缓	Maximum movement slow	%
+haste	移动速度提升	Movement speed increase	%
+haste_duration	加速持续时间	Haste duration	s
+bonus_heal	额外治疗量	Bonus healing	-
+enemy_proc_cooldown	对敌触发冷却时间	Enemy trigger cooldown	s
+ally_proc_cooldown	对友军触发冷却时间	Ally trigger cooldown	s
+spell_lifesteal_aura	光环技能吸血	Spell lifesteal aura	%
+building_damage_pct	对建筑伤害比例	Damage against buildings	%
+impact_damage_units_pct_health	冲击伤害占最大生命值比例	Impact damage as a fraction of maximum health	%
+passive_debuff_duration	被动负面效果持续时间	Passive debuff duration	s
+burn_per_second	每秒灼烧伤害	Burn damage per second	-
+passive_burn_interval	被动灼烧间隔	Passive burn interval	s
+bonus_regen	额外恢复	Bonus regeneration	-
+damage_must_be_player_owned_or_roshan	仅玩家控制来源或肉山的伤害触发	Requires player controlled damage or Roshan	-
+bonus_chance_damage_illu	幻象穿刺额外伤害	Bonus pierce damage for illusions	-
+illusion_effectiveness	幻象物品威力	Illusion item potency	%
+self_efficacy	对自身加成生效率	Bonus effectiveness on self	%
+reduction_duration	魔法抗性降低持续时间	Magic resistance reduction duration	s
+building_effectiveness_pct	对建筑生效率	Effectiveness against buildings	%
+disarm_duration	缴械持续时间	Disarm duration	s
+close_radius	敌方英雄检查范围	Enemy hero proximity radius	-
+buff_cooldown_acceleration_pct	冷却速度加快	Cooldown acceleration	%
+broken_health_regen	破损时每秒生命恢复	Health regeneration per second while broken	-
+mega_waves	强化兵线波数	Empowered creep waves	-
+hp_loss_pct	每名同化英雄降低最大生命值	Maximum health reduction per assimilated hero	%
+cast_speed_pct	施法速度提升	Cast speed increase	%
+cooldown_slow_pct	每层冷却速度降低	Cooldown slow per stack	%
+barrier_damage	护盾移除量	Barrier removed	-
+base_gold	基础赏金	Base bounty	-
+gold_per_level_difference	每级差额外赏金	Extra bounty per level difference	-
+assist_gold_pct	助攻获得赏金比例	Assist bounty	%
+min_hit_list_size	赏金名单最少人数	Minimum bounty list size	-
+view_angle_restriction	视野锥角（度）	Vision cone angle (degrees)	-
+required_hits	所需攻击次数	Required attacks	-
+counter_duration	攻击计数时间	Hit counter duration	s
+mana_cost_reduction_pct	魔法消耗降低	Mana cost reduction	%
+health_cost_pct	生命消耗占节省魔法比例	Health cost as a fraction of mana saved	%
+unholy_health_drain_pct_per_second	开启后每秒生命消耗比例	Health drain per second while active	%

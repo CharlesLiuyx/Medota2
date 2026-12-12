@@ -277,11 +277,16 @@ const unitTests = ["unit-adapter", "unit-source", "unit-assets"].map(
 const moduleChecks = [
   {
     paths: [
+      "src/importers/valve-assets/extraction-manifest.ts",
+      "src/workers/extract-vpk-assets.ts",
+      "src/workers/refresh-catalog.ts",
       "src/importers/valve-assets/item-assets.ts",
       "src/importers/valve-assets/item-supplements.ts",
       "src/workers/import-item-assets.ts",
     ],
     tests: [
+      "catalog-assets.test.ts",
+      "extract-vpk-assets.test.ts",
       "item-assets.test.ts",
       "item-source.test.ts",
       "item-adapter.test.ts",
@@ -333,6 +338,10 @@ const moduleChecks = [
       "src/domain/item-parameter-labels.ts",
       "src/importers/dota-vpk/item-adapter.ts",
       "src/importers/dota-vpk/item-snapshot.ts",
+      "src/importers/dota-vpk/item-coverage.ts",
+      "scripts/analysis/audit-item-coverage.ts",
+      "scripts/analysis/build-item-parameter-labels.ts",
+      "src/importers/dota-vpk/item-sources.ts",
       "src/server/repositories/items.ts",
     ],
     tests: [
@@ -366,6 +375,7 @@ const moduleChecks = [
       "src/domain/hero-stats.ts",
       "src/domain/hero-stats-expression.ts",
       "src/importers/dota-vpk/inventory-adapter.ts",
+      "src/importers/dota-vpk/neutral-pool.ts",
       "src/importers/dota-vpk/hero-status-adapter.ts",
       "src/server/services/hero-inventory.ts",
       "src/server/services/hero-status-catalog.ts",

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
   lstat,
+  readFile,
   mkdir,
   mkdtemp,
   opendir,
@@ -23,6 +24,7 @@ import {
   sep,
 } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseSteamInf } from "@/importers/dota-vpk/steam";
 import { loadLocalEnv } from "@/config/env";
 import {
   VALVE_ASSET_EXTRACTION_MANIFEST_FILE,
@@ -130,6 +132,11 @@ export async function extractVpkAssets(
     requireRegularFile(config.cliPath, "Source2Viewer-CLI"),
   ]);
   const vpkDirectory = dirname(vpkDetails.realPath);
+  const steamPath = join(vpkDirectory, "steam.inf");
+  const steam = await readFile(steamPath);
+  const installed = parseSteamInf(steam.toString("utf8"));
+  if (installed.clientVersion !== config.clientVersion)
+    throw new Error("Installed ClientVersion mismatch for VPK extraction.");
   const prospectiveOutputPath = await resolveProspectiveRealPath(
     config.outputPath,
   );
@@ -173,7 +180,14 @@ export async function extractVpkAssets(
       );
     }
 
+    if (
+      !steam.equals(await readFile(steamPath)) ||
+      vpkSha256 !== (await sha256File(vpkDetails.realPath))
+    )
+      throw new Error("Installed Dota files changed during VPK extraction.");
     const manifest: ValveAssetExtractionManifest = {
+      sourceRevision: installed.sourceRevision,
+      steamSha256: createHash("sha256").update(steam).digest("hex"),
       schema: VALVE_ASSET_EXTRACTION_SCHEMA,
       schemaVersion: VALVE_ASSET_EXTRACTION_SCHEMA_VERSION,
       clientVersion: config.clientVersion,

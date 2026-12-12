@@ -51,6 +51,15 @@ export default async function ItemPage({
   const item = snapshot.items.find((value) => value.internalName === id);
   if (!item) notFound();
   const en = (await getRequestGameLocale()) === "en";
+  const details = snapshot.details.get(id);
+  const localized = ({ zh, en: english }: { zh: string; en: string }) => {
+    const englishSource = en ? !!english : !zh;
+    return (
+      <SourceText sourceLocale={englishSource ? "en" : "zh-CN"}>
+        {englishSource ? english : zh}
+      </SourceText>
+    );
+  };
   const suffix = "";
   const iconVersion = (key: string) =>
     missingIcons.includes(key) ? null : imageVersion;
@@ -127,12 +136,34 @@ export default async function ItemPage({
             >
               {en ? item.zhName : item.enName}
             </span>
+            {snapshot.itemIds.has(id) && (
+              <span className="ml-2 tabular-nums">
+                ID {snapshot.itemIds.get(id)}
+              </span>
+            )}
           </p>
         </div>
       </header>
       <section className="max-w-3xl bg-[#182127]/65 p-4">
         <h2 className="mb-4 text-sm font-semibold">{t("物品效果与属性")}</h2>
         <ItemSummary item={item} en={en} />
+        {!!details?.notes.length && (
+          <div className="mt-4 border-t border-white/10 pt-3">
+            <h3 className="text-sm font-medium text-[#d8c49a]">
+              {t("使用说明")}
+            </h3>
+            <ul className="mt-2 list-disc space-y-1 pl-4 text-sm whitespace-pre-line">
+              {details.notes.map((note, index) => (
+                <li key={index}>{localized(note)}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {details && (details.lore.zh || details.lore.en) && (
+          <p className="mt-4 text-sm whitespace-pre-line text-[var(--text-secondary)]">
+            {localized(details.lore)}
+          </p>
+        )}
       </section>
       <section className="space-y-3">
         <h2 className="text-sm font-semibold">{t("合成配方")}</h2>

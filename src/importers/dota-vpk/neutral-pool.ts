@@ -6,8 +6,12 @@ export interface NeutralTierPool {
   enchantments: Map<string, number>;
 }
 const child = (root: KeyValuesObject | undefined, key: string) => {
-  const entry = root?.entries.findLast((e) => e.key === key)?.value;
-  return typeof entry === "object" ? entry : undefined;
+  const matches = root?.entries.filter((e) => e.key === key);
+  if (!matches?.length) return undefined;
+  const entry = matches[0].value;
+  if (matches.length !== 1 || typeof entry !== "object")
+    throw new Error(`Invalid neutral pool block: ${key}`);
+  return entry;
 };
 /** Tier membership and enhancement level are independent source facts. */
 export function neutralPool(
@@ -18,11 +22,16 @@ export function neutralPool(
     child(raw ?? undefined, "neutral_items"),
     "neutral_tiers",
   );
-  if (!tiers) return [];
+  if (!raw) return [];
+  if (!tiers?.entries.length) throw new Error("Missing neutral tiers");
   const entries = (root: KeyValuesObject | undefined) => {
     const result = new Map<string, number>();
     for (const entry of root?.entries ?? []) {
-      if (typeof entry.value !== "string" || !/^[1-9]\d*$/.test(entry.value))
+      if (
+        typeof entry.value !== "string" ||
+        !/^[1-9]\d*$/.test(entry.value) ||
+        !Number.isSafeInteger(Number(entry.value))
+      )
         throw new Error(`Invalid neutral pool entry: ${entry.key}`);
       if (result.has(entry.key))
         throw new Error(`Duplicate neutral item: ${entry.key}`);
@@ -35,14 +44,34 @@ export function neutralPool(
     .map((entry) => {
       const tier = Number(entry.key);
       if (
-        !Number.isInteger(tier) ||
         tier < 1 ||
-        tier > 5 ||
+        !Number.isSafeInteger(tier) ||
         typeof entry.value !== "object" ||
         seen.has(tier)
       )
         throw new Error(`Invalid neutral tier: ${entry.key}`);
       seen.add(tier);
+      // 7.42 splits each tier into draw pools. Keep the full selection, not
+      // just the number of options randomly offered during a match.
+      const direct = child(entry.value, "items");
+      const pools = child(entry.value, "item_pools");
+      if (direct && pools) throw new Error(`Ambiguous neutral tier: ${tier}`);
+      const items = entries(direct);
+      const names = new Set<string>();
+      for (const pool of pools?.entries ?? []) {
+        if (typeof pool.value === "string" || names.has(pool.key))
+          throw new Error(`Invalid neutral pool: ${pool.key}`);
+        names.add(pool.key);
+        const members = entries(child(pool.value, "items"));
+        if (!members.size) throw new Error(`Empty neutral pool: ${pool.key}`);
+        for (const [id, level] of members) {
+          if (items.has(id)) throw new Error(`Duplicate neutral item: ${id}`);
+          items.set(id, level);
+        }
+      }
+      if (!direct && !pools)
+        throw new Error(`Unknown neutral item layout: ${tier}`);
+      if (pools && !items.size) throw new Error(`Empty neutral tier: ${tier}`);
       const enhancements = child(entry.value, "enhancements");
       const enchantments = entries(child(enhancements, "global"));
       for (const [id, level] of entries(child(enhancements, primary))) {
@@ -52,7 +81,7 @@ export function neutralPool(
       }
       return {
         tier,
-        items: entries(child(entry.value, "items")),
+        items,
         enchantments,
       };
     })

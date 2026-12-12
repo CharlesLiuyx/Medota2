@@ -20,19 +20,23 @@ async function main(): Promise<void> {
   const commit = await discoverRemoteCommit(config.remoteUrl);
   const { pool } = await prepareWorker("read");
 
+  let existing: { id: string; units: boolean; items: boolean } | undefined;
   let portraitCommit: string | null = null;
   try {
     const active = await pool.query<{
       id: string;
-      has_assets: boolean;
+      units: boolean;
+      items: boolean;
       source_commit: string;
       portrait_commit: string | null;
     }>(
       `${visibleCatalogs(pool.identity.environment)} SELECT v.id, v.commit AS source_commit,
-       (SELECT u.provenance->'images'->>'portraitCommit' FROM unit_asset_heads uh JOIN unit_asset_dataset_versions u ON u.id=uh.dataset_version_id WHERE uh.catalog_dataset_version_id=v.id) AS portrait_commit, EXISTS (SELECT 1 FROM item_asset_dataset_versions i WHERE i.catalog_dataset_version_id=v.id) AND EXISTS (SELECT 1 FROM unit_asset_heads u WHERE u.catalog_dataset_version_id=v.id) AS has_assets FROM visible_catalogs v WHERE v.is_current`,
+       (SELECT u.provenance->'images'->>'portraitCommit' FROM unit_asset_heads uh JOIN unit_asset_dataset_versions u ON u.id=uh.dataset_version_id WHERE uh.catalog_dataset_version_id=v.id) AS portrait_commit, EXISTS (SELECT 1 FROM item_asset_heads i WHERE i.catalog_dataset_version_id=v.id) AS items,
+       EXISTS (SELECT 1 FROM unit_asset_heads u WHERE u.catalog_dataset_version_id=v.id) AS units FROM visible_catalogs v WHERE v.is_current`,
     );
     portraitCommit = active.rows[0]?.portrait_commit ?? null;
-    if (active.rows[0]?.source_commit === commit && active.rows[0].has_assets) {
+    if (active.rows[0]?.source_commit === commit) existing = active.rows[0];
+    if (existing?.items && existing.units) {
       await notifyCatalogEvent({ status: "no_change", commit });
       return;
     }
@@ -40,7 +44,6 @@ async function main(): Promise<void> {
     await pool.end();
   }
 
-  const locked = await createCatalogSourceLock(commit);
   const run = async (worker: string, args: string[]) => {
     const { stdout, stderr } = await execFileAsync(
       "pnpm",
@@ -51,23 +54,40 @@ async function main(): Promise<void> {
     if (stderr) process.stderr.write(stderr);
     return stdout;
   };
-  const imported = JSON.parse(
-    await run("src/workers/import-catalog.ts", ["--lock", locked.path]),
-  ) as { catalogVersionId: string; available: boolean };
-  if (!imported.available) throw new Error("Catalog failed validation.");
+  let catalogId = existing?.id;
+  if (!catalogId) {
+    const locked = await createCatalogSourceLock(commit);
+    const imported = JSON.parse(
+      await run("src/workers/import-catalog.ts", ["--lock", locked.path]),
+    ) as { catalogVersionId: string; available: boolean };
+    if (!imported.available) throw new Error("Catalog failed validation.");
+    catalogId = imported.catalogVersionId;
+  }
   const portraitIndex = process.argv.indexOf("--portrait-commit");
   if (portraitIndex >= 0)
     portraitCommit = process.argv[portraitIndex + 1] ?? null;
-  await run("src/workers/import-unit-assets.ts", [
-    "--catalog-version",
-    imported.catalogVersionId,
-    "--reuse-portraits",
-    ...(portraitCommit ? ["--portrait-commit", portraitCommit] : []),
-  ]);
-  await run("src/workers/import-item-assets.ts", [
-    "--catalog-version",
-    imported.catalogVersionId,
-  ]);
+  // A unit acquisition failure must not prevent a complete item attempt.
+  const failures: string[] = [];
+  const prepare = async (worker: string, args: string[]) => {
+    try {
+      await run(worker, args);
+    } catch (error) {
+      failures.push(error instanceof Error ? error.message : String(error));
+    }
+  };
+  if (!existing?.units)
+    await prepare("src/workers/import-unit-assets.ts", [
+      "--catalog-version",
+      catalogId,
+      "--reuse-portraits",
+      ...(portraitCommit ? ["--portrait-commit", portraitCommit] : []),
+    ]);
+  if (!existing?.items)
+    await prepare("src/workers/import-item-assets.ts", [
+      "--catalog-version",
+      catalogId,
+    ]);
+  if (failures.length) throw new Error(failures.join("\n"));
   await notifyCatalogEvent({ status: "succeeded", commit });
 }
 

@@ -1,3 +1,5 @@
+import { readPinnedItemSnapshot } from "@/importers/dota-vpk/item-snapshot";
+import { itemCoverage } from "@/importers/dota-vpk/item-coverage";
 import { visibleCatalogs } from "@/server/catalog-visibility";
 import { publishesOnImport } from "@/domain/environment";
 
@@ -142,6 +144,17 @@ async function main(): Promise<void> {
       snapshot.files,
       heroDataset.heroes,
     );
+    const itemMeta = {
+      datasetVersionId: sourceSnapshot.id,
+      sourceCommit: snapshot.commit,
+      sourceRepository: VPK_SOURCE_REPOSITORY,
+      clientVersion: steam.clientVersion,
+    };
+    const items = await readPinnedItemSnapshot(itemMeta, {
+      source_commit: snapshot.commit,
+      raw_sha256: snapshot.files.find((f) => f.path === "steam.inf")!.sha256,
+    });
+    const itemReport = items ? itemCoverage(items, itemMeta) : null;
     const selectorManifestSha256 =
       sourceLock?.selectorManifestSha256 ?? canonicalJsonSha256(dynamicPaths);
     const assetDataset = await prepareCatalogAssets(
@@ -196,6 +209,7 @@ async function main(): Promise<void> {
           sourceCommit: snapshot.commit,
           clientVersion: steam.clientVersion,
           sourceRevision: steam.sourceRevision,
+          itemCoverage: itemReport,
           counts: {
             heroes: heroDataset.counts,
             abilities: abilityDataset.counts,

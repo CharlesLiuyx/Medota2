@@ -670,3 +670,127 @@ it("replays only a valid build from the same hero and catalog", () => {
   ).toBeNull();
   expect(restoreDraft("{", "v1:axe", catalog, [], [])).toBeNull();
 });
+
+describe("7.42 grouped neutral pools and inventory rules", () => {
+  const grouped = (body: string) =>
+    parseKeyValues(`"neutral_items" { "neutral_tiers" { "1" { ${body} } } }`);
+  const definitions = adaptItems(
+    `"DOTAAbilities" {
+    "item_one" {"ItemIsNeutralActiveDrop" "1" "AbilityValues" {"bonus_health" "20 40"}}
+    "item_two" {"ItemIsNeutralActiveDrop" "1"}
+    "item_enhancement_brawny" {"ItemIsNeutralPassiveDrop" "1" "AbilityValues" {"health_bonus" "110 150"}}
+    "item_tranquil_boots" {"ItemCost" "925" "AbilityValues" {"bonus_health_regen" "14" "bonus_movement_speed" "65" "broken_health_regen" "2" "broken_movement_speed" "40"}}
+    "item_bracer" {"ItemCost" "505" "AbilityValues" {"bonus_health" "50" "bonus_strength" "5"}}
+  }`,
+    {},
+    {},
+  );
+  const neutralRaw = grouped(`"item_pools" {
+    "pool_a" {"options" "1" "items" {"item_one" "2"}}
+    "pool_b" {"options" "1" "items" {"item_two" "1"}}
+  } "enhancements" {"strength" {"item_enhancement_brawny" "1"}}`);
+  it.each([
+    ["6993", "47ab4b4723943136c3075817ad145750332b8879"],
+    ["7028", "4d8a0126ca2dbadbe396dc728c3af38a3c9ef69c"],
+  ])(
+    "uses the complete pool, source levels and broken boot stats on %s",
+    (clientVersion, commit) => {
+      const catalog = adaptInventory(
+        { ...definitions, neutralRaw },
+        { ...source, clientVersion, commit },
+      );
+      expect(catalog.supported).toBe(true);
+      expect(catalog.neutralTiers[0].items.map((i) => i.internalName)).toEqual([
+        "item_one",
+        "item_two",
+      ]);
+      const actions: InventoryAction[] = [
+        { type: "equip", slot: 0, item: "item_bracer" },
+        { type: "equip", slot: 1, item: "item_tranquil_boots" },
+        { type: "choice", slot: 1, choice: "broken" },
+        { type: "neutral-equip", target: "neutral", item: "item_one" },
+        {
+          type: "neutral-equip",
+          target: "enchantment",
+          item: "item_enhancement_brawny",
+        },
+      ];
+      const state = actions.reduce(
+        (s, a) => updateInventory(s, a, catalog),
+        emptyInventory(),
+      );
+      const result = projectInventory(state, catalog, "melee");
+      expect(result.inventoryValue).toBe(1430);
+      expect(
+        result.modifiers
+          .filter((m) => m.stat === "health")
+          .map((m) => m.amount),
+      ).toEqual([50, 40, 110]);
+      expect(
+        result.modifiers
+          .filter((m) => m.stat === "healthRegen")
+          .map((m) => m.amount),
+      ).toEqual([2]);
+      expect(
+        result.modifiers.find((m) => m.stat === "movementSpeed")?.amount,
+      ).toBe(40);
+    },
+  );
+  it.each([
+    '"items" {} "item_pools" {}',
+    '"item_pools" {"a" {"items" {"item_one" "1"}} "b" {"items" {"item_one" "1"}}}',
+    '"item_pools" {"a" {"options" "1"}}',
+    '"item_pools" {"a" {"items" {"item_missing" "1"}}}',
+  ])("rejects ambiguous, empty or dangling pools: %s", (body) => {
+    expect(() =>
+      adaptInventory({ ...definitions, neutralRaw: grouped(body) }, source),
+    ).toThrow(/neutral/i);
+  });
+});
+
+it("keeps ally, enemy, cooldown and next-hit bonuses out of the owner's permanent stats", () => {
+  const fields = {
+    item_ceremonial_robe: '"magic_resistance" "10"',
+    item_balmhook: '"bonus_health_regen" "12"',
+    item_gunpowder_gauntlets: '"bonus_damage" "40"',
+    item_harmonizer: '"manacost_reduction" "7" "spell_lifesteal" "9"',
+    item_idol_of_screeauk: '"evasion" "40" "slow_resist" "60"',
+  };
+  const items = Object.entries(fields)
+    .map(
+      ([item, values]) =>
+        `"${item}" {"ItemIsNeutralActiveDrop" "1" "AbilityValues" {${values}}}`,
+    )
+    .join(" ");
+  const pool = Object.keys(fields)
+    .map((item) => `"${item}" "1"`)
+    .join(" ");
+  const catalog = adaptInventory(
+    {
+      ...adaptItems(`"DOTAAbilities" {${items}}`, {}, {}),
+      neutralRaw: parseKeyValues(
+        `"neutral_items" {"neutral_tiers" {"1" {"items" {${pool}}}}}`,
+      ),
+    },
+    {
+      ...source,
+      clientVersion: "7028",
+      commit: "4d8a0126ca2dbadbe396dc728c3af38a3c9ef69c",
+    },
+  );
+  expect(catalog.neutralTiers[0].items.flatMap((i) => i.effects)).toEqual([]);
+  const equipped = updateInventory(
+    emptyInventory(),
+    { type: "neutral-equip", target: "neutral", item: "item_idol_of_screeauk" },
+    catalog,
+  );
+  expect(projectInventory(equipped, catalog, "melee").modifiers).toEqual([]);
+  const active = updateInventory(
+    equipped,
+    { type: "neutral-choice", choice: "on" },
+    catalog,
+  );
+  expect(
+    projectInventory(active, catalog, "melee").modifiers.map((e) => e.amount),
+  ).toEqual([60, 40]);
+});

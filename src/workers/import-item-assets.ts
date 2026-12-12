@@ -1,3 +1,5 @@
+import { itemCoverage } from "@/importers/dota-vpk/item-coverage";
+import { getOptionalPath, getOptionalValue } from "@/config/env";
 import { visibleCatalogs } from "@/server/catalog-visibility";
 import { publishesOnImport } from "@/domain/environment";
 import { requiredArgument } from "./cli-args";
@@ -26,11 +28,12 @@ async function main() {
       sourceCommit: string;
       sourceRepository: string;
       clientVersion: string;
+      sourceRevision: string;
       raw_sha256: string;
       unpublished: boolean;
     }>(
       `${visibleCatalogs(pool.identity.environment)}
-      SELECT v.promoted_at IS NULL AS unpublished, v.id AS "datasetVersionId", s.source_commit AS "sourceCommit", s.source_repository AS "sourceRepository", s.client_version AS "clientVersion", f.raw_sha256
+      SELECT v.promoted_at IS NULL AS unpublished, v.id AS "datasetVersionId", s.source_commit AS "sourceCommit", s.source_repository AS "sourceRepository", s.client_version AS "clientVersion", s.source_revision AS "sourceRevision", f.raw_sha256
       FROM hero_catalog_dataset_versions v
       JOIN source_snapshots s ON s.id=v.source_snapshot_id JOIN source_snapshot_files f ON f.source_snapshot_id=s.id AND f.source_path='steam.inf'
       WHERE v.id=COALESCE($1::uuid,(SELECT id FROM visible_catalogs WHERE is_current))
@@ -43,10 +46,20 @@ async function main() {
       raw_sha256: meta.raw_sha256,
     });
     if (!snapshot) throw new Error("Matching pinned item source is required.");
+    const coverage = itemCoverage(snapshot, meta);
+    const root = getOptionalPath("DOTA_VALVE_ASSET_PATH");
+    const declared = getOptionalValue("DOTA_VALVE_ASSET_CLIENT_VERSION");
     const prepared = await prepareItemAssets(
       snapshot.items,
       meta.sourceCommit,
       meta.unpublished && publishesOnImport(pool.identity.environment),
+      root && (!declared || declared === meta.clientVersion)
+        ? {
+            root,
+            clientVersion: meta.clientVersion,
+            sourceRevision: meta.sourceRevision,
+          }
+        : undefined,
     );
     const manifest = canonicalJsonSha256({
       source: prepared.source,
@@ -110,6 +123,7 @@ async function main() {
           {
             datasetVersionId: version,
             catalogVersion: meta.datasetVersionId,
+            coverage,
             missing: prepared.source.missing ?? [],
             counts: Object.fromEntries(
               ["icon", "shared_icon"].map((kind) => [

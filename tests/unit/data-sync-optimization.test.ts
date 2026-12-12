@@ -21,6 +21,7 @@ import { listMigrations } from "@/server/db/migrations";
 import { putFile, chunkPath } from "@/development/data-sync/files";
 import type { VerifiedDatabase } from "@/server/environment/contract";
 import {
+  collectSources,
   gitFiles,
   prepareDependencies,
 } from "@/development/data-sync/dependencies";
@@ -292,7 +293,15 @@ it("expands a managed sparse source for newly required item files without overwr
     ]);
   await git(root, ["init"]);
   await mkdir(resolve(root, "scripts/npc"), { recursive: true });
+  await mkdir(resolve(root, "resource/localization"), { recursive: true });
   const files = {
+    "scripts/change_log.txt": Buffer.from("fixture"),
+    "resource/localization/abilities_schinese.txt": Buffer.from("zh"),
+    "resource/localization/abilities_english.txt": Buffer.from("en"),
+    "scripts/npc/npc_units.txt": Buffer.from("units"),
+    "scripts/npc/neutral_items.txt": Buffer.from("neutral"),
+    "scripts/npc/npc_popular_items.txt": Buffer.from("popular"),
+    "scripts/npc/npc_ability_ids.txt": Buffer.from("ids"),
     "steam.inf": Buffer.from(root),
     "scripts/npc/items.txt": Buffer.from('"DOTAAbilities" { "item_blink" {} }'),
   };
@@ -331,6 +340,20 @@ it("expands a managed sparse source for newly required item files without overwr
       })),
     },
   ];
+  const collected = await collectSources(
+    [
+      {
+        id: "1",
+        source_repository: saved.sources[0].repository,
+        source_commit: commit,
+        source_remote_url: saved.sources[0].url,
+      },
+    ],
+    [],
+  );
+  expect(collected[0].files).toEqual(
+    [...saved.sources[0].files].sort((a, b) => (a.path < b.path ? -1 : 1)),
+  );
   await prepareDependencies(saved, root, true);
   expect(await readFile(resolve(cache, "scripts/npc/items.txt"))).toEqual(
     files["scripts/npc/items.txt"],

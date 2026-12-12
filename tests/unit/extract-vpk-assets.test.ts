@@ -39,6 +39,17 @@ afterEach(async () => {
 });
 
 describe("VPK asset extraction", () => {
+  it("rejects stale client labels before running the decoder", async () => {
+    const fixture = await extractionFixture();
+    const spawnProcess = source2ViewerMock();
+    await expect(
+      extractVpkAssets(
+        { ...fixture.config, clientVersion: "7028" },
+        { spawnProcess },
+      ),
+    ).rejects.toThrow("Installed ClientVersion mismatch");
+    expect(spawnProcess).not.toHaveBeenCalled();
+  });
   it("constructs a narrowly filtered decompile invocation", () => {
     expect(
       buildSource2ViewerArgs({
@@ -137,7 +148,9 @@ describe("VPK asset extraction", () => {
         clientVersion: "6917",
       }),
     ).rejects.toThrow("ClientVersion mismatch");
+    expect(manifest.source2Viewer.filters).toContain("panorama/images/items/");
     expect(manifest).toMatchObject({
+      sourceRevision: "1234",
       schema: VALVE_ASSET_EXTRACTION_SCHEMA,
       schemaVersion: VALVE_ASSET_EXTRACTION_SCHEMA_VERSION,
       clientVersion: "6918",
@@ -297,6 +310,10 @@ async function extractionFixture(): Promise<{
   await mkdir(join(root, "cache/valve-assets"), { recursive: true });
   const vpkBytes = Buffer.from("fixture-vpk-bytes");
   await writeFile(vpkPath, vpkBytes);
+  await writeFile(
+    join(dirname(vpkPath), "steam.inf"),
+    "ClientVersion=6918\nSourceRevision=1234\n",
+  );
   await writeFile(cliPath, "fixture-cli");
   return {
     config: {

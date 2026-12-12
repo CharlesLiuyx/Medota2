@@ -6,6 +6,8 @@ import { unitTokens } from "../../src/importers/dota-vpk/unit-adapter";
 
 // This is an explicit reviewed vocabulary, not a runtime key-name translator.
 // Only the owner/field bindings checked into supplement.v1.json are consumed.
+import initial from "../../src/data/patch-notes/7.42.manifest.json";
+import update from "../../src/data/patch-notes/7.42a.manifest.json";
 const root = process.argv[2];
 if (!root) throw new Error("Provide a read-only source Git repository");
 const directory = "src/data/item-parameters";
@@ -43,6 +45,8 @@ const paths = [
 for (const commit of [
   "991daaf6fc24b08445209d9ce8767e145bab107e",
   "f4c45719314754567cb4ef4fe343bbc790a311f4",
+  initial.source_commit,
+  update.source_commit,
 ]) {
   const files = paths.map((path) =>
     execFileSync("git", ["-C", root, "show", `${commit}:${path}`], {
@@ -64,6 +68,7 @@ for (const commit of [
       commentedLabel?: string;
     }
   > = {};
+  const lines = files[2].split(/\r?\n/);
   let missing = 0;
   for (const item of items)
     for (const stat of item.stats) {
@@ -85,24 +90,20 @@ for (const commit of [
           /_description$|_note\d+$/.test(token) &&
           text.toLowerCase().includes(`%${stat.key}%`),
       );
-      const commentedLine = files[2]
-        .split(/\r?\n/)
-        .findIndex(
-          (line) =>
-            /^\s*\/\//.test(line) &&
-            line.toLowerCase().includes(`"${prefix}${stat.key}"`),
-        );
+      const commentedLine = lines.findIndex(
+        (line) =>
+          /^\s*\/\//.test(line) &&
+          line.toLowerCase().includes(`"${prefix}${stat.key}"`),
+      );
       const token =
         description?.[0] ??
         (commentedLine >= 0 ? `${prefix}${stat.key}` : undefined);
       const textLine = description
-        ? files[2]
-            .split(/\r?\n/)
-            .findIndex(
-              (line) =>
-                !/^\s*\/\//.test(line) &&
-                line.toLowerCase().includes(`"${description[0]}"`),
-            ) + 1
+        ? lines.findIndex(
+            (line) =>
+              !/^\s*\/\//.test(line) &&
+              line.toLowerCase().includes(`"${description[0]}"`),
+          ) + 1
         : commentedLine + 1;
       if (!stat.sourceLine) throw new Error(`Missing source line: ${id}`);
       evidence[id] = {
@@ -114,7 +115,7 @@ for (const commit of [
             : "definition",
         ...(token ? { token, textLine } : {}),
         ...(commentedLine >= 0
-          ? { commentedLabel: files[2].split(/\r?\n/)[commentedLine].trim() }
+          ? { commentedLabel: lines[commentedLine].trim() }
           : {}),
       };
     }
