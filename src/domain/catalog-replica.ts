@@ -9,7 +9,7 @@ import {
 } from "./search/query";
 import type { VersionedListSlice } from "./infinite-list";
 
-export const REPLICA_SCHEMA = 3;
+export const REPLICA_SCHEMA = 4;
 export const REPLICA_BUCKETS = 16;
 export type ReplicaEntity = "heroes" | "abilities";
 export type ReplicaLocale = "zh-CN" | "en";
@@ -115,7 +115,12 @@ export function queryReplica(
     const row = entry.row as AbilityCardRow,
       f = filters as AbilityFilters;
     return (
-      (f.status === "all" || row.catalogStatus === f.status) &&
+      (f.status === "all" ||
+        row.catalogStatus === f.status ||
+        (f.status === "current" &&
+          f.upgrade !== "all" &&
+          row.catalogStatus === "template" &&
+          row.owners.some((owner) => owner.relationKind === "loadout"))) &&
       (!f.hero ||
         entry.bindings?.some(
           (b) => b.slug === f.hero || b.internalName === f.hero,

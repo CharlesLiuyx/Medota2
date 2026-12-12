@@ -1008,9 +1008,10 @@ function readAbilityLocalizations(
       const tokens = uniqueObject(root, "Tokens");
       const index: TokenIndex = new Map();
       for (const entry of tokens.entries) {
-        const matches = index.get(entry.key) ?? [];
+        const key = entry.key.toLowerCase();
+        const matches = index.get(key) ?? [];
         matches.push(entry);
-        index.set(entry.key, matches);
+        index.set(key, matches);
       }
       for (const [token, matches] of index) {
         if (matches.length > 1) {
@@ -1034,11 +1035,15 @@ function mapAbilityLocalization(
   source: { path: string; tokens: TokenIndex },
 ): AbilityLocalization {
   const prefix = `DOTA_Tooltip_ability_${internalName}`;
-  const nameToken = prefix;
-  const descriptionToken = `${prefix}_Description`;
-  const loreToken = `${prefix}_Lore`;
-  const scepterToken = `${prefix}_scepter_Description`;
-  const shardToken = `${prefix}_shard_Description`;
+  // Match the runtime's case-insensitive, last-entry-wins index. Preserve
+  // the original spelling for provenance, including mixed-case suffixes.
+  const original = (key: string) =>
+    source.tokens.get(key.toLowerCase())?.at(-1)?.key ?? key;
+  const nameToken = original(prefix);
+  const descriptionToken = original(`${prefix}_Description`);
+  const loreToken = original(`${prefix}_Lore`);
+  const scepterToken = original(`${prefix}_scepter_Description`);
+  const shardToken = original(`${prefix}_shard_Description`);
   return {
     locale,
     displayName: tokenValue(source.tokens, nameToken),
@@ -1056,7 +1061,7 @@ function mapAbilityLocalization(
 }
 
 function tokenValue(index: TokenIndex, token: string): string | null {
-  const match = index.get(token)?.at(-1);
+  const match = index.get(token.toLowerCase())?.at(-1);
   return match && typeof match.value === "string" && match.value !== ""
     ? match.value
     : null;

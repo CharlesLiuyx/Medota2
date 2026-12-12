@@ -9,6 +9,11 @@ import {
   type ReactNode,
 } from "react";
 import { type BuildDraft, restoreDraft } from "@/domain/hero-build-draft";
+import type {
+  HeroUpgrades,
+  UpgradeChoices,
+} from "@/presentation/ability-upgrades";
+import { useTranslations } from "@/i18n/provider";
 import { type HeroTalent } from "@/domain/hero-build";
 
 import {
@@ -76,6 +81,8 @@ const HeroAbilityBuildContext = createContext<{
   selectedTalents: string[];
   talents: readonly HeroTalent[];
   upgrades: { scepter: boolean; shard: boolean };
+  choices: UpgradeChoices;
+  choose: (kind: keyof HeroUpgrades, id: string) => void;
   resetVersion: number;
 } | null>(null);
 
@@ -160,6 +167,10 @@ export function HeroBuildProvider({
     abilityLevels: {},
   });
   const [inventory, setInventory] = useState(emptyInventory);
+  const [choices, setChoices] = useState<UpgradeChoices>({});
+  const choose = useCallback((kind: keyof HeroUpgrades, id: string) => {
+    setChoices((previous) => ({ ...previous, [kind]: id }));
+  }, []);
   const [resetVersion, setResetVersion] = useState(0);
   const build = useMemo(
     () => normalizeAbilityBuild(state, talents, rules),
@@ -191,6 +202,7 @@ export function HeroBuildProvider({
   const reset = useCallback(() => {
     setState({ level: 1, selectedTalents: [], abilityLevels: {} });
     setInventory(emptyInventory());
+    setChoices({});
     setResetVersion((version) => version + 1);
   }, []);
   const scepter = inventoryProjection?.upgrades.scepter ?? false;
@@ -246,6 +258,7 @@ export function HeroBuildProvider({
   const applyDraft = useCallback((draft: BuildDraft) => {
     setState(draft.build);
     setInventory(draft.inventory);
+    setChoices({});
     setResetVersion((n) => n + 1);
   }, []);
   const draftModifiers = useCallback(
@@ -326,6 +339,8 @@ export function HeroBuildProvider({
       selectedTalents: build.selectedTalents,
       talents,
       upgrades: { scepter, shard },
+      choices,
+      choose,
       resetVersion,
     }),
     [
@@ -336,6 +351,8 @@ export function HeroBuildProvider({
       talents,
       scepter,
       shard,
+      choices,
+      choose,
       resetVersion,
     ],
   );
@@ -351,3 +368,33 @@ export function HeroBuildProvider({
 export const useHeroBuild = () => useContext(HeroBuildContext);
 
 export const useHeroAbilityBuild = () => useContext(HeroAbilityBuildContext);
+
+export function HeroUpgradeChoice({
+  kind,
+  options,
+}: {
+  kind: keyof HeroUpgrades;
+  options: Record<string, string[]>;
+}) {
+  const hero = useHeroAbilityBuild();
+  const t = useTranslations();
+  if (!hero) return null;
+  return (
+    <label className="flex min-w-0 basis-full items-center gap-2 py-1 text-xs">
+      {kind === "scepter" ? t("神杖升级") : t("魔晶升级")}
+      <select
+        className="min-w-0 max-w-full flex-1 rounded border border-white/15 bg-[#101c27] p-1"
+        data-upgrade-choice={kind}
+        value={hero.choices[kind] ?? ""}
+        onChange={(event) => hero.choose(kind, event.target.value)}
+      >
+        <option value="">{t("选择一组效果预览")}</option>
+        {Object.entries(options).map(([id, names]) => (
+          <option key={id} value={id}>
+            {names.join(" · ")}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}

@@ -414,6 +414,17 @@ export function talentValues(name: string, source: ValueRow[]): ValueRow[] {
   return [...result.values()];
 }
 
+/** Learning and upgrade metadata share the same resolved Catalog definition. */
+export function abilitySourceField(
+  ability: TooltipAbility,
+  key: string,
+): string | undefined {
+  const source = ability.source_definition as
+    { entries?: Array<{ key: string; value: unknown }> } | undefined;
+  const value = source?.entries?.find((entry) => entry.key === key)?.value;
+  return typeof value === "string" ? value : undefined;
+}
+
 export interface TooltipAbility {
   sourceLocales?: Partial<
     Record<

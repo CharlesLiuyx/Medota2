@@ -12,9 +12,18 @@ import {
   heroStatContributions,
   heroStatsAtLevel,
 } from "@/presentation/hero-stats";
-import { abilityWithUpgrades } from "@/presentation/ability-upgrades";
+import {
+  abilityWithUpgrades,
+  activeUpgrades,
+  heroUpgradeTargets,
+  upgradeDescription,
+  upgradeTextValues,
+} from "@/presentation/ability-upgrades";
 import { abilityWithTalents } from "@/presentation/ability-talents";
-import { abilityAtLevel } from "@/presentation/ability-levels";
+import {
+  abilityAtLevel,
+  heroAbilityRules,
+} from "@/presentation/ability-levels";
 import type { TooltipAbility } from "@/presentation/dota";
 
 // Relevant fields transcribed from 7.41f/6944 items.txt at this pinned commit.
@@ -285,6 +294,187 @@ it("projects upgrade-only zero bases, cooldown replacement and talents once at t
   ).toBe("0.3");
   expect(ability.values[0].level_values).toEqual(["100", "120", "140", "160"]);
 });
+it("projects separate flat reductions once, without changing the base or conditional refunds", () => {
+  const cold: TooltipAbility = {
+    internal_name: "winter_wyvern_cold_embrace",
+    display_name: "Cold Embrace",
+    description: null,
+    cooldown: "24 21 18 15",
+    has_shard_upgrade: true,
+    values: [
+      {
+        value_key: "shard_cooldown_reduction",
+        level_values: [],
+        modifiers: [{ key: "special_bonus_shard", value: "4.0" }],
+      },
+    ],
+  };
+  const on = { shard: true, scepter: false };
+  expect(abilityWithUpgrades(cold, on).ability.cooldown).toBe("20 17 14 11");
+  expect(
+    abilityWithUpgrades(cold, { ...on, shard: false }).ability.cooldown,
+  ).toBe("24 21 18 15");
+  expect(
+    abilityWithUpgrades({ ...cold, internal_name: "weaver_the_swarm" }, on)
+      .ability.cooldown,
+  ).toBe(cold.cooldown);
+  const marci = {
+    ...cold,
+    internal_name: "marci_unleash",
+    cooldown: "0",
+    values: [
+      {
+        value_key: "AbilityCooldown",
+        level_values: ["80", "70", "60"],
+        modifiers: [] as { key: string; value: string }[],
+      },
+      {
+        value_key: "scepter_cooldown_reduction",
+        level_values: [],
+        modifiers: [{ key: "special_bonus_scepter", value: "10.0" }],
+      },
+    ],
+  };
+  const upgraded = abilityWithUpgrades(marci, {
+    shard: false,
+    scepter: true,
+  }).ability;
+  expect(abilityWithTalents(upgraded, []).ability.cooldown).toBe("70 60 50");
+  expect(marci.values[0].level_values).toEqual(["80", "70", "60"]);
+  marci.values[0].modifiers.push({
+    key: "special_bonus_scepter",
+    value: "-10",
+  });
+  expect(
+    abilityWithUpgrades(marci, { shard: false, scepter: true }).ability
+      .cooldown,
+  ).toBe("70 60 50");
+});
+
+it("links playable grants, enabled passives and explicit upgrades without promoting old tokens", () => {
+  const passive: TooltipAbility = {
+    internal_name: "oracle_diviners_deck",
+    display_name: "Deck",
+    description: "Draw a card.",
+    has_scepter_upgrade: true,
+    relation_kind: "loadout",
+    values: [
+      {
+        value_key: "enabled",
+        level_values: ["0"],
+        modifiers: [{ key: "special_bonus_scepter", value: "+1" }],
+      },
+    ],
+  };
+  expect(heroAbilityRules([passive])[0]).toMatchObject({
+    fixed: true,
+    upgrade: "scepter",
+  });
+  expect(upgradeDescription(passive, "scepter")).toBe(passive.description);
+  const grant = {
+    ...passive,
+    internal_name: "extra",
+    values: [],
+    is_granted_by_shard: true,
+    has_scepter_upgrade: false,
+  };
+  const stale = {
+    ...grant,
+    is_granted_by_shard: false,
+    shard_description: "old",
+  };
+  const extra = { ...grant, relation_kind: "upgrade_granted" };
+  expect(heroUpgradeTargets([stale, extra, grant, passive], "shard")).toEqual([
+    grant,
+  ]);
+  expect(heroUpgradeTargets([stale, extra], "shard")).toEqual([extra]);
+  expect(heroUpgradeTargets([stale, grant, passive], "scepter")).toEqual([
+    passive,
+  ]);
+});
+
+it("fills bonus placeholders with the modifier magnitude, preserving explicit values", () => {
+  const spell: TooltipAbility = {
+    internal_name: "bane_brain_sap",
+    display_name: null,
+    description: null,
+    values: [
+      {
+        value_key: "AbilityCooldown",
+        level_values: ["14", "12"],
+        modifiers: [{ key: "special_bonus_shard", value: "-4" }],
+      },
+      {
+        value_key: "range",
+        level_values: ["400"],
+        modifiers: [{ key: "special_bonus_shard", value: "+20%" }],
+      },
+    ],
+  };
+  const preview = abilityWithUpgrades(spell, {
+    shard: true,
+    scepter: false,
+  }).ability;
+  expect(upgradeTextValues(spell, preview, "shard", "en")).toMatchObject({
+    abilitycooldown: "10 / 8",
+    bonus_abilitycooldown: "4",
+    bonus_range: "20",
+    range: "480",
+  });
+  preview.values.push({ value_key: "bonus_range", level_values: ["15"] });
+  expect(upgradeTextValues(spell, preview, "shard", "en").bonus_range).toBe(
+    "15",
+  );
+});
+
+it("previews numbered modifiers independently and activates only the selected groups", () => {
+  const spell: TooltipAbility = {
+    internal_name: "invoker_sun_strike",
+    display_name: "Sun Strike",
+    description: null,
+    source_definition: {
+      entries: [
+        { key: "ScepterUpgradeID", value: "3" },
+        { key: "ShardUpgradeID", value: "3" },
+      ],
+    },
+    values: [
+      {
+        value_key: "cataclysm_count",
+        level_values: ["0"],
+        modifiers: [{ key: "special_bonus_scepter_3", value: "+2" }],
+      },
+      {
+        value_key: "summon",
+        level_values: ["0"],
+        modifiers: [{ key: "special_bonus_shard_3", value: "1" }],
+      },
+    ],
+  };
+  const both = { shard: true, scepter: true };
+  const project = (enabled: typeof both) =>
+    abilityWithUpgrades(spell, enabled).ability.values.map(
+      (v) => v.level_values[0],
+    );
+  expect(project(both)).toEqual(["2", "1"]);
+  expect(project(activeUpgrades(spell, both, {}))).toEqual(["0", "0"]);
+  expect(
+    project(activeUpgrades(spell, both, { shard: "1", scepter: "3" })),
+  ).toEqual(["2", "0"]);
+  expect(
+    project(activeUpgrades(spell, both, { shard: "3", scepter: "2" })),
+  ).toEqual(["0", "1"]);
+  expect(
+    project(
+      activeUpgrades(
+        spell,
+        { shard: false, scepter: false },
+        { shard: "3", scepter: "3" },
+      ),
+    ),
+  ).toEqual(["0", "0"]);
+});
+
 it("reports unresolved conditional upgrade values without inventing a numeric result", () => {
   const projection = abilityWithUpgrades(
     {

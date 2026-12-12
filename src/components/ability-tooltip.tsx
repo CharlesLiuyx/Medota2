@@ -6,7 +6,14 @@ import { AttributeLink } from "./attribute-link";
 import { Fragment, useId, useState, type ReactNode } from "react";
 import { heroAbilityLevel, requiredHeroLevel } from "@/domain/hero-abilities";
 import { abilityMaxLevel } from "@/presentation/ability-levels";
-import { abilityWithUpgrades } from "@/presentation/ability-upgrades";
+import {
+  abilityWithUpgrades,
+  activeUpgrades,
+  upgradeKey,
+  upgradeDescription,
+  upgradeKinds,
+  upgradeTextValues,
+} from "@/presentation/ability-upgrades";
 import { abilityWithTalents } from "@/presentation/ability-talents";
 import { useHeroAbilityBuild } from "./hero-build-provider";
 import { AbilityIcon } from "@/components/ability-icon";
@@ -27,6 +34,7 @@ export function AbilityTooltip({
   assetVersion,
   heading = false,
   controls,
+  ownerSlug,
   adjustableLevel = false,
   id,
 }: {
@@ -36,6 +44,7 @@ export function AbilityTooltip({
   lang?: string;
   heading?: boolean;
   controls?: ReactNode;
+  ownerSlug?: string;
   adjustableLevel?: boolean;
   id?: string;
 }) {
@@ -68,12 +77,10 @@ export function AbilityTooltip({
     setLastReset(resetVersion);
     setSelectedLevel(1);
   }
-  const upgrades = adjustableLevel
-    ? (heroBuild?.upgrades ?? {
-        scepter: false,
-        shard: false,
-      })
-    : { scepter: false, shard: false };
+  const upgrades =
+    adjustableLevel && heroBuild
+      ? activeUpgrades(sourceAbility, heroBuild.upgrades, heroBuild.choices)
+      : { scepter: false, shard: false };
   const upgradeProjection = abilityWithUpgrades(sourceAbility, upgrades);
   const projection = abilityWithTalents(
     upgradeProjection.ability,
@@ -601,74 +608,111 @@ export function AbilityTooltip({
       <p className="mt-2 text-[11px] text-[var(--text-muted)]">
         {t("多组数值按技能等级从低到高排列。")}
       </p>
-      {(["scepter", "shard"] as const).map((kind) => {
-        const text = ability[`${kind}_description`] as string | null;
+      {upgradeKinds.map((kind) => {
+        const granted = upgradeProjection.required === kind;
+        const modifierKey = upgradeKey(sourceAbility, kind);
+        const related = ability.values.some((v) =>
+          v.modifiers?.some((m) => m.key === modifierKey),
+        );
+        if (!related && !granted && !ability[`has_${kind}_upgrade`])
+          return null;
+        const text = upgradeDescription(sourceAbility, kind);
+        const descriptionKey = `${kind}_description` as const;
         const preview = abilityWithTalents(
           abilityWithUpgrades(sourceAbility, { ...upgrades, [kind]: true })
             .ability,
           adjustableLevel ? (heroBuild?.selectedTalents ?? []) : [],
         ).ability;
-        const previewValues = textValues(preview.values, preview, locale);
-        return ability.values.some((v) =>
-          v.modifiers?.some((m) => m.key === `special_bonus_${kind}`),
-        ) ||
-          ability[`has_${kind}_upgrade`] ||
-          ability[`is_granted_by_${kind}`] ? (
-          <section className="aghanim mt-5" key={kind}>
+        const previewValues = upgradeTextValues(
+          sourceAbility,
+          preview,
+          kind,
+          locale,
+        );
+        const fields: Record<string, string> = {
+          abilitycooldown: t("冷却时间"),
+          abilitymanacost: t("魔法消耗"),
+          abilitycastrange: t("施法距离"),
+          abilityduration: t("持续时间"),
+          abilitycastpoint: t("施法前摇"),
+          abilitydamage: t("伤害"),
+          abilitycharges: t("充能次数"),
+          abilitychargerestoretime: t("充能恢复时间"),
+        };
+        const parameters = ability.values.flatMap((v) => {
+          if (!v.modifiers?.some((m) => m.key === modifierKey)) return [];
+          const key = v.value_key.toLowerCase();
+          const token = tokens[`${prefix}_${key}`];
+          const label =
+            valueLabel(v.value_key, token, locale, tokens) ?? fields[key];
+          return label ? [{ ...v, label, token }] : [];
+        });
+        return (
+          <section
+            className="aghanim mt-5"
+            key={kind}
+            data-upgrade-effect={kind}
+          >
             <h4>
               {kind === "scepter" ? t("阿哈利姆神杖") : t("阿哈利姆魔晶")} ·{" "}
-              {ability[`is_granted_by_${kind}`]
+              {granted
                 ? t("获得新技能")
-                : t("技能升级")}
+                : ability[`has_${kind}_upgrade`]
+                  ? t("技能升级")
+                  : t("关联技能")}
             </h4>
             <p className="game-description mt-2">
-              <SourceText
-                sourceLocale={ability.sourceLocales?.[`${kind}_description`]}
-              >
-                {renderGameText(text, {
-                  ...vals,
-                  ...previewValues,
-                }) || t("该升级的效果说明暂未提供。")}
-              </SourceText>
+              {text ? (
+                <SourceText
+                  sourceLocale={
+                    ability.sourceLocales?.[
+                      ability[descriptionKey] ? descriptionKey : "description"
+                    ]
+                  }
+                >
+                  {renderGameText(text, {
+                    ...vals,
+                    ...previewValues,
+                  })}
+                </SourceText>
+              ) : adjustableLevel ? (
+                <a
+                  className="text-[#a5d3ff] hover:underline"
+                  href={`#upgrade-${kind}`}
+                >
+                  {t("查看该英雄的升级效果")}
+                </a>
+              ) : ownerSlug ? (
+                <Link
+                  className="text-[#a5d3ff] hover:underline"
+                  href={`/heroes/${ownerSlug}#upgrade-${kind}`}
+                >
+                  {t("查看该英雄的升级效果")}
+                </Link>
+              ) : (
+                !parameters.length && t("该升级的效果说明暂未提供。")
+              )}
             </p>
             <dl className="skill-values mt-3">
-              {ability.values
-                .filter(
-                  (v) =>
-                    valueLabel(
-                      v.value_key,
-                      tokens[`${prefix}_${v.value_key}`.toLowerCase()],
-                      locale,
-                      tokens,
-                    ) &&
-                    v.modifiers?.some((m) => m.key === `special_bonus_${kind}`),
-                )
-                .map((v) => (
-                  <div key={v.value_key} data-ability-value={v.value_key}>
-                    <dt>
-                      {valueLabel(
-                        v.value_key,
-                        tokens[`${prefix}_${v.value_key}`.toLowerCase()],
+              {parameters.map((v) => (
+                <div key={v.value_key} data-ability-value={v.value_key}>
+                  <dt>{v.label}</dt>
+                  <dd>
+                    {levelValues(
+                      tooltipValue(
+                        previewValues[v.value_key.toLowerCase()],
+                        v,
+                        v.token,
                         locale,
-                        tokens,
-                      )}
-                    </dt>
-                    <dd>
-                      {levelValues(
-                        tooltipValue(
-                          previewValues[v.value_key.toLowerCase()],
-                          v,
-                          tokens[`${prefix}_${v.value_key}`.toLowerCase()],
-                          locale,
-                        ),
-                        v.value_key,
-                      )}
-                    </dd>
-                  </div>
-                ))}
+                      ),
+                      v.value_key,
+                    )}
+                  </dd>
+                </div>
+              ))}
             </dl>
           </section>
-        ) : null;
+        );
       })}
       {notes.length > 0 && (
         <section className="mt-5 text-xs text-[var(--text-secondary)]">

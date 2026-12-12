@@ -124,6 +124,7 @@ export default async function AbilityDetailPage({
             values: detail.values,
           }}
           tokens={tokens}
+          ownerSlug={owners.length === 1 ? owners[0].slug : undefined}
           assetVersion={detail.meta.assetDatasetVersionId}
           lang={lang}
           heading

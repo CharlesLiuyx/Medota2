@@ -9,6 +9,37 @@ import {
 } from "../helpers/vpk-fixture";
 
 describe("VPK ability adapter", () => {
+  it("resolves both upgrade tokens across casing variants and preserves the matching keys", async () => {
+    const files = await mutateCatalogFixture(
+      "resource/localization/abilities_english.txt",
+      (text) =>
+        text.replace(
+          '"Blink"',
+          `"Blink"
+        "DOTA_Tooltip_ability_antimage_blink_shard_description" "Old"
+        "DOTA_Tooltip_Ability_antimage_blink_Shard_Description" "Shorter cooldown"
+        "DOTA_Tooltip_Ability_antimage_blink_scepter_description" "Adds charges"`,
+        ),
+    );
+    const dataset = parseAbilityDataset(files, parseHeroDataset(files).heroes);
+    const blink = dataset.abilities.find(
+      (a) => a.internalName === "antimage_blink",
+    );
+    expect(
+      blink?.localizations.find((row) => row.locale === "en"),
+    ).toMatchObject({
+      shardDescription: "Shorter cooldown",
+      shardToken: "DOTA_Tooltip_Ability_antimage_blink_Shard_Description",
+      scepterDescription: "Adds charges",
+      scepterToken: "DOTA_Tooltip_Ability_antimage_blink_scepter_description",
+    });
+    expect(
+      dataset.issues.some(
+        (issue) => issue.code === "duplicate_ability_localization_token",
+      ),
+    ).toBe(true);
+  });
+
   it("loads split heroes and nested abilities with the same values, relations and source paths", async () => {
     const files = await loadSplitHeroFixture();
     const heroes = parseHeroDataset(files);

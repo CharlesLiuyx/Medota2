@@ -17,7 +17,10 @@ import { Message } from "@/i18n/provider";
 import { getRequestLocale } from "@/i18n/server";
 import { resolvePageRelease } from "@/server/services/releases";
 import { MissingReleaseCoverage } from "@/components/release-navigation";
-import { HeroBuildProvider } from "@/components/hero-build-provider";
+import {
+  HeroBuildProvider,
+  HeroUpgradeChoice,
+} from "@/components/hero-build-provider";
 import { HeroOverview } from "@/components/hero-overview";
 import { PageInfoTooltip } from "@/components/ui/page-info-tooltip";
 import { HeroSectionNav } from "@/components/hero-section-nav";
@@ -26,6 +29,14 @@ import Link from "@/components/version-link";
 import { notFound } from "next/navigation";
 import { HeroCrest } from "@/components/hero-crest";
 import { AbilityTooltip } from "@/components/ability-tooltip";
+import {
+  abilityWithUpgrades,
+  heroUpgradeTargets,
+  upgradeBranch,
+  upgradeDescription,
+  upgradeKinds,
+  upgradeTextValues,
+} from "@/presentation/ability-upgrades";
 import { ShadowrazeCard } from "@/components/shadowraze-card";
 import {
   getHeroProfile,
@@ -113,13 +124,14 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
     ),
     getHeroRankingRows(meta.datasetVersionId, lang),
   ]);
-  const unique = [
-    ...new Map(
-      spellbook
-        .filter((a) => a.relation_kind !== "talent")
-        .map((a) => [a.internal_name, a]),
-    ).values(),
-  ];
+  // Keep the original slot order when a skill has several current bindings.
+  const byName = new Map<string, (typeof spellbook)[number]>();
+  for (const skill of spellbook) {
+    if (skill.relation_kind === "talent") continue;
+    if (!byName.has(skill.internal_name) || skill.relation_kind === "loadout")
+      byName.set(skill.internal_name, skill);
+  }
+  const unique = [...byName.values()];
   const skills = unique.filter(
     (a) =>
       a.internal_name !== "generic_hidden" &&
@@ -355,6 +367,104 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
           />
           <section id="abilities" className="mt-4">
             <h2 className="game-heading">{t("英雄技能")}</h2>
+            <div className="my-3 grid gap-2 text-sm md:grid-cols-2">
+              {upgradeKinds.map((kind) => {
+                const targets = heroUpgradeTargets(visibleSkills, kind);
+                const scepter = kind === "scepter";
+                const options: Record<string, string[]> = {};
+                for (const skill of targets) {
+                  const id = upgradeBranch(skill, kind);
+                  if (id)
+                    (options[id] ??= []).push(
+                      displayName(
+                        skill.display_name,
+                        undefined,
+                        undefined,
+                        locale,
+                      ),
+                    );
+                }
+                return (
+                  <div
+                    key={kind}
+                    id={`upgrade-${kind}`}
+                    data-hero-upgrade={kind}
+                    className="flex scroll-mt-24 flex-wrap items-baseline gap-x-3 gap-y-1 rounded-md bg-white/[.035] px-3 py-2"
+                  >
+                    <Link
+                      className="text-[#e2c184] hover:underline"
+                      href={
+                        scepter
+                          ? "/items/item_ultimate_scepter"
+                          : "/items/item_aghanims_shard"
+                      }
+                    >
+                      {scepter ? t("阿哈利姆神杖") : t("阿哈利姆魔晶")}
+                    </Link>
+                    {targets.map((skill) => (
+                      <a
+                        key={skill.internal_name}
+                        className="text-[#a5d3ff] hover:underline"
+                        href={`#skill-${skill.internal_name}`}
+                      >
+                        {displayName(
+                          skill.display_name,
+                          undefined,
+                          undefined,
+                          locale,
+                        )}
+                      </a>
+                    ))}
+                    {Object.keys(options).length > 0 && (
+                      <HeroUpgradeChoice kind={kind} options={options} />
+                    )}
+                    {targets.length > 0 && (
+                      <details className="basis-full text-xs leading-5 text-[var(--text-secondary)]">
+                        <summary className="cursor-pointer hover:text-white">
+                          {scepter ? t("神杖说明") : t("魔晶说明")}
+                        </summary>
+                        {targets.map((skill) => {
+                          const { ability } = abilityWithUpgrades(skill, {
+                            scepter,
+                            shard: !scepter,
+                          });
+                          const values = upgradeTextValues(
+                            skill,
+                            ability,
+                            kind,
+                            locale,
+                          );
+                          return (
+                            <p
+                              key={skill.internal_name}
+                              className="mt-1 whitespace-pre-line"
+                            >
+                              <strong>
+                                {displayName(
+                                  skill.display_name,
+                                  undefined,
+                                  values,
+                                  locale,
+                                )}
+                              </strong>
+                              {" · "}
+                              {gameText(
+                                upgradeDescription(skill, kind),
+                                values,
+                                locale,
+                              )}
+                            </p>
+                          );
+                        })}
+                      </details>
+                    )}
+                    {!targets.length && (
+                      <span>{t("该升级的效果说明暂未提供。")}</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
             <p
               id="hero-learning"
               className="mb-2 text-xs text-[var(--text-muted)]"

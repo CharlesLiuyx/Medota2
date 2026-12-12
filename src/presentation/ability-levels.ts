@@ -1,4 +1,9 @@
-import { effectiveAbility, type TooltipAbility } from "./dota";
+import { requiredUpgrade } from "./ability-upgrades";
+import {
+  abilitySourceField,
+  effectiveAbility,
+  type TooltipAbility,
+} from "./dota";
 
 const levelFields = [
   "cooldown",
@@ -77,26 +82,15 @@ export function abilityAtLevel(
   return result;
 }
 
-/** Learning metadata is read from the same resolved Catalog definition as values. */
-export function abilitySourceField(
-  ability: TooltipAbility,
-  key: string,
-): string | undefined {
-  const source = ability.source_definition as
-    { entries?: Array<{ key: string; value: unknown }> } | undefined;
-  const value = source?.entries?.find((entry) => entry.key === key)?.value;
-  return typeof value === "string" ? value : undefined;
-}
-
 export function heroAbilityRules(
   abilities: readonly TooltipAbility[],
 ): import("@/domain/hero-abilities").HeroAbilityRule[] {
   const rules = abilities.map((ability) => {
     const innate = Boolean(ability.is_innate);
     const dependentOn = abilitySourceField(ability, "DependentOnAbility");
+    const upgrade = requiredUpgrade(ability);
     const fixed =
-      String(ability.behavior).includes("NOT_LEARNABLE") ||
-      Boolean(ability.is_granted_by_scepter || ability.is_granted_by_shard);
+      String(ability.behavior).includes("NOT_LEARNABLE") || Boolean(upgrade);
     return {
       id: ability.internal_name,
       group: ability.internal_name,
@@ -110,11 +104,7 @@ export function heroAbilityRules(
       freeLevel: innate || (fixed && !dependentOn) ? 1 : 0,
       fixed,
       dependentOn,
-      upgrade: ability.is_granted_by_scepter
-        ? ("scepter" as const)
-        : ability.is_granted_by_shard
-          ? ("shard" as const)
-          : undefined,
+      upgrade,
     };
   });
   // Linked variants (e.g. Shadowraze) share one rank and spend points once.

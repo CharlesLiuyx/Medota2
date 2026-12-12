@@ -246,7 +246,9 @@ async function readAbilityCatalogSlice(
        CASE WHEN req.display_name IS NULL THEN en.display_name ELSE NULL END AS fallback_name,
        COALESCE(req.description, en.description) AS description,
        a.catalog_status, a.definition_kind, a.behavior, a.damage_type, a.is_innate,
-       a.is_ultimate, a.is_passive, a.has_scepter_upgrade, a.has_shard_upgrade,
+       a.is_ultimate, a.is_passive,
+       ${upgradeCondition("scepter")} AS has_scepter_upgrade,
+       ${upgradeCondition("shard")} AS has_shard_upgrade,
        a.cooldown, a.mana_cost, a.texture_name,
        COALESCE((SELECT jsonb_agg(jsonb_build_object('value_key', av.value_key, 'level_values', av.level_values, 'scalar_value', av.scalar_value, 'modifiers', av.modifiers)) FROM ability_values av WHERE av.dataset_version_id = a.dataset_version_id AND av.ability_internal_name = a.internal_name), '[]'::jsonb) AS presentation_values,
        COALESCE(jsonb_agg(DISTINCT jsonb_build_object(
@@ -390,6 +392,15 @@ interface ResolvedAbilitySliceRequest {
   cursor: AbilityListCursor | null;
 }
 
+// The list and its offline replica include granted skills and related values.
+// Raw flags on the detail page still distinguish each kind of relation.
+function upgradeCondition(kind: "shard" | "scepter") {
+  return `(a.has_${kind}_upgrade OR a.is_granted_by_${kind} OR EXISTS (
+    SELECT 1 FROM ability_values uv WHERE uv.dataset_version_id = a.dataset_version_id
+      AND uv.ability_internal_name = a.internal_name
+      AND uv.modifiers @> '[{"key":"special_bonus_${kind}"}]'::jsonb))`;
+}
+
 function buildAbilityFilterQuery(
   filters: AbilityFilters,
   catalogDatasetVersionId: string,
@@ -399,7 +410,17 @@ function buildAbilityFilterQuery(
   const conditions = ["a.dataset_version_id = $1"];
   if (filters.status !== "all") {
     values.push(filters.status);
-    conditions.push(`a.catalog_status = $${values.length}`);
+    const status = `a.catalog_status = $${values.length}`;
+    // Invoker's playable spells are also templates for Ability Draft.
+    conditions.push(
+      filters.status === "current" && filters.upgrade !== "all"
+        ? `(${status} OR (a.catalog_status = 'template' AND EXISTS (
+          SELECT 1 FROM hero_ability_bindings binding
+          WHERE binding.dataset_version_id = a.dataset_version_id
+            AND binding.ability_internal_name = a.internal_name
+            AND binding.is_current AND binding.relation_kind = 'loadout')))`
+        : status,
+    );
   }
   if (filters.q) {
     values.push(extraMatches);
@@ -425,8 +446,8 @@ function buildAbilityFilterQuery(
     values.push(filters.damage);
     conditions.push(`a.damage_type = $${values.length}`);
   }
-  if (filters.upgrade === "scepter") conditions.push("a.has_scepter_upgrade");
-  if (filters.upgrade === "shard") conditions.push("a.has_shard_upgrade");
+  if (filters.upgrade === "scepter" || filters.upgrade === "shard")
+    conditions.push(upgradeCondition(filters.upgrade));
   if (filters.upgrade === "granted") {
     conditions.push("(a.is_granted_by_scepter OR a.is_granted_by_shard)");
   }

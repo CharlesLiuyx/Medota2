@@ -319,6 +319,9 @@ const moduleChecks = [
     paths: [
       "src/domain/hero-build.ts",
       "src/domain/hero-inventory.ts",
+      "src/presentation/ability-upgrades.ts",
+      "src/presentation/ability-levels.ts",
+      "src/components/hero-build-provider.tsx",
       "src/presentation/hero-stats-expression.ts",
       "src/presentation/hero-talents.ts",
       "src/presentation/hero-ability-stats.ts",
