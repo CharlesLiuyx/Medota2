@@ -4,6 +4,7 @@ export interface CheckTask {
   command: string;
   args: string[];
   inputs: string[];
+  related?: string[];
   kind: "static" | "browser" | "database" | "build" | "benchmark";
 }
 export interface CheckPlan {
@@ -16,7 +17,10 @@ export interface CheckPlan {
 }
 export const unitSpec: RegExp;
 export function changedFiles(base?: string): string[];
-export function createPlan(paths: string[]): CheckPlan;
+export function createPlan(
+  paths: string[],
+  options?: { extended?: boolean },
+): CheckPlan;
 export function publicationPlan(
   plan: CheckPlan,
   fixtureOnly?: boolean,
@@ -37,6 +41,7 @@ export function parseArguments(args: string[]): {
   force: boolean;
   watch: boolean;
   publication: boolean;
+  extended: boolean;
 };
 
 export function warmRoutesForScopes(scopes?: string[]): string[];

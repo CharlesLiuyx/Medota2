@@ -43,7 +43,13 @@ const args = unitEntry
   : process.argv.slice(2);
 // Keep exact test files incremental too. Vitest-only filters (such as -t)
 // still go to the original runner and never create evidence for a whole file.
-const plannerFlags = new Set(["--plan", "--json", "--force", "--watch"]);
+const plannerFlags = new Set([
+  "--plan",
+  "--json",
+  "--force",
+  "--watch",
+  "--extended",
+]);
 const paths = args.filter((arg) => !plannerFlags.has(arg));
 const exact =
   unitEntry &&
@@ -76,9 +82,16 @@ if (unitEntry) {
 function selectedPlan() {
   const plan = createPlan(
     retryReceipt?.paths ?? options.files ?? changedFiles(options.base),
+    { extended: retryReceipt?.extended ?? options.extended },
   );
   if (retryReceipt)
     return retryPlan(plan, retryReceipt, Boolean(process.env.CI));
+  if (
+    options.lane === "workbench" &&
+    (process.env.CI || process.env.MEDOTA2_FIXTURE_BROWSER_BATCH === "1") &&
+    plan.tasks.some((task) => task.id === "journeys")
+  )
+    throw new Error("工作台旅程须在本机运行，不能用 CI 样例替代。");
   return executionPlan(
     options.publication ? publicationPlan(plan, Boolean(process.env.CI)) : plan,
     options,
@@ -191,6 +204,7 @@ async function check(): Promise<boolean> {
     error: undefined as string | undefined,
     purpose: retryReceipt ? "failure-diagnosis" : "verification",
     retryOf: options.retryFailed,
+    extended: retryReceipt?.extended ?? options.extended,
     paths: plan.paths,
     tasks: [] as Array<{
       id: string;
@@ -352,13 +366,13 @@ async function check(): Promise<boolean> {
     await save();
     if (options.lane === "browser" && plan.tasks.length) {
       let commands: Map<string, string[]> | undefined;
-      const scopes = plan.tasks.every((task) => task.id === "journeys")
-        ? plan.tasks.flatMap(
-            (task) =>
-              task.args
-                .find((arg) => arg.startsWith("--warm-scopes="))
-                ?.split("=")[1]
-                .split(",") ?? [],
+      const warm = plan.tasks.map((task) =>
+        task.args.find((arg) => arg.startsWith("--warm-scopes=")),
+      );
+      // An unscoped task needs the complete warmup, even in a mixed batch.
+      const scopes = warm.every((value) => value !== undefined)
+        ? warm.flatMap((value) =>
+            value.slice("--warm-scopes=".length).split(","),
           )
         : undefined;
       await withBrowserBatch(

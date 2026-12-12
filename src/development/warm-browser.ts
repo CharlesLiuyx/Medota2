@@ -5,6 +5,9 @@ export async function warmBrowserOrigin(
   origin: string,
   scopes?: string[],
 ): Promise<void> {
+  // The fixture server has already served /heroes. Smoke checks exercise the
+  // API directly, including a cold request, and never navigate to other pages.
+  if (scopes?.length === 1 && scopes[0] === "smoke") return;
   const headResponse = await fetch(`${origin}/api/catalog/head`, {
     signal: AbortSignal.timeout(30_000),
   });

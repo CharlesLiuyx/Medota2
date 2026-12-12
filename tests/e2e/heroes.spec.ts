@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./test-fixture";
 
-test("catalog APIs expose the verified test environment without private identity", async ({
+test("@smoke catalog APIs expose the verified test environment without private identity", async ({
   request,
 }) => {
   for (const path of ["/api/catalog/heroes", "/api/catalog/abilities"]) {

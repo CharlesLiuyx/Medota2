@@ -8,6 +8,7 @@ export type FailedCheck = {
   schemaVersion: number;
   status: string;
   paths: string[];
+  extended?: boolean;
   tasks: Array<{ id: string; status: string; failedCases?: FailedCase[] }>;
 };
 
@@ -17,6 +18,7 @@ export function validateFailedCheck(value: unknown): FailedCheck {
     !receipt ||
     receipt.schemaVersion !== 1 ||
     !["failed", "interrupted"].includes(receipt.status) ||
+    (receipt.extended !== undefined && typeof receipt.extended !== "boolean") ||
     !Array.isArray(receipt.paths) ||
     !receipt.paths.every((path) => typeof path === "string") ||
     !Array.isArray(receipt.tasks) ||

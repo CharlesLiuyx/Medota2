@@ -87,24 +87,26 @@ async function main() {
           base,
           remoteFresh: false,
           candidateStrategy: {
-            condition: "本次完整快照与已有lock相同",
+            condition: "候选提交与远端基线不同，且本次完整快照与已有 lock 相同",
             branch: "codex/publish/<base-sha>/<receipt-id>",
-            parallel: ["本机真实数据检查", "候选fixture CI"],
+            parallel: [
+              "本机仅运行所选真实旅程或显式冷构建",
+              "候选 CI 执行隔离检查",
+            ],
+            changedSnapshot:
+              "新快照先在本机验证所选动态检查，选中真实旅程时补跑同范围样例",
             promotion: "同一SHA全部通过后快进main并核对最终工作流",
           },
-          checks: publicationPlan(
-            createPlan(changedFiles(base)),
-            Boolean(process.env.CI),
-          ),
+          checks: createPlan(changedFiles(base)),
           stages: [
             "preflight",
             "static-preflight",
             "commit-candidate",
             "prepare-data",
-            "checks + candidate-ci (unchanged snapshot)",
+            "checks (changed paths) + candidate-ci (new commit, unchanged snapshot)",
             "publish-data",
             "finalize",
-            "push-code",
+            "push-code (new final commit)",
             "confirm-ci",
           ],
         },
@@ -176,10 +178,10 @@ async function main() {
       tree,
     });
     receipt.startedAt = invocationStartedAt;
-    const paths = changedFiles(base);
+    const plan = createPlan(changedFiles(base));
     await writeJson(
       resolve(".medota2/publications", receipt.id, "plan.json"),
-      publicationPlan(createPlan(paths), Boolean(process.env.CI)),
+      plan,
     );
     await saveReceipt(receipt);
     const command = async (
@@ -234,13 +236,14 @@ async function main() {
         await guard();
       },
       staticCheck: async () => {
-        await command("static-preflight", [
-          "check",
-          "--base",
-          base,
-          "--lane",
-          "static",
-        ]);
+        if (plan.tasks.some((task) => task.kind === "static"))
+          await command("static-preflight", [
+            "check",
+            "--base",
+            base,
+            "--lane",
+            "static",
+          ]);
         await guard();
       },
       commit: async () => {
@@ -279,23 +282,39 @@ async function main() {
           return prepared.snapshotId;
         }),
       check: async (signal) => {
-        // Candidate CI supplies the same fixture plan while local real-data checks run.
-        await command(
-          "checks",
-          [
-            "check",
-            "--base",
-            base,
-            ...(parallelCandidate ? [] : ["--publication"]),
-          ],
-          signal,
-        );
+        // Static preflight already passed. The candidate workflow owns fixture
+        // work for this exact commit. Preserve explicit local measurements.
+        if (!plan.tasks.some((task) => task.kind !== "static")) return;
+        const coldBuild =
+          process.env.MEDOTA2_RELEASE_COLD === "1" &&
+          plan.tasks.some((task) => task.id === "build");
+        if (parallelCandidate && !coldBuild) {
+          if (!plan.tasks.some((task) => task.id === "journeys")) return;
+          await command(
+            "checks",
+            ["check", "--base", base, "--lane", "workbench"],
+            signal,
+          );
+        } else {
+          // Keep the local pre-publication checks for new data. An explicit
+          // cold-build measurement also needs the local host.
+          const local = ["check", "--base", base];
+          if (!parallelCandidate) {
+            local.push("--publication");
+            await writeJson(
+              resolve(".medota2/publications", receipt.id, "plan.json"),
+              publicationPlan(plan, Boolean(process.env.CI)),
+            );
+          }
+          await command("checks", local, signal);
+        }
       },
       candidateCI: async (sha, _snapshotId, signal, fail) => {
         if (!parallelCandidate) return undefined;
         await guard();
         await assertRemote();
         signal.throwIfAborted();
+        if (sha === base) return;
         const candidateBranch = `codex/publish/${base}/${receipt.id}`;
         receipt.candidateRef = `refs/heads/${candidateBranch}`;
         await saveReceipt(receipt);
@@ -401,6 +420,8 @@ async function main() {
         await guard(finalTree, sha);
         await assertCommittedTree(finalTree);
         assertPublishedLock(publishedLock ?? undefined, await readDataLock());
+        // A data-only update can have a new final commit even when paths was empty.
+        if (sha === base) return;
         console.log(
           await git(["push", "--set-upstream", remote, `${sha}:${remoteRef}`]),
         );

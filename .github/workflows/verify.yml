@@ -17,7 +17,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: verify-${{ github.event.pull_request.number || github.ref }}
+  group: verify-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -29,7 +29,6 @@ jobs:
       file: ${{ steps.plan.outputs.file }}
       browserShards: ${{ steps.plan.outputs.browserShards }}
       browserShardCount: ${{ steps.plan.outputs.browserShardCount }}
-      promoted: ${{ steps.plan.outputs.promoted }}
       core: ${{ steps.plan.outputs.core }}
       coreLanes: ${{ steps.plan.outputs.coreLanes }}
       browser: ${{ steps.plan.outputs.browser }}
@@ -47,6 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/development/ci-plan.mjs
       - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.core == 'true' || steps.plan.outputs.browser == 'true'
         with:
           name: medota2-plan-${{ github.run_id }}
           path: .medota2/check-plan.json
@@ -101,7 +101,7 @@ jobs:
           CHECK_LANE: ${{ matrix.lane }}
         run: |
           if [ -n "$CHECK_FILE" ]; then
-            pnpm check --files "$CHECK_FILE" --lane "$CHECK_LANE"
+            pnpm check --extended --files "$CHECK_FILE" --lane "$CHECK_LANE"
           else
             pnpm check --base "$CHECK_BASE" --lane "$CHECK_LANE"
           fi
@@ -139,7 +139,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
-      fail-fast: true
+      # Keep independent diagnostic results when another browser shard fails.
+      fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.browserShards) }}
     steps:
@@ -188,10 +189,12 @@ jobs:
           CHECK_FILE: ${{ needs.plan.outputs.file }}
           CHECK_SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.browserShardCount }}
         run: |
+          args=(--lane browser)
+          if [ "$CHECK_SHARD" != "1/1" ]; then args+=(--shard "$CHECK_SHARD"); fi
           if [ -n "$CHECK_FILE" ]; then
-            pnpm check --files "$CHECK_FILE" --lane browser --shard "$CHECK_SHARD"
+            pnpm check --extended --files "$CHECK_FILE" "${args[@]}"
           else
-            pnpm check --base "$CHECK_BASE" --lane browser --shard "$CHECK_SHARD"
+            pnpm check --base "$CHECK_BASE" "${args[@]}"
           fi
       - name: Release this job's reusable test database
         if: always()
@@ -226,13 +229,12 @@ jobs:
 
   verify:
     needs: [plan, core, browser]
-    # Same-SHA promotion was fully checked in plan; no empty second job on main.
-    # Failed planning and direct pushes still require the aggregate gate.
-    if: always() && needs.plan.outputs.promoted != 'true'
+    # Only successful promotion or an explicitly empty plan can finish in plan.
+    if: always() && (needs.plan.result != 'success' || needs.plan.outputs.core != 'false' || needs.plan.outputs.browser != 'false')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Require every selected gate or verified same-commit promotion
+      - name: Require every selected gate
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           CORE_REQUIRED: ${{ needs.plan.outputs.core }}
@@ -241,5 +243,9 @@ jobs:
           BROWSER_RESULT: ${{ needs.browser.result }}
         run: |
           test "$PLAN_RESULT" = success
-          if [ "$CORE_REQUIRED" = true ]; then test "$CORE_RESULT" = success; else test "$CORE_RESULT" = skipped; fi
-          if [ "$BROWSER_REQUIRED" = true ]; then test "$BROWSER_RESULT" = success; else test "$BROWSER_RESULT" = skipped; fi
+          for result in "$CORE_REQUIRED:$CORE_RESULT" "$BROWSER_REQUIRED:$BROWSER_RESULT"; do
+            case "$result" in
+              true:success|false:skipped) ;;
+              *) echo "Unexpected gate result $result"; exit 1 ;;
+            esac
+          done

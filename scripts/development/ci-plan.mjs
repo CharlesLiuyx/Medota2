@@ -7,9 +7,6 @@ import {
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { changedFiles, createPlan, executionPlan } from "./check-plan.mjs";
-const browserTimings = JSON.parse(
-  readFileSync(new URL("./browser-durations.json", import.meta.url), "utf8"),
-);
 
 export function candidateBase(branch) {
   return /^codex\/publish\/([a-f0-9]{40})\/\d+-[a-f0-9]{8}$/.exec(branch)?.[1];
@@ -22,20 +19,31 @@ export function coreLanesForPlan(plan) {
   );
 }
 
-/** Fewer hosts for bounded journeys; native discovery still distributes every case. */
+/** Limit setup cost for focused checks. Host count never filters test cases. */
 export function browserShardsForPlan(plan) {
   const tasks = executionPlan(plan, { lane: "browser" }).tasks;
   if (!tasks.length) return [];
-  const task =
-    tasks.length === 1 && tasks[0].id === "journeys" ? tasks[0] : undefined;
+  const task = tasks.length === 1 ? tasks[0] : undefined;
+  const specs = task?.args.filter((arg) =>
+    /^tests\/.*\.spec\.[jt]sx?$/.test(arg),
+  );
   const grepIndex = task?.args.indexOf("--grep") ?? -1;
-  const pattern =
-    grepIndex >= 0 ? new RegExp(task.args[grepIndex + 1]) : undefined;
-  const estimates = pattern
-    ? Object.entries(browserTimings.durationsMs)
-        .filter(([id]) => id.includes(" › tests/journeys/") && pattern.test(id))
-        .map(([, duration]) => Number(duration))
-    : [];
+  const grep = grepIndex >= 0 ? task.args[grepIndex + 1] : undefined;
+  if (specs?.length === 1 || grep === "@smoke") return [1];
+
+  const estimates = [];
+  if (task?.id === "journeys" && grep) {
+    const { durationsMs } = JSON.parse(
+      readFileSync(
+        new URL("./browser-durations.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    const pattern = new RegExp(grep);
+    for (const [id, duration] of Object.entries(durationsMs))
+      if (id.includes(" › tests/journeys/") && pattern.test(id))
+        estimates.push(duration);
+  }
   if (estimates.some((duration) => !Number.isFinite(duration) || duration < 0))
     throw new Error("Invalid browser duration estimate.");
   // Aim for <=60 seconds of known test work per host, capped at six.
@@ -121,24 +129,31 @@ function main() {
     process.env.GITHUB_EVENT_NAME === "workflow_dispatch"
       ? benchmarkFile(process.env.BENCHMARK_PROFILE || "auto")
       : "";
-  const plan = createPlan(file ? [file] : changedFiles(base));
-  mkdirSync(".medota2", { recursive: true });
-  writeFileSync(
-    ".medota2/check-plan.json",
-    JSON.stringify({ ...plan, base, promoted }, null, 2),
-  );
-  const core = executionPlan(plan, { lane: "core" });
-  const browser = executionPlan(plan, { lane: "browser" });
+  // A promoted push already has the matching candidate's plan and evidence.
+  const plan = promoted
+    ? undefined
+    : createPlan(file ? [file] : changedFiles(base), {
+        extended: Boolean(file),
+      });
+  const lanes = plan ? coreLanesForPlan(plan) : [];
+  const shards = plan ? browserShardsForPlan(plan) : [];
+  if (plan?.tasks.length) {
+    mkdirSync(".medota2", { recursive: true });
+    writeFileSync(
+      ".medota2/check-plan.json",
+      JSON.stringify({ ...plan, base, promoted }, null, 2),
+    );
+  }
   const output = {
     base,
     file,
     promoted,
-    core: !promoted && core.tasks.length > 0,
-    coreLanes: JSON.stringify(promoted ? [] : coreLanesForPlan(plan)),
-    browser: !promoted && browser.browser,
-    browserShards: JSON.stringify(promoted ? [] : browserShardsForPlan(plan)),
-    browserShardCount: browserShardsForPlan(plan).length,
-    coreDatabase: core.database,
+    core: lanes.length > 0,
+    coreLanes: JSON.stringify(lanes),
+    browser: shards.length > 0,
+    browserShards: JSON.stringify(shards),
+    browserShardCount: shards.length,
+    coreDatabase: plan ? executionPlan(plan, { lane: "core" }).database : false,
   };
   appendFileSync(
     process.env.GITHUB_OUTPUT,
@@ -147,7 +162,10 @@ function main() {
       .join(""),
   );
   console.log(
-    JSON.stringify({ ...output, tasks: plan.tasks.map((task) => task.id) }),
+    JSON.stringify({
+      ...output,
+      tasks: plan?.tasks.map((task) => task.id) ?? [],
+    }),
   );
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1])

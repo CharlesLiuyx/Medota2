@@ -84,6 +84,56 @@ for (const path of [
     "tests/unit/publication-data.test.ts",
   ]);
 
+// The check infrastructure has executable contracts of its own. Editing
+// scheduling policy does not itself change the database schema or the app.
+const toolingTests = new Map();
+for (const [sources, tests] of [
+  [
+    [
+      ".github/workflows/verify.yml",
+      "scripts/development/ci-plan.mjs",
+      "scripts/development/ci-plan.d.mts",
+      "scripts/development/browser-durations.json",
+    ],
+    ["ci-promotion", "browser-shards"],
+  ],
+  [
+    [
+      "src/workers/run-check.ts",
+      "src/development/check-units.ts",
+      "src/development/check-retry.ts",
+      "src/development/check-scheduling.ts",
+      "src/development/check-timing.ts",
+    ],
+    [
+      "development-check-plan",
+      "development-check-runner",
+      "development-cancellation",
+      "check-retry",
+    ],
+  ],
+  [
+    [
+      "src/development/browser-shards.ts",
+      "src/development/browser-batch.ts",
+      "src/development/warm-browser.ts",
+      "src/workers/run-shared-tests.ts",
+    ],
+    [
+      "browser-shards",
+      "browser-warmup",
+      "browser-batch",
+      "development-cancellation",
+    ],
+  ],
+]) {
+  for (const path of sources)
+    toolingTests.set(
+      path,
+      tests.map((name) => "tests/unit/" + name + ".test.ts"),
+    );
+}
+
 const journeyPatterns = {
   viewport: "viewport:",
   map: "map:",
@@ -134,6 +184,7 @@ const allRuntime = [
 const unitInputs = [
   ...allRuntime,
   "tests/unit",
+  ".github/workflows/verify.yml",
   "vitest.config.ts",
   "pnpm-workspace.yaml",
 ];
@@ -322,7 +373,9 @@ const moduleChecks = [
   tests: module.tests.map((name) => `tests/unit/${name}`),
 }));
 
-export function createPlan(inputPaths) {
+// Keep diagnostic coverage opt-in. This same plan is used before installation,
+// by local checks and by the GitHub Actions dispatcher.
+export function createPlan(inputPaths, { extended = false } = {}) {
   const paths = [
     ...new Set(
       inputPaths.map((path) =>
@@ -404,7 +457,9 @@ export function createPlan(inputPaths) {
       tasks,
       browser: false,
       database: false,
-      summary: "文档或说明变更，无需产品数据库和浏览器",
+      summary: paths.length
+        ? "文档或说明变更，无需产品数据库和浏览器"
+        : "0 项检查",
     };
   // Test filenames are selectors, not product paths. A map or hero test
   // alone must not trigger unrelated tests, pages, fixtures or benchmarks.
@@ -414,10 +469,12 @@ export function createPlan(inputPaths) {
   const productPaths = runtimePaths.filter(
     (path) => !path.startsWith("tests/"),
   );
+  const focusedTests = (path) =>
+    focusedUnitScopes.get(path) ??
+    (!extended ? toolingTests.get(path) : undefined);
   const focused = productPaths.filter(
     (path) =>
-      existsSync(path) &&
-      focusedUnitScopes.get(path)?.every((test) => existsSync(test)),
+      existsSync(path) && focusedTests(path)?.every((test) => existsSync(test)),
   );
   const modules = moduleChecks.filter(
     (module) =>
@@ -438,11 +495,11 @@ export function createPlan(inputPaths) {
   );
   const catalogSearch = flowPaths.some((path) => catalogSearchPath.test(path));
   const wide = flowPaths.some((path) => toolchain.test(path));
-  const checkExecution = flowPaths.some((path) =>
-    /^(?:\.github\/workflows\/verify\.yml|scripts\/development\/ci-plan\.(?:mjs|d\.mts)|src\/workers\/(?:run-check|run-shared-tests)\.ts|src\/development\/(?:check-scheduling|check-units|browser-shards|browser-batch|runtime)\.ts|scripts\/development\/browser-durations\.json)$/.test(
-      path,
-    ),
-  );
+  const checkExecution =
+    extended &&
+    flowPaths.some(
+      (path) => toolingTests.has(path) || path === "src/development/runtime.ts",
+    );
   const nonMap = flowPaths.filter((path) => !mapOnly.test(path));
   const hasMap = flowPaths.some(
     (path) =>
@@ -463,8 +520,16 @@ export function createPlan(inputPaths) {
     );
   const hasData =
     wide ||
-    modules.some((module) => module.database) ||
-    nonMap.some((path) => data.test(path) || foundation.test(path));
+    modules.some(
+      (module) =>
+        module.database &&
+        productPaths.some(
+          (path) => module.paths.includes(path) && (extended || !ui.test(path)),
+        ),
+    ) ||
+    nonMap.some(
+      (path) => data.test(path) || (extended && foundation.test(path)),
+    );
   const hasUi =
     wide ||
     flowPaths.some((path) => /^src\/(?:i18n\/|proxy\.ts$)/.test(path)) ||
@@ -497,7 +562,7 @@ export function createPlan(inputPaths) {
       path,
     ),
   );
-  const unknownSource = nonMap.some(
+  const unknownSources = nonMap.filter(
     (path) =>
       path.startsWith("src/") &&
       !(
@@ -513,7 +578,13 @@ export function createPlan(inputPaths) {
       /^tests\/(?:helpers|fixtures)\//.test(path) ||
       (path.startsWith("tests/unit/") && !explicitUnit.includes(path)),
   );
-  if (wide || unknownSource || sharedUnitInput)
+  const related = unknownSources.filter(
+    (path) =>
+      /^src\/(?:domain|lib|server\/(?:services|repositories)|presentation)\/.*\.tsx?$/.test(
+        path,
+      ) && existsSync(path),
+  );
+  if (wide || unknownSources.length !== related.length || sharedUnitInput)
     add(
       "unit",
       "工具链、共享依赖或未知影响范围，逐文件核对全部单测的通过记录",
@@ -523,7 +594,7 @@ export function createPlan(inputPaths) {
   else {
     const unitFiles = new Set([
       ...explicitUnit,
-      ...focused.flatMap((path) => focusedUnitScopes.get(path)),
+      ...focused.flatMap(focusedTests),
       ...modules.flatMap((module) => module.tests),
     ]);
     if (
@@ -556,100 +627,52 @@ export function createPlan(inputPaths) {
       )
     )
       unitFiles.add("tests/unit/i18n-resources.test.ts");
-    if (hasMap || flowPaths.some((path) => sharedUi.test(path)))
+    // Imported components already pull in their consumers through unitKeys.
+    // Styling or a shared control alone need not run every map algorithm.
+    if (
+      hasMap &&
+      (extended ||
+        flowPaths.some((path) => mapScope.test(path) && !ui.test(path)))
+    )
       mapTests.forEach((path) => unitFiles.add(path));
     if (hasUnits) unitTests.forEach((path) => unitFiles.add(path));
-    if (productPaths.includes("src/components/development-workbench.tsx"))
-      unitFiles.add("tests/unit/development-workbench.test.tsx");
-    if (
-      productPaths.some((path) =>
-        /app\/(?:changes\/page|layout)\.tsx$|components\/data-unavailable\.tsx$/.test(
-          path,
-        ),
-      )
-    )
-      unitFiles.add("tests/unit/changes-availability.test.tsx");
-    if (hasEngine) parserTests.forEach((path) => unitFiles.add(path));
-    if (
-      productPaths.some((path) =>
-        /filters|catalog-cursor|catalog-stream/.test(path),
-      )
-    )
-      ["hero-filters", "ability-filters", "catalog-cursor"].forEach((name) =>
-        unitFiles.add(`tests/unit/${name}.test.ts`),
+    // Keep cross-module checks only where imports miss a business contract
+    // (for example a cursor, a shared list, or an asset read by name).
+    const affects = (pattern) =>
+      productPaths.some((path) => pattern.test(path));
+    const include = (...names) =>
+      names.forEach((name) => unitFiles.add("tests/unit/" + name));
+    if (hasEngine && (extended || affects(/^src\/importers\//)))
+      parserTests.forEach((path) => unitFiles.add(path));
+    if (affects(/filters|catalog-cursor|catalog-stream/))
+      include(
+        "hero-filters.test.ts",
+        "ability-filters.test.ts",
+        "catalog-cursor.test.ts",
       );
     if (
-      productPaths.some((path) =>
-        /changes|change-impact|change-notes|entity-reference|entity-preview/.test(
-          path,
-        ),
-      )
-    ) {
-      unitFiles.add("tests/unit/change-impact.test.ts");
-      unitFiles.add("tests/unit/entity-changes.test.ts");
-      unitFiles.add("tests/unit/infinite-list.test.tsx");
-    }
-    if (
-      productPaths.some((path) =>
-        /hover-tooltip|attribute-link|attribute-icon|entity-reference|entity-preview/.test(
-          path,
-        ),
+      affects(
+        /changes|change-impact|change-notes|entity-reference|entity-preview/,
       )
     )
-      unitFiles.add("tests/unit/hover-tooltip.test.tsx");
+      include("change-impact.test.ts", "entity-changes.test.ts");
     if (
-      productPaths.some((path) =>
-        /(?:data-table|grouped-table|catalog-table-header|table-sticky-cells|table-frozen-columns|table-cell-spans)/.test(
-          path,
-        ),
-      )
-    ) {
-      unitFiles.add("tests/unit/grouped-table.test.tsx");
-      unitFiles.add("tests/unit/detail-infinite-lists.test.tsx");
-      unitFiles.add("tests/unit/infinite-list.test.tsx");
-    }
-    if (
-      productPaths.some((path) =>
-        /hero-status|hero-reference|hero-overview|hero-stat-rankings|hero-stats|hero-build|hero-abilit|hero-talent|hero-inventory|inventory-adapter|ability-upgrades|ability-talents|ability-levels|ability-tooltip|shadowraze-card/.test(
-          path,
-        ),
-      )
-    ) {
-      unitFiles.add("tests/unit/hero-levels.test.tsx");
-      unitFiles.add("tests/unit/hero-inventory.test.ts");
-      unitFiles.add("tests/unit/hero-status-catalog.test.ts");
-      unitFiles.add("tests/unit/shadowraze-card.test.tsx");
-    }
-    if (
-      productPaths.some((path) =>
-        /compact-(?:select|filter-menu|menu)/.test(path),
+      affects(
+        /(?:data-table|grouped-table|catalog-table-header|table-sticky-cells|table-frozen-columns|table-cell-spans)/,
       )
     )
-      unitFiles.add("tests/unit/compact-select.test.tsx");
-    if (productPaths.some((path) => /infinite/.test(path)))
-      ["infinite-list", "infinite-catalog", "detail-infinite-lists"].forEach(
-        (name) => unitFiles.add(`tests/unit/${name}.test.tsx`),
-      );
+      include("grouped-table.test.tsx", "detail-infinite-lists.test.tsx");
+    if (affects(/infinite/)) include("infinite-list.test.tsx");
+    if (affects(/hero-minimap|hero-icons|vision-presets/))
+      include("hero-minimap-assets.test.ts");
+    if (affects(/assets|asset-route|valve-asset/))
+      include("catalog-assets.test.ts", "asset-route.test.ts");
     if (
-      productPaths.some((path) =>
-        /hero-minimap|hero-icons|vision-presets/.test(path),
+      affects(
+        /map-package-assets|map-unit-bindings|package-icons|import-map-icons/,
       )
     )
-      unitFiles.add("tests/unit/hero-minimap-assets.test.ts");
-    if (
-      productPaths.some((path) => /assets|asset-route|valve-asset/.test(path))
-    )
-      ["catalog-assets", "asset-route"].forEach((name) =>
-        unitFiles.add(`tests/unit/${name}.test.ts`),
-      );
-    if (
-      productPaths.some((path) =>
-        /map-package-assets|map-unit-bindings|package-icons|import-map-icons/.test(
-          path,
-        ),
-      )
-    )
-      unitFiles.add("tests/unit/map-package-assets.test.ts");
+      include("map-package-assets.test.ts");
     if (dbContract)
       [
         "environment-contract",
@@ -657,18 +680,207 @@ export function createPlan(inputPaths) {
         "environment-isolation",
         "data-stack-lifecycle",
       ].forEach((name) => unitFiles.add(`tests/unit/${name}.test.ts`));
-    if (unitFiles.size)
+    if (unitFiles.size || related.length) {
       add(
         "unit",
-        "复用本次功能已有的针对性测试",
+        "按已有合同和实际导入选择单测，未找到消费者时扩大范围",
         ["test", ...unitFiles],
         unitInputs,
       );
+      if (related.length) tasks.at(-1).related = related;
+    }
   }
-  // Grouped role headings also require catalog scrolling and column interactions.
+  if (extended) {
+    addDiagnostics(add, {
+      paths,
+      existing,
+      flowPaths,
+      modules,
+      catalogSearch,
+      catalogData,
+      catalogTableUi,
+      checkExecution,
+      hasUi,
+      hasUnits,
+      wide,
+      viewportPreload,
+    });
+  } else {
+    addDeliveryBrowser(add, paths, wide);
+  }
+  const integrationChanged = paths.some((path) =>
+    path.startsWith("tests/integration/"),
+  );
+  if ((hasData || integrationChanged) && !dbContract)
+    add(
+      "database",
+      "数据处理或查询变化：保存、原子更新与固定版本查询",
+      integrationChanged
+        ? [
+            "test:integration",
+            ...existing.filter((path) =>
+              /^tests\/integration\/.*\.test\.[jt]sx?$/.test(path),
+            ),
+          ]
+        : [
+            "test:integration",
+            "--testNamePattern",
+            "enforces canonical|partially materialized|bidirectional catalog|applies the checked",
+          ],
+      [...allRuntime, "tests/integration", "vitest.integration.config.ts"],
+      "database",
+    );
+  if (dbContract)
+    add(
+      "database-contract",
+      "数据库身份、权限、迁移或环境规则变化，需要完整合同检查",
+      ["test:integration:isolated"],
+      [...allRuntime, "tests/integration", "vitest.integration.config.ts"],
+      "database",
+    );
+  if (extended && hasEngine)
+    add(
+      "benchmark",
+      "解析或计算相关实现变化，记录当前小样例基线",
+      ["bench", "--iterations", "5"],
+      [...allRuntime, "tests/fixtures/vpk"],
+      "benchmark",
+    );
+  // Development and production use different CSS compilers. Local style edits
+  // must pass the production compiler too, including deleted module imports.
+  if (wide || flowPaths.some((path) => /^src\/.*\.css$/.test(path)))
+    add(
+      "build",
+      "工具链或样式变化；核对正式编译与当前单一 Web 发布单元",
+      ["release", "--build-only"],
+      [...allRuntime, "public"],
+      "build",
+    );
+  return {
+    schemaVersion: 1,
+    paths,
+    tasks,
+    browser: tasks.some((task) => task.kind === "browser"),
+    database: tasks.some((task) =>
+      ["browser", "database", "build"].includes(task.kind),
+    ),
+    summary: `${tasks.length} 项检查；每项列出触发原因，复用条件匹配的通过结果`,
+  };
+}
+
+// One shared web entry and the isolation of the catalog are the delivery
+// contract. A changed test file can still be exercised directly; a whole
+// feature delivery must not expand into every UI flow or every screenshot.
+const smokeInput =
+  /^(?:src\/(?:app\/(?:layout\.tsx|api\/catalog\/)|proxy\.ts|server\/(?:environment\/|catalog-visibility)|browser\/catalog-replica\.ts|development\/(?:browser-batch|warm-browser)\.ts|workers\/run-shared-tests\.ts)|tests\/helpers\/|playwright(?:\.shared)?\.config\.ts)/;
+
+function addDeliveryBrowser(add, paths, wide) {
+  const browserPaths = paths.filter(
+    (path) =>
+      /^tests\/(?:journeys|e2e)\//.test(path) && !path.includes("-snapshots/"),
+  );
+  const onlySpec = browserPaths.length === 1 && browserPaths[0];
+  if (
+    onlySpec &&
+    /\.spec\.[jt]sx?$/.test(onlySpec) &&
+    existsSync(onlySpec) &&
+    !wide &&
+    !paths.some((path) => smokeInput.test(path))
+  ) {
+    const journey = onlySpec.startsWith("tests/journeys/");
+    add(
+      journey ? "journeys" : "e2e",
+      "直接验证改动的浏览测试文件",
+      journey
+        ? [
+            "exec",
+            "tsx",
+            "src/workers/run-shared-tests.ts",
+            "journeys",
+            "--retries=1",
+            onlySpec,
+          ]
+        : [
+            "test:e2e",
+            "--retries=1",
+            "--project=desktop-chromium",
+            "--project=mobile-chromium",
+            onlySpec,
+          ],
+      [
+        ...allRuntime,
+        onlySpec,
+        "playwright.config.ts",
+        "playwright.shared.config.ts",
+      ],
+      "browser",
+    );
+    return;
+  }
+  if (
+    wide ||
+    browserPaths.length ||
+    paths.some((path) => smokeInput.test(path))
+  )
+    add(
+      "e2e",
+      "检查图鉴 API 环境身份和导入失败后旧数据仍然可读",
+      [
+        "test:e2e",
+        "--project=desktop-chromium",
+        "--retries=1",
+        "--warm-scopes=smoke",
+        "--grep",
+        "@smoke",
+      ],
+      [...allRuntime, "tests/e2e", "playwright.config.ts"],
+      "browser",
+    );
+}
+
+function addDiagnostics(
+  add,
+  {
+    paths,
+    existing,
+    flowPaths,
+    modules,
+    catalogSearch,
+    catalogData,
+    catalogTableUi,
+    checkExecution,
+    hasUi,
+    hasUnits,
+    wide,
+    viewportPreload,
+  },
+) {
   const journeys = new Set(modules.flatMap((module) => module.journeys));
+  const affects = (pattern) => flowPaths.some((path) => pattern.test(path));
+  function include(...names) {
+    for (const name of names) journeys.add(name);
+  }
+  const sharedResources = affects(
+    /^src\/(?:browser\/(?:resources|persistent-resources|catalog-replica)\.ts|lib\/resource-cache\.ts|server\/services\/resource-scope\.ts)$/,
+  );
+  const localeRuntime = affects(/^src\/(?:i18n\/|proxy\.ts$)/);
+  const shared = wide || localeRuntime || sharedResources || affects(sharedUi);
+
+  if (shared)
+    include(
+      "heroes",
+      "abilities",
+      "units",
+      "items",
+      "attributes",
+      "releases",
+      "changes",
+      "locale",
+    );
+  if (catalogData)
+    include("heroes", "abilities", "releases", "changes", "names");
   if (catalogSearch)
-    for (const name of [
+    include(
       "heroes",
       "abilities",
       "items",
@@ -676,128 +888,50 @@ export function createPlan(inputPaths) {
       "changes",
       "attributes",
       "map",
-    ])
-      journeys.add(name);
-  if (
-    flowPaths.some((path) =>
-      /(?:catalog-view|catalog-table|grouped-table|table-frozen-columns|attribute-summary-details|attribute-formula-text|attribute-value-effects|api\/attributes\/preview)/.test(
-        path,
-      ),
-    )
-  )
-    ["heroes", "abilities", "units", "items"].forEach((scope) =>
-      journeys.add(scope),
     );
   if (
-    wide ||
-    flowPaths.some((path) =>
-      /hero-minimap|hero-map-assets|vision-presets|hero-icons/.test(path),
-    ) ||
-    flowPaths.some((path) =>
-      /^src\/(?:components\/map\/|server\/map\/(?:store|vision)\.ts|app\/map\/)/.test(
-        path,
-      ),
-    )
-  )
-    journeys.add("map");
-  if (viewportPreload) journeys.add("viewport");
-  const sharedResources = flowPaths.some((path) =>
-    /^src\/(?:browser\/(?:resources|persistent-resources|catalog-replica)\.ts|lib\/resource-cache\.ts|server\/services\/resource-scope\.ts)$/.test(
-      path,
-    ),
-  );
-  const shared =
-    flowPaths.some((path) => sharedUi.test(path)) || sharedResources;
-  if (
-    sharedResources ||
-    flowPaths.some((path) => /^src\/app\/api\/map\//.test(path))
-  )
-    journeys.add("map");
-  const localeRuntime = flowPaths.some((path) =>
-    /^src\/(?:i18n\/|proxy\.ts$)/.test(path),
-  );
-  if (
-    catalogData ||
-    sharedResources ||
-    (hasUi && (wide || shared || localeRuntime))
-  ) {
-    journeys.add("heroes");
-    journeys.add("abilities");
-  } else if (hasUi) {
-    if (flowPaths.some((path) => /abilit/.test(path)))
-      journeys.add("abilities");
-    if (
-      flowPaths.some((path) =>
-        /hero|inventory-adapter|ability-upgrades/.test(path),
-      )
-    )
-      journeys.add("heroes");
-    if (
-      !journeys.size &&
-      !flowPaths.some((path) => /items|attributes|changes|release/.test(path))
-    ) {
-      journeys.add("heroes");
-      journeys.add("abilities");
-    }
-  }
-  if (
-    flowPaths.some((path) =>
-      /hero-status|hero-inventory|inventory-adapter|ability-upgrades|neutral-pool/.test(
-        path,
-      ),
-    )
-  )
-    journeys.add("heroes");
-  if (journeys.has("heroes") || journeys.has("abilities"))
-    journeys.add("tooltips");
-  if (wide || shared || catalogTableUi || localeRuntime || hasUnits)
-    journeys.add("units");
-  if (
-    wide ||
-    shared ||
-    localeRuntime ||
     catalogTableUi ||
-    flowPaths.some((path) => /(?:items|item-)/.test(path))
-  )
-    journeys.add("items");
-  if (
-    wide ||
-    shared ||
-    localeRuntime ||
-    flowPaths.some((path) =>
-      /attribute|item-adapter|item-parameter|unit-adapter|ability-tooltip|unit-stats/.test(
-        path,
-      ),
+    affects(
+      /catalog-view|catalog-table|grouped-table|table-frozen-columns|attribute-summary-details|attribute-formula-text|attribute-value-effects|api\/attributes\/preview/,
     )
   )
-    journeys.add("attributes");
+    include("heroes", "abilities", "units", "items");
   if (
     wide ||
-    shared ||
-    localeRuntime ||
-    catalogData ||
-    flowPaths.some((path) => /releases?|version-link/.test(path))
-  )
-    journeys.add("releases");
-  if (
-    wide ||
-    shared ||
-    localeRuntime ||
-    catalogData ||
-    flowPaths.some((path) =>
-      /changes|change-impact|change-notes|entity-reference|entity-preview|entity-version-diff|patch-notes|data-unavailable/.test(
-        path,
-      ),
+    sharedResources ||
+    affects(
+      /hero-minimap|hero-map-assets|vision-presets|hero-icons|^src\/(?:components\/map\/|server\/map\/(?:store|vision)\.ts|app\/(?:api\/)?map\/)/,
     )
   )
-    journeys.add("changes");
-  if (wide || shared || localeRuntime) journeys.add("locale");
+    include("map");
+  if (viewportPreload) include("viewport");
+  if (hasUnits) include("units");
+  if (hasUi && affects(/abilit/)) include("abilities");
   if (
-    wide ||
-    catalogData ||
-    flowPaths.some((path) => /entity-names/.test(path))
+    (hasUi && affects(/hero/)) ||
+    affects(
+      /hero-status|hero-inventory|inventory-adapter|ability-upgrades|neutral-pool/,
+    )
   )
-    journeys.add("names");
+    include("heroes");
+  if (affects(/items|item-/)) include("items");
+  if (
+    affects(
+      /attribute|item-adapter|item-parameter|unit-adapter|ability-tooltip|unit-stats/,
+    )
+  )
+    include("attributes");
+  if (affects(/releases?|version-link/)) include("releases");
+  if (
+    affects(
+      /changes|change-impact|change-notes|entity-reference|entity-preview|entity-version-diff|patch-notes|data-unavailable/,
+    )
+  )
+    include("changes");
+  if (affects(/entity-names/)) include("names");
+  if (hasUi && !journeys.size) include("heroes", "abilities");
+  if (journeys.has("heroes") || journeys.has("abilities")) include("tooltips");
+
   // Editing a journey must execute the test even if its title is new or renamed.
   const changedJourneys =
     checkExecution || paths.some((path) => path.startsWith("tests/journeys/"));
@@ -843,9 +977,6 @@ export function createPlan(inputPaths) {
       [...allRuntime, "tests/journeys", "playwright.shared.config.ts"],
       "browser",
     );
-  const integrationChanged = paths.some((path) =>
-    path.startsWith("tests/integration/"),
-  );
   const replicaChanged =
     sharedResources ||
     flowPaths.some((path) =>
@@ -866,18 +997,15 @@ export function createPlan(inputPaths) {
   );
   if (heroNavigationChanged) e2eSpecs.add("tests/e2e/heroes.spec.ts");
   if (replicaChanged) e2eSpecs.add("tests/e2e/local-catalog.spec.ts");
-  if (checkExecution)
-    ["heroes", "local-catalog", "visual"].forEach((name) =>
-      e2eSpecs.add(`tests/e2e/${name}.spec.ts`),
-    );
   for (const path of paths) {
     const owner = path.match(
       /^(tests\/e2e\/.*\.spec\.[jt]sx?)-snapshots\//,
     )?.[1];
     if (owner && existsSync(owner)) e2eSpecs.add(owner);
   }
-  // Deleting a spec must exercise remaining tests rather than dropping coverage.
+  // Full diagnostics and deleted specs use native discovery, including new files.
   if (
+    checkExecution ||
     paths.some(
       (path) =>
         /^tests\/e2e\/.*\.spec\.[jt]sx?$/.test(path) && !existsSync(path),
@@ -923,61 +1051,6 @@ export function createPlan(inputPaths) {
       [...allRuntime, "tests/e2e", "playwright.config.ts"],
       "browser",
     );
-  if ((hasData || integrationChanged) && !dbContract)
-    add(
-      "database",
-      "数据处理或查询变化：保存、原子更新与固定版本查询",
-      integrationChanged
-        ? [
-            "test:integration",
-            ...existing.filter((path) =>
-              /^tests\/integration\/.*\.test\.[jt]sx?$/.test(path),
-            ),
-          ]
-        : [
-            "test:integration",
-            "--testNamePattern",
-            "enforces canonical|partially materialized|bidirectional catalog|applies the checked",
-          ],
-      [...allRuntime, "tests/integration", "vitest.integration.config.ts"],
-      "database",
-    );
-  if (dbContract)
-    add(
-      "database-contract",
-      "数据库身份、权限、迁移或环境规则变化，需要完整合同检查",
-      ["test:integration:isolated"],
-      [...allRuntime, "tests/integration", "vitest.integration.config.ts"],
-      "database",
-    );
-  if (hasEngine)
-    add(
-      "benchmark",
-      "解析或计算相关实现变化，记录当前小样例基线",
-      ["bench", "--iterations", "5"],
-      [...allRuntime, "tests/fixtures/vpk"],
-      "benchmark",
-    );
-  // Development and production use different CSS compilers. Local style edits
-  // must pass the production compiler too, including deleted module imports.
-  if (wide || flowPaths.some((path) => /^src\/.*\.css$/.test(path)))
-    add(
-      "build",
-      "工具链或样式变化；核对正式编译与当前单一 Web 发布单元",
-      ["release", "--build-only"],
-      [...allRuntime, "public"],
-      "build",
-    );
-  return {
-    schemaVersion: 1,
-    paths,
-    tasks,
-    browser: tasks.some((task) => task.kind === "browser"),
-    database: tasks.some((task) =>
-      ["browser", "database", "build"].includes(task.kind),
-    ),
-    summary: `${tasks.length} 项检查；每项列出触发原因，复用条件匹配的通过结果`,
-  };
 }
 
 const allWarmRoutes = [
@@ -1060,7 +1133,12 @@ export function executionPlan(plan, { lane, shard, browserTask } = {}) {
     throw new Error(
       "--browser-task requires browser lane and journeys, e2e or visual.",
     );
-  if (lane && !["core", "browser", "static", "runtime", "unit"].includes(lane))
+  if (
+    lane &&
+    !["core", "browser", "static", "runtime", "unit", "workbench"].includes(
+      lane,
+    )
+  )
     throw new Error("Invalid check lane.");
   if (
     shard &&
@@ -1070,17 +1148,24 @@ export function executionPlan(plan, { lane, shard, browserTask } = {}) {
   )
     throw new Error("--shard requires browser lane and a valid index/total.");
   const tasks = plan.tasks
-    .filter(
-      (task) =>
-        !lane ||
-        (lane === "unit"
-          ? task.id === "unit"
-          : lane === "static"
-            ? task.kind === "static"
-            : lane === "runtime"
-              ? task.kind !== "static" && task.kind !== "browser"
-              : (task.kind === "browser") === (lane === "browser")),
-    )
+    .filter((task) => {
+      switch (lane) {
+        case "core":
+          return task.kind !== "browser";
+        case "browser":
+          return task.kind === "browser";
+        case "static":
+          return task.kind === "static";
+        case "runtime":
+          return task.kind !== "static" && task.kind !== "browser";
+        case "unit":
+          return task.id === "unit";
+        case "workbench":
+          return task.id === "journeys";
+        default:
+          return true;
+      }
+    })
     .filter((task) => !browserTask || task.id === browserTask)
     .map((task) =>
       shard
@@ -1114,6 +1199,7 @@ export function parseArguments(args) {
     force: false,
     watch: false,
     publication: false,
+    extended: false,
   };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -1138,7 +1224,14 @@ export function parseArguments(args) {
       if (!result.files.length)
         throw new Error("--files requires at least one path.");
     } else if (
-      ["--plan", "--json", "--force", "--watch", "--publication"].includes(arg)
+      [
+        "--plan",
+        "--json",
+        "--force",
+        "--watch",
+        "--publication",
+        "--extended",
+      ].includes(arg)
     )
       result[arg.slice(2)] = true;
     else throw new Error(`Unknown check option: ${arg}`);
@@ -1151,10 +1244,11 @@ export function parseArguments(args) {
       result.shard ||
       result.browserTask ||
       result.watch ||
+      result.extended ||
       result.publication)
   )
     throw new Error(
-      "--retry-failed cannot be combined with scope, lane, publication or watch options.",
+      "--retry-failed cannot be combined with scope, lane, extended, publication or watch options.",
     );
   return result;
 }
@@ -1163,7 +1257,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const options = parseArguments(process.argv.slice(2));
   console.log(
     JSON.stringify(
-      createPlan(options.files ?? changedFiles(options.base)),
+      createPlan(options.files ?? changedFiles(options.base), options),
       null,
       2,
     ),

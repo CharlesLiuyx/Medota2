@@ -4,26 +4,31 @@ import {
   insertImportFailureFixture,
 } from "../helpers/import-failure-fixture";
 
-let failureRunId: string | undefined;
-
-test.beforeEach(async () => {
-  failureRunId = await insertImportFailureFixture();
-});
-
-test.afterEach(async () => {
-  if (!failureRunId) return;
-  await deleteImportFailureFixture(failureRunId);
-  failureRunId = undefined;
-});
-
-test("a failed import is reported without replacing the active catalog", async ({
+test("@smoke a failed import preserves the active catalog and its assets", async ({
   page,
+  request,
 }) => {
-  await page.goto("/heroes");
-  await expect(
-    page.getByText("更新未完成，显示上次可用资料。", {
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "敌法师" })).toBeVisible();
+  const activeCatalog = async () => {
+    const response = await request.get("/api/catalog/head");
+    expect(response.ok()).toBe(true);
+    return response.json();
+  };
+  const before = await activeCatalog();
+  expect(before).toMatchObject({
+    datasetVersionId: expect.any(String),
+    assetDatasetVersionId: expect.any(String),
+  });
+  const failure = await insertImportFailureFixture();
+  try {
+    await page.goto("/heroes");
+    await expect(
+      page.locator('a[href^="/heroes/antimage?"]').first(),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("complementary").filter({ hasText: /更新/ }).first(),
+    ).toBeVisible();
+    expect(await activeCatalog()).toEqual(before);
+  } finally {
+    await deleteImportFailureFixture(failure);
+  }
 });

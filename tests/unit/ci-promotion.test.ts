@@ -27,39 +27,25 @@ const success = {
   head_branch: `codex/publish/${base}/123-deadbeef`,
 };
 describe("CI promotion evidence", () => {
-  it("reduces hosts for bounded modules without changing the selected task union", () => {
-    expect(browserShardsForPlan(createPlan(["docs/current.md"]))).toEqual([]);
-    expect(
-      browserShardsForPlan(createPlan(["src/domain/hero-build.ts"])),
-    ).toEqual([1, 2, 3]);
-    expect(
-      browserShardsForPlan(createPlan(["src/components/map/map-viewer.tsx"])),
-    ).toEqual([1]);
-    expect(
-      browserShardsForPlan(createPlan(["src/workers/run-check.ts"])),
-    ).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(benchmarkFile("full")).toBe("src/workers/run-check.ts");
+  it("uses one host for smoke or one spec, scaling only extended workflows", () => {
+    for (const file of ["src/app/layout.tsx", "tests/e2e/visual.spec.ts"]) {
+      expect(browserShardsForPlan(createPlan([file])), file).toEqual([1]);
+    }
+    const hosts = (profile: string) =>
+      browserShardsForPlan(
+        createPlan([benchmarkFile(profile)], { extended: true }),
+      ).length;
+    expect(hosts("map")).toBe(1);
+    expect(hosts("hero-build")).toBeLessThan(hosts("full"));
+    expect(hosts("full")).toBe(6);
     expect(() => benchmarkFile("arbitrary")).toThrow("Unknown CI benchmark");
-    expect(
-      reusableCandidate({ ...success, event: "workflow_dispatch" }, target),
-    ).toBe(false);
-    const unknown = createPlan(["src/domain/hero-build.ts"]);
-    unknown.tasks = unknown.tasks.map((task) =>
-      task.id === "journeys"
-        ? {
-            ...task,
-            args: [
-              ...task.args.slice(0, task.args.indexOf("--grep")),
-              "--grep",
-              "unrecorded journey",
-            ],
-          }
-        : task,
-    );
-    expect(browserShardsForPlan(unknown)).toEqual([1, 2, 3, 4, 5, 6]);
   });
-  it("runs each selected core task once across independent static and runtime hosts", () => {
-    const plan = createPlan(["src/development/warm-browser.ts"]);
+  it("schedules each selected core check once without empty lanes", () => {
+    expect(coreLanesForPlan(createPlan([]))).toEqual([]);
+    const docs = createPlan(["docs/current.md"]);
+    expect(coreLanesForPlan(docs)).toEqual(["static"]);
+    expect(browserShardsForPlan(docs)).toEqual([]);
+    const plan = createPlan([benchmarkFile("full")], { extended: true });
     const lanes = coreLanesForPlan(plan);
     expect(lanes).toEqual(["static", "runtime"]);
     const tasks = lanes.flatMap((lane) => executionPlan(plan, { lane }).tasks);
@@ -69,16 +55,6 @@ describe("CI promotion evidence", () => {
         .sort(),
     );
     expect(executionPlan(plan, { lane: "static" }).database).toBe(false);
-    expect(
-      executionPlan(plan, { lane: "runtime" }).tasks.map((task) => task.id),
-    ).toEqual(["database", "build"]);
-  });
-  it("keeps documentation on a single static host and omits empty core work", () => {
-    expect(coreLanesForPlan(createPlan(["docs/current.md"]))).toEqual([
-      "static",
-    ]);
-    const plan = createPlan(["docs/current.md"]);
-    expect(coreLanesForPlan({ ...plan, tasks: [] })).toEqual([]);
   });
   it("binds candidate base, SHA, repository and workflow", () => {
     expect(reusableCandidate(success, target)).toBe(true);
@@ -89,6 +65,7 @@ describe("CI promotion evidence", () => {
       { head_branch: "main" },
       { head_branch: `codex/publish/${"b".repeat(40)}/123-deadbeef` },
       { event: "pull_request" },
+      { event: "workflow_dispatch" },
       { status: "in_progress" },
       { conclusion: "failure" },
       { conclusion: "cancelled" },

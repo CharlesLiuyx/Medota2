@@ -34,7 +34,8 @@ export async function unitKeys(
   const { preProcessFile } = await import("typescript");
   const tests = [...files.keys()].filter((path) => unitSpec.test(path));
   const filters = task.args.slice(1);
-  const selected = new Set(filters.length ? filters : tests);
+  const unresolved = new Set(task.related);
+  const selected = new Set(filters.length || unresolved.size ? filters : tests);
   const changesInSource = new Set(
     changes.filter((path) => path.startsWith("src/")),
   );
@@ -96,9 +97,13 @@ export async function unitKeys(
     for (const path of reachable) {
       for (const dependency of dependencies(path)) reachable.add(dependency);
       if (changesInSource.has(path)) selected.add(test);
+      unresolved.delete(path);
       inputs.add(path);
     }
   }
+  // A new or dynamically loaded source may have no visible dependency edge.
+  // Never turn missing ownership into a silently empty run.
+  if (unresolved.size) for (const test of tests) selected.add(test);
   if (!selected.size) throw new Error("没有找到单元测试文件。");
   const base = hash(common);
   return [...selected].sort().map((file) => {

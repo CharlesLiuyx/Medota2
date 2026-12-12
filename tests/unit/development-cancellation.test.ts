@@ -75,7 +75,7 @@ describe("owned command cancellation", () => {
     await next();
   });
   it("overlaps real journeys with an ordered fixture chain and preserves all selected tasks", () => {
-    const plan = createPlan(["src/workers/run-check.ts"]);
+    const plan = createPlan(["src/workers/run-check.ts"], { extended: true });
     const batches = checkStages(plan.tasks, true);
     expect(
       batches

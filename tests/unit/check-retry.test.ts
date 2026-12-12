@@ -35,7 +35,7 @@ const receipt: FailedCheck = {
 };
 describe("failure diagnosis planning", () => {
   it("selects only static tasks before publication without changing the complete plan", () => {
-    const plan = createPlan(["src/workers/run-check.ts"]);
+    const plan = createPlan(["src/workers/run-check.ts"], { extended: true });
     expect(plan.tasks.some((task) => task.kind === "build")).toBe(true);
     const preflight = executionPlan(plan, { lane: "static" });
     expect(preflight.tasks.length).toBeGreaterThan(2);

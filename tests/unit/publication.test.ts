@@ -434,7 +434,9 @@ describe("exact CI and fixture planning", () => {
     ).rejects.toThrow("超时");
   });
   it("adds only selected fixture journeys before real journeys; docs and CI stay unduplicated", () => {
-    const plan = createPlan(["src/components/hero-card.tsx"]);
+    const plan = createPlan(["src/components/hero-card.tsx"], {
+      extended: true,
+    });
     const enhanced = publicationPlan(plan);
     const index = enhanced.tasks.findIndex(
       (task) => task.id === "journeys-fixture",
