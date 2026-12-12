@@ -16,10 +16,7 @@ import {
   type ActiveSnapshot,
 } from "@/config/data-sync-state";
 import { getMedota2StateDirectory } from "@/config/medota2-state";
-import {
-  getPreviewDataSource,
-  previewEnvironment,
-} from "@/development/preview";
+import { getStgDataSource, stgEnvironment } from "@/development/stg";
 import { readJson, run, processAlive } from "@/development/runtime";
 import { withWorkbench } from "@/development/workbench-clients";
 import { collectDatabase, restoreDatabase } from "./database";
@@ -102,7 +99,7 @@ export async function restoreCandidateTask(
 }
 
 export async function inspectCurrent(): Promise<Inspection | null> {
-  const environment = previewEnvironment(getPreviewDataSource());
+  const environment = stgEnvironment(getStgDataSource());
   const state =
     readActiveSnapshot()?.lease.stateDirectory ??
     resolve(environment.MEDOTA2_STATE_DIRECTORY!);

@@ -1,3 +1,4 @@
+import { visibleCatalogs } from "@/server/catalog-visibility";
 import { requiredArgument } from "./cli-args";
 import { prepareWorker } from "./worker-utils";
 import { readPinnedUnitSnapshot } from "@/importers/dota-vpk/unit-snapshot";
@@ -29,11 +30,11 @@ async function main() {
       clientVersion: string;
       raw_sha256: string;
     }>(
-      `
+      `${visibleCatalogs(pool.identity.environment)}
       SELECT v.id AS "datasetVersionId", s.source_commit AS "sourceCommit", s.source_repository AS "sourceRepository", s.client_version AS "clientVersion", f.raw_sha256
       FROM hero_catalog_dataset_versions v
       JOIN source_snapshots s ON s.id=v.source_snapshot_id JOIN source_snapshot_files f ON f.source_snapshot_id=s.id AND f.source_path='steam.inf'
-      WHERE v.id=COALESCE($1::uuid,(SELECT catalog_dataset_version_id FROM dataset_heads WHERE dataset_key='hero_catalog'))
+      WHERE v.id=COALESCE($1::uuid,(SELECT id FROM visible_catalogs WHERE is_current))
         AND v.gate_status<>'red' AND v.review_status<>'rejected'`,
       [catalogVersion],
     );

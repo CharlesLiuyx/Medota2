@@ -1,10 +1,11 @@
+import { deploymentStage, publishesOnImport } from "@/domain/environment";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import {
-  choosePreviewDataSource,
-  previewEnvironment,
-  previewNodeOptions,
-} from "@/development/preview";
+  chooseStgDataSource,
+  stgEnvironment,
+  stgNodeOptions,
+} from "@/development/stg";
 
 const state = vi.hoisted(() => ({ active: null as unknown }));
 vi.mock("@/config/data-sync-state", async (original) => ({
@@ -16,9 +17,19 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("shared preview data", () => {
+describe("stg data", () => {
+  it("binds lanes to verified data profiles", () => {
+    expect(deploymentStage("production", "prd")).toBe("prd");
+    expect(deploymentStage("local-review", "stg")).toBe("stg");
+    expect(() => deploymentStage("local-review", "prd")).toThrow();
+    expect(() => deploymentStage("production", "stg")).toThrow();
+    expect(() => deploymentStage("development", "pre")).toThrow();
+    expect(publishesOnImport("production")).toBe(false);
+    expect(publishesOnImport("test")).toBe(false);
+    expect(publishesOnImport("local-review")).toBe(true);
+  });
   it("bounds a real Node heap and preserves explicit budgets and other flags", () => {
-    const options = previewNodeOptions("--no-warnings");
+    const options = stgNodeOptions("--no-warnings");
     const limit = Number(
       execFileSync(
         process.execPath,
@@ -38,7 +49,7 @@ describe("shared preview data", () => {
       '"--max-old-space-size=2048"',
       "--max-old-space-size 2048",
     ])
-      expect(previewNodeOptions(configured)).toBe(configured);
+      expect(stgNodeOptions(configured)).toBe(configured);
   });
   it("restored workspaces receive their map collection while explicit local inputs remain visible to export and status", () => {
     state.active = {
@@ -49,40 +60,40 @@ describe("shared preview data", () => {
     };
     vi.stubEnv("DOTA_MAP_COLLECTION_PATH", undefined);
     vi.stubEnv("DOTA_MAP_DATA_PATH", undefined);
-    expect(previewEnvironment("local-review").DOTA_MAP_COLLECTION_PATH).toBe(
+    expect(stgEnvironment("local-review").DOTA_MAP_COLLECTION_PATH).toBe(
       "restored/versions.json",
     );
     vi.stubEnv("DOTA_MAP_COLLECTION_PATH", "local/versions.json");
-    expect(previewEnvironment("local-review").DOTA_MAP_COLLECTION_PATH).toBe(
+    expect(stgEnvironment("local-review").DOTA_MAP_COLLECTION_PATH).toBe(
       "local/versions.json",
     );
     state.active = {
       ...(state.active as object),
       mapInputsAtApply: { collectionPath: "local/versions.json", dataPath: "" },
     };
-    expect(previewEnvironment("local-review").DOTA_MAP_COLLECTION_PATH).toBe(
+    expect(stgEnvironment("local-review").DOTA_MAP_COLLECTION_PATH).toBe(
       "restored/versions.json",
     );
     vi.stubEnv("DOTA_MAP_COLLECTION_PATH", "local/new-versions.json");
-    expect(previewEnvironment("local-review").DOTA_MAP_COLLECTION_PATH).toBe(
+    expect(stgEnvironment("local-review").DOTA_MAP_COLLECTION_PATH).toBe(
       "local/new-versions.json",
     );
     vi.stubEnv("DOTA_MAP_COLLECTION_PATH", undefined);
     vi.stubEnv("DOTA_MAP_DATA_PATH", "legacy-local");
-    expect(previewEnvironment("local-review")).toMatchObject({
+    expect(stgEnvironment("local-review")).toMatchObject({
       DOTA_MAP_COLLECTION_PATH: "",
       DOTA_MAP_DATA_PATH: "legacy-local",
     });
   });
   it("reuses an existing real snapshot instead of replacing the page with fixtures", () => {
-    expect(choosePreviewDataSource(undefined, true)).toBe("local-review");
-    expect(choosePreviewDataSource("auto", true)).toBe("local-review");
-    expect(choosePreviewDataSource(undefined, false)).toBe("development");
+    expect(chooseStgDataSource(undefined, true)).toBe("local-review");
+    expect(chooseStgDataSource("auto", true)).toBe("local-review");
+    expect(chooseStgDataSource(undefined, false)).toBe("development");
   });
   it("respects an explicit data source and rejects misspelled configuration", () => {
-    expect(choosePreviewDataSource("development", true)).toBe("development");
-    expect(choosePreviewDataSource("local-review", false)).toBe("local-review");
-    expect(() => choosePreviewDataSource("local-reveiw", true)).toThrow(
+    expect(chooseStgDataSource("sample", true)).toBe("development");
+    expect(chooseStgDataSource("game", false)).toBe("local-review");
+    expect(() => chooseStgDataSource("local-reveiw", true)).toThrow(
       "MEDOTA2_WORKBENCH_DATA",
     );
   });

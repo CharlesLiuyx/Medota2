@@ -1,4 +1,5 @@
 import "server-only";
+import { visibleCatalogs } from "@/server/catalog-visibility";
 
 import { getWebDatabase } from "@/server/db/client";
 import { assertSchemaCurrent } from "@/server/db/migrations";
@@ -51,7 +52,7 @@ export async function getActiveEntityIcon(
   const independent = entityType === "unit" || entityType === "item";
   const prefix = entityType === "item" ? "item" : "unit";
   const result = await database.query<ActiveAssetVariantRow>(
-    `SELECT b.content, b.content_sha256, b.mime_type, b.width, b.height,
+    `${assetDatasetVersionId ? "" : visibleCatalogs(database.identity.environment)} SELECT b.content, b.content_sha256, b.mime_type, b.width, b.height,
        b.byte_size::text, v.lod_key, v.target_width, o.source_type, o.logical_path
      FROM ${independent ? `${prefix}_asset_bindings` : "entity_asset_bindings"} binding
      JOIN asset_objects o ON o.id = binding.asset_object_id
@@ -63,10 +64,10 @@ export async function getActiveEntityIcon(
            ? `binding.${independent ? "dataset_version_id" : "asset_dataset_version_id"} = $4::uuid`
            : `binding.${independent ? "dataset_version_id" : "asset_dataset_version_id"} = (
                SELECT asset_head.${independent ? "dataset_version_id" : "asset_dataset_version_id"}
-               FROM dataset_heads catalog_head
+               FROM visible_catalogs catalog_head
                JOIN ${independent ? `${prefix}_asset_heads` : "asset_dataset_heads"} asset_head
-                 ON asset_head.catalog_dataset_version_id = catalog_head.catalog_dataset_version_id
-               WHERE catalog_head.dataset_key = 'hero_catalog'
+                 ON asset_head.catalog_dataset_version_id = catalog_head.id
+               WHERE catalog_head.is_current
              )`
        }
      ORDER BY

@@ -1,4 +1,5 @@
 import "server-only";
+import { visibleCatalogs } from "@/server/catalog-visibility";
 import { cache } from "react";
 import { HERO_STATS_FIELDS } from "@/presentation/hero-stats";
 import type { HeroRankingRow } from "@/presentation/hero-stat-rankings";
@@ -34,7 +35,7 @@ export interface ActiveDatasetMeta {
   sourceRevision: string;
   sourceCommit: string;
   importedAt: Date;
-  promotedAt: Date;
+  availableAt: Date;
   importerVersion: string;
   schemaVersion: string;
   sourceRepository: string;
@@ -169,7 +170,7 @@ export async function getHeroOverview(
   await ensureReady();
   const meta = await getCatalogMeta(datasetVersionId);
   const latestFailure = await getLatestFailure(
-    meta?.promotedAt ?? null,
+    meta?.availableAt ?? null,
     meta?.datasetVersionId ?? null,
   );
   if (!meta) {
@@ -680,7 +681,7 @@ export const getCatalogMeta = cache(async function getCatalogMeta(
     source_revision: string;
     source_commit: string;
     imported_at: Date;
-    promoted_at: Date;
+    available_at: Date;
     importer_version: string;
     target_schema_version: string;
     source_repository: string;
@@ -691,23 +692,20 @@ export const getCatalogMeta = cache(async function getCatalogMeta(
     gate_status: ActiveDatasetMeta["gateStatus"];
     review_status: ActiveDatasetMeta["reviewStatus"];
   }>(
-    `SELECT v.id AS dataset_version_id,
+    `${visibleCatalogs(database.identity.environment)} SELECT v.id AS dataset_version_id,
        asset_head.asset_dataset_version_id,
        s.client_version, s.source_revision, s.source_commit,
-       s.imported_at, v.promoted_at, v.importer_version, v.target_schema_version,
+       s.imported_at, v.available_at AS available_at, v.importer_version, v.target_schema_version,
        v.gate_status, v.review_status,
        s.source_repository, s.source_remote_url, r.issues,
        (SELECT count(*)::int FROM heroes hero WHERE hero.dataset_version_id = v.id) AS total_heroes,
        (SELECT count(*)::int FROM abilities ability WHERE ability.dataset_version_id = v.id) AS total_abilities
-     FROM hero_catalog_dataset_versions v
-     LEFT JOIN dataset_heads h ON v.id = h.catalog_dataset_version_id AND h.dataset_key = 'hero_catalog'
+     FROM visible_catalogs v
      JOIN asset_dataset_heads asset_head
        ON asset_head.catalog_dataset_version_id = v.id
      JOIN source_snapshots s ON s.id = v.source_snapshot_id
      JOIN import_runs r ON r.id = v.import_run_id
-     WHERE (($1::uuid IS NULL AND h.dataset_key = 'hero_catalog') OR v.id = $1)
-       AND v.promoted_at IS NOT NULL
-       AND v.gate_status <> 'red' AND v.review_status IN ('not_required', 'approved')`,
+     WHERE ($1::uuid IS NULL AND v.is_current) OR v.id = $1`,
     [datasetVersionId ?? null],
   );
   if (!result.rowCount) return null;
@@ -719,7 +717,7 @@ export const getCatalogMeta = cache(async function getCatalogMeta(
     sourceRevision: row.source_revision,
     sourceCommit: row.source_commit,
     importedAt: row.imported_at,
-    promotedAt: row.promoted_at,
+    availableAt: row.available_at,
     importerVersion: row.importer_version,
     schemaVersion: row.target_schema_version,
     sourceRepository: row.source_repository,
@@ -739,14 +737,12 @@ export async function assertCatalogDatasetPairAvailable(
 ): Promise<void> {
   const database = await ensureReady();
   const result = await database.query<{ available: boolean }>(
-    `SELECT EXISTS (
+    `${visibleCatalogs(database.identity.environment)} SELECT EXISTS (
        SELECT 1
-       FROM hero_catalog_dataset_versions catalog
+       FROM visible_catalogs catalog
        JOIN asset_dataset_versions assets
          ON assets.catalog_dataset_version_id = catalog.id
        WHERE catalog.id = $1 AND assets.id = $2
-         AND catalog.promoted_at IS NOT NULL
-         AND catalog.gate_status <> 'red' AND catalog.review_status IN ('not_required', 'approved')
      ) AS available`,
     [catalogDatasetVersionId, assetDatasetVersionId],
   );
@@ -754,7 +750,7 @@ export async function assertCatalogDatasetPairAvailable(
 }
 
 async function getLatestFailure(
-  promotedAt: Date | null,
+  availableAt: Date | null,
   catalogId: string | null,
 ): Promise<LatestImportFailure | null> {
   const database = await ensureReady();
@@ -770,7 +766,7 @@ async function getLatestFailure(
        AND ($1::timestamptz IS NULL OR finished_at > $1)
        AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM dataset_heads h WHERE h.dataset_key='hero_catalog' AND h.catalog_dataset_version_id=$2))
      ORDER BY finished_at DESC LIMIT 1`,
-    [promotedAt, catalogId],
+    [availableAt, catalogId],
   );
   if (!result.rowCount) return null;
   return {

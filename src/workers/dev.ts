@@ -25,10 +25,10 @@ import { withTestEnvironment } from "@/development/test-environment";
 import { stopPersistentDataStack } from "@/server/environment/data-stack-lifecycle";
 import type { WorkbenchStatus } from "@/development/protocol";
 import {
-  getPreviewDataSource,
-  previewEnvironment,
-  previewNodeOptions,
-} from "@/development/preview";
+  getStgDataSource,
+  stgEnvironment,
+  stgNodeOptions,
+} from "@/development/stg";
 import { reportStorageBudget } from "@/development/storage-audit";
 import { RotatingLog } from "@/development/rotating-log";
 import {
@@ -106,7 +106,7 @@ async function stopDatabase(
 }
 
 async function main(): Promise<void> {
-  getPreviewDataSource(); // Load local settings before choosing the ready URL or spawning the supervisor.
+  getStgDataSource(); // Load local settings before choosing the ready URL or spawning the supervisor.
   await mkdir(developmentRoot, { recursive: true });
   if (process.argv.includes("--serve")) return serve();
   let owner = await readJson<Owner>(ownerPath);
@@ -126,7 +126,7 @@ async function main(): Promise<void> {
       const release = await acquireLock("workbench", 0);
       try {
         if (process.env.MEDOTA2_WORKBENCH_MAPS_ONLY !== "1")
-          await stopDatabase(getPreviewDataSource());
+          await stopDatabase(getStgDataSource());
         await cleanStoppedResources();
         await maintainIdleDevelopmentCache();
         await automaticStorageCleanup("tests");
@@ -427,17 +427,17 @@ async function serve(): Promise<void> {
     await cleanStoppedResources();
     if (stopping) return;
     const mapsOnly = process.env.MEDOTA2_WORKBENCH_MAPS_ONLY === "1";
-    const dataSource = mapsOnly ? "development" : getPreviewDataSource();
+    const dataSource = mapsOnly ? "development" : getStgDataSource();
     if (mapsOnly && !process.env.DOTA_MAP_COLLECTION_PATH)
       throw new Error("Map-only workbench requires DOTA_MAP_COLLECTION_PATH");
-    const databaseEnv = previewEnvironment(dataSource);
+    const databaseEnv = stgEnvironment(dataSource);
     await assertActiveSnapshotCompatible();
     await publish({
       dataSource,
       message: mapsOnly
         ? "准备独立的地图版本集合"
         : dataSource === "local-review"
-          ? "准备真实数据并检查头像资产"
+          ? "连接 stg 游戏数据"
           : "准备开发数据；空库使用含占位图的测试样例",
     });
     if (stopping) return;
@@ -449,37 +449,10 @@ async function serve(): Promise<void> {
       if (mapsOnly) {
         const { readCollection } = await import("@/server/map/packages");
         await readCollection(process.env.DOTA_MAP_COLLECTION_PATH!);
-      } else if (dataSource === "local-review") {
-        const releaseDatabase = await acquireLock(
-          "local-review-database",
-          undefined,
-          preparation.signal,
-        );
-        try {
-          await run(
-            "pnpm",
-            ["exec", "tsx", "src/workers/prepare-local-review.ts"],
-            databaseEnv,
-            undefined,
-            preparation.signal,
-          );
-          await run(
-            "pnpm",
-            ["exec", "tsx", "src/workers/audit-assets.ts"],
-            {
-              ...databaseEnv,
-              MEDOTA2_PROCESS_ROLE: "web",
-            },
-            undefined,
-            preparation.signal,
-          );
-        } finally {
-          await releaseDatabase();
-        }
       } else
         await run(
           "pnpm",
-          ["exec", "tsx", "src/workers/prepare-development.ts"],
+          ["exec", "tsx", "src/workers/prepare-stg.ts"],
           databaseEnv,
           undefined,
           preparation.signal,
@@ -489,7 +462,7 @@ async function serve(): Promise<void> {
     if (stopping) return;
     const env = {
       ...databaseEnv,
-      NODE_OPTIONS: previewNodeOptions(databaseEnv.NODE_OPTIONS),
+      NODE_OPTIONS: stgNodeOptions(databaseEnv.NODE_OPTIONS),
       MEDOTA2_WORKBENCH: "1",
       MEDOTA2_PROCESS_ROLE: "web",
       NEXT_DIST_DIR: ".next",
@@ -660,7 +633,7 @@ async function serve(): Promise<void> {
           const file = `${path}/${name.toString().replaceAll("\\", "/")}`;
           if (
             file === "src/workers/dev.ts" ||
-            file === "src/workers/prepare-development.ts" ||
+            file === "src/workers/prepare-stg.ts" ||
             file.startsWith("src/config/") ||
             file.startsWith("src/development/")
           )
@@ -715,7 +688,7 @@ async function serve(): Promise<void> {
             pendingSetup: [
               ...new Set([
                 ...status.pendingSetup,
-                "数据库结构已变化，运行 pnpm dev:restart 执行迁移并恢复预览",
+                "数据库结构已变化，运行 pnpm dev:restart 执行迁移并恢复工作台",
               ]),
             ],
           });

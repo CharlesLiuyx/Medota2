@@ -1,5 +1,5 @@
 import type { SampleResult } from "./sample";
-import type { PreviewDataSource } from "./preview";
+import type { StgDataSource } from "./stg";
 
 export interface WorkbenchStatus {
   schemaVersion: 1;
@@ -14,5 +14,5 @@ export interface WorkbenchStatus {
   resultRevision?: number;
   savedToResultMs?: number;
   pendingSetup: string[];
-  dataSource?: PreviewDataSource;
+  dataSource?: StgDataSource;
 }

@@ -1,3 +1,5 @@
+import { visibleCatalogs } from "@/server/catalog-visibility";
+import { publishesOnImport } from "@/domain/environment";
 import { requiredArgument } from "./cli-args";
 import { prepareWorker } from "./worker-utils";
 import { readPinnedItemSnapshot } from "@/importers/dota-vpk/item-snapshot";
@@ -25,12 +27,13 @@ async function main() {
       sourceRepository: string;
       clientVersion: string;
       raw_sha256: string;
+      unpublished: boolean;
     }>(
-      `
-      SELECT v.id AS "datasetVersionId", s.source_commit AS "sourceCommit", s.source_repository AS "sourceRepository", s.client_version AS "clientVersion", f.raw_sha256
+      `${visibleCatalogs(pool.identity.environment)}
+      SELECT v.promoted_at IS NULL AS unpublished, v.id AS "datasetVersionId", s.source_commit AS "sourceCommit", s.source_repository AS "sourceRepository", s.client_version AS "clientVersion", f.raw_sha256
       FROM hero_catalog_dataset_versions v
       JOIN source_snapshots s ON s.id=v.source_snapshot_id JOIN source_snapshot_files f ON f.source_snapshot_id=s.id AND f.source_path='steam.inf'
-      WHERE v.id=COALESCE($1::uuid,(SELECT catalog_dataset_version_id FROM dataset_heads WHERE dataset_key='hero_catalog'))
+      WHERE v.id=COALESCE($1::uuid,(SELECT id FROM visible_catalogs WHERE is_current))
         AND v.gate_status<>'red' AND v.review_status<>'rejected'`,
       [catalogVersion],
     );
@@ -40,7 +43,11 @@ async function main() {
       raw_sha256: meta.raw_sha256,
     });
     if (!snapshot) throw new Error("Matching pinned item source is required.");
-    const prepared = await prepareItemAssets(snapshot.items);
+    const prepared = await prepareItemAssets(
+      snapshot.items,
+      meta.sourceCommit,
+      meta.unpublished && publishesOnImport(pool.identity.environment),
+    );
     const manifest = canonicalJsonSha256({
       source: prepared.source,
       items: Object.fromEntries(
@@ -67,7 +74,7 @@ async function main() {
         [
           meta.datasetVersionId,
           manifest,
-          prepared.bindings.map((b) => b.key),
+          snapshot.items.map((item) => item.internalName).sort(),
           JSON.stringify({
             items: snapshot.provenance,
             images: prepared.source,
@@ -94,13 +101,16 @@ async function main() {
               JSON.stringify(binding.provenance),
             ],
           );
-      await client.query("SELECT promote_item_asset_dataset($1)", [version]);
+      // Partial stg sets retain every expected key and cannot pass the promotion function.
+      if (!prepared.source.missing)
+        await client.query("SELECT promote_item_asset_dataset($1)", [version]);
       await client.query("COMMIT");
       console.log(
         JSON.stringify(
           {
             datasetVersionId: version,
             catalogVersion: meta.datasetVersionId,
+            missing: prepared.source.missing ?? [],
             counts: Object.fromEntries(
               ["icon", "shared_icon"].map((kind) => [
                 kind,

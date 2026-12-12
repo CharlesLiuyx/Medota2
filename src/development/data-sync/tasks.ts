@@ -3,10 +3,7 @@ import { promisify } from "node:util";
 import { resolve } from "node:path";
 import { openVerifiedDatabase } from "@/server/environment/contract";
 import { readActiveSnapshot, syncRoot } from "@/config/data-sync-state";
-import {
-  previewEnvironment,
-  getPreviewDataSource,
-} from "@/development/preview";
+import { stgEnvironment, getStgDataSource } from "@/development/stg";
 import { collectDatabase } from "./database";
 import { exportSnapshot } from "./snapshot";
 import { digest } from "./protocol";
@@ -20,7 +17,7 @@ const execute = promisify(execFile);
 export async function taskProcess<T>(
   task: string,
   args: string[] = [],
-  environment: NodeJS.ProcessEnv = previewEnvironment(getPreviewDataSource()),
+  environment: NodeJS.ProcessEnv = stgEnvironment(getStgDataSource()),
 ): Promise<T> {
   const result = await execute(
     process.execPath,

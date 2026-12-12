@@ -4,6 +4,7 @@ import { parseEnv } from "node:util";
 import { z } from "zod";
 import {
   DATA_CLASSES,
+  deploymentStage,
   DEFAULT_DATA_CLASS,
   DATABASE_ROLE_NAMES_BY_ENVIRONMENT,
   RUNTIME_ENVIRONMENTS,
@@ -70,6 +71,7 @@ export function getEnvironmentDeclaration(): EnvironmentDeclaration {
     );
   }
   const environment = environmentResult.data;
+  deploymentStage(environment, configurationValue("MEDOTA2_STAGE"));
   const dataClassResult = dataClass.safeParse(
     configurationValue("MEDOTA2_DATA_CLASS"),
   );

@@ -51,7 +51,7 @@ export function assertSourceImportBuildIsClean(identity: BuildIdentity): void {
   }
 }
 
-// A local preview must not reuse an immutable candidate made by different code.
+// Bind stg imports to the exact working tree, including uncommitted code.
 export async function readWorkingTreeFingerprint(
   root = process.cwd(),
 ): Promise<string> {

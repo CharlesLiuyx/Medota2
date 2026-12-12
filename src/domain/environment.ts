@@ -138,3 +138,21 @@ export const CONTROL_OWNER_ROLE_NAMES_BY_ENVIRONMENT: Readonly<
   "local-review": "medota2_local_control_owner",
   production: "medota2_prod_control_owner",
 };
+
+// Deployment stage is derived from the authenticated database profile. A
+// launch flag may assert the expected stage, never override the binding.
+export function deploymentStage(
+  environment: RuntimeEnvironment,
+  expected?: string,
+) {
+  const stage = environment === "production" ? "prd" : "stg";
+  if (expected !== undefined && expected !== stage)
+    throw new Error(
+      `MEDOTA2_STAGE=${expected} conflicts with ${environment} (${stage}).`,
+    );
+  return stage;
+}
+
+export function publishesOnImport(environment: RuntimeEnvironment) {
+  return environment === "local-review" || environment === "development";
+}

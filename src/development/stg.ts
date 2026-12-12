@@ -3,35 +3,32 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadLocalEnv } from "@/config/env";
 
-export type PreviewDataSource = "development" | "local-review";
+export type StgDataSource = "development" | "local-review";
 
 /** Next otherwise assigns half of the host RAM to the dev server's JS heap. */
-export function previewNodeOptions(options = ""): string {
+export function stgNodeOptions(options = ""): string {
   if (/(?:^|[\s"'])--max[-_]old[-_]space[-_]size(?:[=\s"']|$)/.test(options))
     return options;
   return `${options} --max-old-space-size=4096`.trim();
 }
 
 /** Prefer an already provisioned real snapshot; isolated fixtures stay available explicitly. */
-export function choosePreviewDataSource(
+export function chooseStgDataSource(
   configured: string | undefined,
-  hasLocalReview: boolean,
-): PreviewDataSource {
+  hasGameData: boolean,
+): StgDataSource {
   const selection = configured?.trim() || "auto";
-  if (selection === "auto")
-    return hasLocalReview ? "local-review" : "development";
-  if (selection === "development" || selection === "local-review")
-    return selection;
-  throw new Error(
-    "MEDOTA2_WORKBENCH_DATA must be auto, local-review or development.",
-  );
+  if (selection === "auto") return hasGameData ? "local-review" : "development";
+  if (selection === "sample") return "development";
+  if (selection === "game") return "local-review";
+  throw new Error("MEDOTA2_WORKBENCH_DATA must be auto, game or sample.");
 }
 
-export function getPreviewDataSource(): PreviewDataSource {
+export function getStgDataSource(): StgDataSource {
   loadLocalEnv();
   const active = readActiveSnapshot();
   if (active) return active.lease.environment;
-  return choosePreviewDataSource(
+  return chooseStgDataSource(
     process.env.MEDOTA2_WORKBENCH_DATA,
     existsSync(
       resolve(
@@ -41,9 +38,7 @@ export function getPreviewDataSource(): PreviewDataSource {
   );
 }
 
-export function previewEnvironment(
-  source: PreviewDataSource,
-): NodeJS.ProcessEnv {
+export function stgEnvironment(source: StgDataSource): NodeJS.ProcessEnv {
   const active = readActiveSnapshot();
   const collectionPath = process.env.DOTA_MAP_COLLECTION_PATH ?? "";
   const dataPath = process.env.DOTA_MAP_DATA_PATH ?? "";
@@ -74,6 +69,7 @@ export function previewEnvironment(
       active?.lease.environment === source
         ? active.lease.stateDirectory
         : `.medota2/environments/${source}`,
+    MEDOTA2_STAGE: "stg",
     MEDOTA2_ENVIRONMENT: source,
     MEDOTA2_DATA_CLASS:
       source === "local-review" ? "production-snapshot" : "sandbox",

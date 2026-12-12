@@ -1,10 +1,11 @@
-import { inspectReleaseReadiness } from "@/server/release-readiness";
+import { visibleCatalogs } from "@/server/catalog-visibility";
+import { publishesOnImport } from "@/domain/environment";
+
 import { performance } from "node:perf_hooks";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { from as copyFrom } from "pg-copy-streams";
 import {
-  assertSourceImportBuildIsClean,
   readBuildIdentity,
   readWorkingTreeFingerprint,
 } from "@/config/build-identity";
@@ -77,24 +78,16 @@ interface StagingRow {
 }
 
 async function main(): Promise<void> {
-  const localPreview = process.argv.includes("--local-preview");
-  const noPromote = process.argv.includes("--no-promote");
+  if (!publishesOnImport(getEnvironmentDeclaration().environment))
+    throw new Error("Catalog import requires stg.");
   const allowFallbackDowngrade = process.argv.includes(
     "--allow-fallback-downgrade",
   );
-  const downloadMissingAssets = process.argv.includes("--download-missing");
+
   const metrics = startMetrics();
   const build = await readBuildIdentity();
-  const importerVersion = `hero-catalog-v2/${build.buildId}${localPreview ? `/local-preview.${await readWorkingTreeFingerprint()}` : ""}`;
+  const importerVersion = `hero-catalog-v2/${build.buildId}/stg.${await readWorkingTreeFingerprint()}`;
 
-  if (localPreview) {
-    const declaration = getEnvironmentDeclaration();
-    if (declaration.environment !== "local-review") {
-      throw new Error(
-        "--local-preview requires MEDOTA2_ENVIRONMENT=local-review.",
-      );
-    }
-  }
   const { pool, targetSchemaVersion } = await prepareWorker("import");
   const runId = await createImportRun(pool, {
     sourceKind: "vpk",
@@ -105,7 +98,6 @@ async function main(): Promise<void> {
   let stage = "validate_build";
 
   try {
-    if (!localPreview) assertSourceImportBuildIsClean(build);
     await updateRunStage(pool, runId, stage);
     stage = "inspect_source";
     await updateRunStage(pool, runId, stage);
@@ -158,7 +150,7 @@ async function main(): Promise<void> {
       steam.clientVersion,
       {
         catalogSourceCommit: snapshot.commit,
-        downloadMissing: downloadMissingAssets,
+        downloadMissing: true,
       },
     );
 
@@ -176,7 +168,7 @@ async function main(): Promise<void> {
       counts: { heroes: heroDataset.counts, abilities: abilityDataset.counts },
       issues: [...heroDataset.issues, ...abilityDataset.issues],
       assetDataset,
-      noPromote,
+
       allowFallbackDowngrade,
     });
     const finalMetrics = metrics.finish({
@@ -198,8 +190,9 @@ async function main(): Promise<void> {
           runId,
           catalogVersionId: result.catalogVersionId,
           gate: result.gate,
-          promoted: result.promoted,
-          reviewStatus: result.reviewStatus,
+          stage: "stg",
+          available:
+            result.gate !== "red" && result.reviewStatus !== "rejected",
           sourceCommit: snapshot.commit,
           clientVersion: steam.clientVersion,
           sourceRevision: steam.sourceRevision,
@@ -307,14 +300,14 @@ async function persistCatalog(
     counts: Record<string, unknown>;
     issues: ImportIssue[];
     assetDataset: PreparedAssetDataset;
-    noPromote: boolean;
+
     allowFallbackDowngrade: boolean;
   },
 ): Promise<{
   catalogVersionId: string;
   gate: CatalogGateResult["gate"];
   reviewStatus: string;
-  promoted: boolean;
+
   idempotent: boolean;
 }> {
   const client = await pool.connect();
@@ -346,31 +339,19 @@ async function persistCatalog(
       await publishAssetDataset(client, version.id, input.assetDataset, {
         allowFallbackDowngrade: input.allowFallbackDowngrade,
       });
-      const canPromote =
-        !input.noPromote &&
-        (version.gate_status === "green" ||
-          (version.gate_status === "yellow" &&
-            version.review_status === "approved")) &&
-        (await inspectReleaseReadiness(client, version.id)).ready;
-      if (canPromote) {
-        await client.query("SELECT promote_hero_catalog_version($1, $2)", [
-          version.id,
-          input.allowFallbackDowngrade,
-        ]);
-      }
-      await finishRun(client, input, version.id, canPromote);
+      await finishRun(client, input, version.id);
       await client.query("COMMIT");
       return {
         catalogVersionId: version.id,
         gate: version.gate_status,
         reviewStatus: version.review_status,
-        promoted: canPromote,
+
         idempotent: true,
       };
     }
 
     const currentHead = await client.query<{ id: string }>(
-      "SELECT catalog_dataset_version_id AS id FROM dataset_heads WHERE dataset_key = 'hero_catalog'",
+      `${visibleCatalogs(pool.identity.environment)} SELECT id FROM visible_catalogs WHERE is_current`,
     );
     const currentProjection = currentHead.rowCount
       ? await loadCatalogProjection(client, currentHead.rows[0].id)
@@ -422,17 +403,7 @@ async function persistCatalog(
     await persistDiffs(client, catalogVersionId, gate);
     await validateMaterialization(client, catalogVersionId, input);
 
-    const promoted =
-      gate.gate === "green" &&
-      !input.noPromote &&
-      (await inspectReleaseReadiness(client, catalogVersionId)).ready;
-    if (promoted) {
-      await client.query("SELECT promote_hero_catalog_version($1, $2)", [
-        catalogVersionId,
-        input.allowFallbackDowngrade,
-      ]);
-    }
-    await finishRun(client, input, catalogVersionId, promoted);
+    await finishRun(client, input, catalogVersionId);
     await client.query(
       "DELETE FROM catalog_import_staging WHERE import_run_id = $1",
       [input.runId],
@@ -442,7 +413,7 @@ async function persistCatalog(
       catalogVersionId,
       gate: gate.gate,
       reviewStatus,
-      promoted,
+
       idempotent: false,
     };
   } catch (error) {
@@ -839,7 +810,6 @@ async function finishRun(
     issues: ImportIssue[];
   },
   catalogVersionId: string,
-  promoted: boolean,
 ): Promise<void> {
   await client.query(
     `UPDATE import_runs
@@ -848,7 +818,7 @@ async function finishRun(
      WHERE id = $1`,
     [
       input.runId,
-      promoted ? "complete_promoted" : "complete_candidate",
+      "complete_stg",
       JSON.stringify(input.counts),
       JSON.stringify(input.issues),
       catalogVersionId,

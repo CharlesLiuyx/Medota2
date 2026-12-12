@@ -21,7 +21,7 @@ test("a failed import is reported without replacing the active catalog", async (
 }) => {
   await page.goto("/heroes");
   await expect(
-    page.getByText("资料更新暂未完成，当前显示上一次可用的游戏资料。", {
+    page.getByText("更新未完成，显示上次可用资料。", {
       exact: true,
     }),
   ).toBeVisible();

@@ -1,3 +1,4 @@
+import { deploymentStage } from "@/domain/environment";
 import { localeDefinitions } from "@/i18n/config";
 import { LocaleProvider } from "@/i18n/provider";
 import { getRequestLocale } from "@/i18n/server";
@@ -26,8 +27,8 @@ function presentationEnvironment() {
       process.env.MEDOTA2_ENVIRONMENT !== "development" ||
       process.env.MEDOTA2_DATA_CLASS !== "sandbox"
     )
-      throw new Error("Map-only preview requires development + sandbox");
-    // A filesystem map preview has no database identity. Database API admission
+      throw new Error("Map-only workbench requires development + sandbox");
+    // A filesystem map workbench has no database identity. Database API admission
     // still goes through getWebDatabase and its unchanged receipt checks.
     return {
       environment: "development" as const,
@@ -82,6 +83,7 @@ export default async function RootLayout({
       lang={locale}
       dir={localeDefinitions[locale].direction}
       data-theme="dark"
+      data-stage={deploymentStage(environment.environment)}
       data-environment={environment.environment}
       data-data-class={environment.dataClass}
       data-environment-verification={

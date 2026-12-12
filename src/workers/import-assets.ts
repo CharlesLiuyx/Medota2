@@ -1,3 +1,4 @@
+import { visibleCatalogs } from "@/server/catalog-visibility";
 import { prepareCatalogAssets } from "@/importers/valve-assets/catalog-assets";
 import { ASSET_IMPORT_LOCK_KEYS } from "@/domain/assets";
 import { publishAssetDataset } from "@/server/assets/asset-store";
@@ -20,13 +21,13 @@ async function main(): Promise<void> {
       client_version: string;
       source_commit: string;
     }>(
-      `SELECT version.id, snapshot.client_version, snapshot.source_commit
+      `${visibleCatalogs(pool.identity.environment)} SELECT version.id, snapshot.client_version, snapshot.source_commit
        FROM hero_catalog_dataset_versions version
        JOIN source_snapshots snapshot ON snapshot.id = version.source_snapshot_id
        ${
          requestedCatalogVersion
            ? "WHERE version.id = $1"
-           : "JOIN dataset_heads head ON head.catalog_dataset_version_id = version.id WHERE head.dataset_key = 'hero_catalog'"
+           : "JOIN visible_catalogs head ON head.id=version.id WHERE head.is_current"
        }`,
       requestedCatalogVersion ? [requestedCatalogVersion] : [],
     );

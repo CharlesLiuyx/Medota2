@@ -9,8 +9,8 @@ const fixture = vi.hoisted(() => ({
   routing: vi.fn(),
 }));
 vi.mock("@/config/env", () => ({ loadLocalEnv: vi.fn() }));
-vi.mock("@/development/preview", () => ({
-  previewEnvironment: () => ({ DOTA_MAP_COLLECTION_PATH: "fixture" }),
+vi.mock("@/development/stg", () => ({
+  stgEnvironment: () => ({ DOTA_MAP_COLLECTION_PATH: "fixture" }),
 }));
 vi.mock("@/importers/dota-vpk/gameplay-version", () => ({
   readPinnedGameplayVersion: fixture.patch,

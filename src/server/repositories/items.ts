@@ -1,9 +1,13 @@
 import "server-only";
+import { publishesOnImport } from "@/domain/environment";
 import { sourceFileRecord } from "@/server/services/source-file-records";
 import { getWebDatabase } from "@/server/db/client";
-import { getCatalogMeta, type ActiveDatasetMeta } from "./heroes";
-import { readPinnedItemSnapshot } from "@/importers/dota-vpk/item-snapshot";
-export async function readItemSnapshot(meta: ActiveDatasetMeta) {
+import { getCatalogMeta } from "./heroes";
+import {
+  readPinnedItemSnapshot,
+  type ItemSnapshotMeta,
+} from "@/importers/dota-vpk/item-snapshot";
+export async function readItemSnapshot(meta: ItemSnapshotMeta) {
   const record = await sourceFileRecord(meta.datasetVersionId, "steam.inf");
   return readPinnedItemSnapshot(meta, record ?? undefined);
 }
@@ -12,14 +16,19 @@ export async function getItemOverview(datasetVersionId?: string) {
   const db = meta ? await getWebDatabase() : null;
   const head =
     db && meta
-      ? await db.query<{ version: string }>(
-          "SELECT dataset_version_id AS version FROM item_asset_heads WHERE catalog_dataset_version_id=$1",
-          [meta.datasetVersionId],
+      ? await db.query<{ version: string; missing: string[] | null }>(
+          `SELECT v.id AS version, v.provenance->'images'->'missing' AS missing FROM item_asset_dataset_versions v
+           LEFT JOIN item_asset_heads h ON h.dataset_version_id=v.id
+           WHERE v.catalog_dataset_version_id=$1 AND
+             (h.dataset_version_id IS NOT NULL OR ($2 AND v.provenance->'images' ? 'missing'))
+           ORDER BY (h.dataset_version_id IS NOT NULL) DESC, v.imported_at DESC, v.id LIMIT 1`,
+          [meta.datasetVersionId, publishesOnImport(db.identity.environment)],
         )
       : null;
   return {
     meta,
     snapshot: meta ? await readItemSnapshot(meta) : null,
     imageVersion: head?.rows[0]?.version ?? null,
+    missingIcons: head?.rows[0]?.missing ?? [],
   };
 }

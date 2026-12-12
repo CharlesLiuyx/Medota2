@@ -1,4 +1,4 @@
-import { previewEnvironment } from "@/development/preview";
+import { stgEnvironment } from "@/development/stg";
 import { loadLocalEnv } from "@/config/env";
 import { readPinnedGameplayVersion } from "@/importers/dota-vpk/gameplay-version";
 import { readPinnedItemSnapshot } from "@/importers/dota-vpk/item-snapshot";
@@ -103,7 +103,7 @@ export async function inspectReleaseReadiness(
   const environment = process.env.MEDOTA2_ENVIRONMENT;
   const collectionPath =
     environment === "development" || environment === "local-review"
-      ? previewEnvironment(environment).DOTA_MAP_COLLECTION_PATH
+      ? stgEnvironment(environment).DOTA_MAP_COLLECTION_PATH
       : process.env.DOTA_MAP_COLLECTION_PATH;
   const maps = collectionPath ? await readCollection(collectionPath) : null;
   const matching = maps?.versions.filter((map) => map.patch === patch) ?? [];

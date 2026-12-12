@@ -16,7 +16,6 @@ coverage/
 node_modules/
 .next/
 .next-e2e/
-.next-local/
 .next-preview/
 .next-validation/
 .next-release/

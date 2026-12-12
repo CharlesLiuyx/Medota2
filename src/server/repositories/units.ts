@@ -3,8 +3,11 @@ import { sourceFileRecord } from "@/server/services/source-file-records";
 import { getGameLocalization } from "@/server/services/game-localization";
 import { getWebDatabase } from "@/server/db/client";
 import { getCatalogMeta, type ActiveDatasetMeta } from "./heroes";
-import { readPinnedUnitSnapshot } from "@/importers/dota-vpk/unit-snapshot";
-export async function readUnitSnapshot(meta: ActiveDatasetMeta) {
+import {
+  readPinnedUnitSnapshot,
+  type UnitSnapshotMeta,
+} from "@/importers/dota-vpk/unit-snapshot";
+export async function readUnitSnapshot(meta: UnitSnapshotMeta) {
   const record = await sourceFileRecord(meta.datasetVersionId, "steam.inf");
   return readPinnedUnitSnapshot(meta, record ?? undefined);
 }

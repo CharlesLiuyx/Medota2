@@ -1,3 +1,4 @@
+import { visibleCatalogs } from "@/server/catalog-visibility";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { readLocalDatabaseControlCredential } from "@/config/database-control-credential";
@@ -1136,6 +1137,25 @@ describe("PostgreSQL Hero Catalog v2 contract", () => {
         promotedGreen,
       ]);
       const yellow = await insertVersion(client, "yellow");
+      const visible = async (
+        profile: "production" | "local-review",
+        id: string,
+      ) =>
+        (
+          await client.query(
+            `${visibleCatalogs(profile)} SELECT id FROM visible_catalogs WHERE id=$1`,
+            [id],
+          )
+        ).rowCount;
+      const finish = async (id: string) =>
+        client.query(
+          `UPDATE import_runs SET status='succeeded', result_catalog_version_id=$1, finished_at=now() WHERE id=(SELECT import_run_id FROM hero_catalog_dataset_versions WHERE id=$1)`,
+          [id],
+        );
+      expect(await visible("local-review", yellow)).toBe(0);
+      await finish(yellow);
+      expect(await visible("local-review", yellow)).toBe(1);
+      expect(await visible("production", yellow)).toBe(0);
       await client.query("SAVEPOINT yellow_gate");
       await expect(
         client.query("SELECT promote_hero_catalog_version($1)", [yellow]),
@@ -1147,6 +1167,9 @@ describe("PostgreSQL Hero Catalog v2 contract", () => {
       );
       await client.query("SELECT promote_hero_catalog_version($1)", [yellow]);
       const red = await insertVersion(client, "red");
+      await finish(red);
+      expect(await visible("local-review", red)).toBe(0);
+      expect(await visible("production", yellow)).toBe(1);
       await client.query("SAVEPOINT red_gate");
       await expect(
         client.query("SELECT promote_hero_catalog_version($1)", [red]),

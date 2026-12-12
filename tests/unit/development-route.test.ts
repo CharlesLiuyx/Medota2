@@ -45,7 +45,7 @@ describe("development controls", () => {
     ).toBe(400);
     expect(state.writeJson).not.toHaveBeenCalled();
   });
-  it("supports the real preview but keeps ordinary local-review and production private", async () => {
+  it("exposes tools only in the stg workbench with game data", async () => {
     vi.stubEnv("MEDOTA2_ENVIRONMENT", "local-review");
     expect((await GET()).status).toBe(200);
     vi.stubEnv("MEDOTA2_WORKBENCH", "0");

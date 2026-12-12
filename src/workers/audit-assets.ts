@@ -1,3 +1,4 @@
+import { visibleCatalogs } from "@/server/catalog-visibility";
 import { prepareWorker } from "./worker-utils";
 
 async function main(): Promise<void> {
@@ -9,15 +10,15 @@ async function main(): Promise<void> {
       asset_id: string | null;
       manifest_sha256: string | null;
     }>(
-      `SELECT catalog.catalog_dataset_version_id AS catalog_id,
+      `${visibleCatalogs(pool.identity.environment)} SELECT catalog.id AS catalog_id,
          asset.asset_dataset_version_id AS asset_id,
          version.manifest_sha256
-       FROM dataset_heads catalog
+       FROM visible_catalogs catalog
        LEFT JOIN asset_dataset_heads asset
-         ON asset.catalog_dataset_version_id = catalog.catalog_dataset_version_id
+         ON asset.catalog_dataset_version_id = catalog.id
        LEFT JOIN asset_dataset_versions version
          ON version.id = asset.asset_dataset_version_id
-       WHERE catalog.dataset_key = 'hero_catalog'`,
+       WHERE catalog.is_current`,
     );
     if (!active.rowCount) throw new Error("No active Hero Catalog exists.");
     const head = active.rows[0];

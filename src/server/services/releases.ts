@@ -1,4 +1,5 @@
 import "server-only";
+import { visibleCatalogs } from "@/server/catalog-visibility";
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import type { ReleaseIndex, ReleaseOption } from "@/domain/releases";
@@ -12,24 +13,20 @@ export const getReleaseIndex = cache(
   async function getReleaseIndex(): Promise<ReleaseIndex> {
     const maps = await getMapVersions();
     const mapOnly = process.env.MEDOTA2_WORKBENCH_MAPS_ONLY === "1";
-    const catalogs = mapOnly
-      ? []
-      : (
-          await (
-            await getWebDatabase()
-          ).query<{
+    const db = mapOnly ? null : await getWebDatabase();
+    const catalogs = db
+      ? (
+          await db.query<{
             id: string;
             client: string;
             commit: string;
             current: boolean;
             imported_at: Date;
-          }>(`SELECT v.id, s.client_version AS client, s.source_commit AS commit, s.imported_at,
-       EXISTS (SELECT 1 FROM dataset_heads h WHERE h.dataset_key='hero_catalog' AND h.catalog_dataset_version_id=v.id) AS current
-     FROM hero_catalog_dataset_versions v JOIN source_snapshots s ON s.id=v.source_snapshot_id
-     WHERE v.promoted_at IS NOT NULL AND v.gate_status <> 'red'
-       AND v.review_status IN ('not_required','approved')
-     ORDER BY v.promoted_at DESC, v.id`)
-        ).rows;
+          }>(`${visibleCatalogs(db.identity.environment)}
+       SELECT id, client, commit, imported_at, is_current AS current FROM visible_catalogs
+       ORDER BY CASE WHEN client ~ '^[0-9]{1,12}$' THEN client::bigint END DESC NULLS LAST, created_at DESC, id`)
+        ).rows
+      : [];
     const releases: ReleaseOption[] = await Promise.all(
       catalogs.map(async (catalog) => {
         const patch = await getGameplayVersion(catalog.id, catalog.commit);

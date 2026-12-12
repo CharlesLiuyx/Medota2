@@ -1,6 +1,7 @@
 import type { ItemDefinition } from "@/domain/items";
 import type { PreparedEntityAsset } from "@/domain/assets";
 import { canonicalJsonSha256, sha256 } from "@/lib/hash";
+import { readSupplementalItemIcon } from "./item-supplements";
 import { buildVariants } from "./catalog-assets";
 import {
   readSteamStaticSource,
@@ -22,7 +23,11 @@ export function itemImagePath(item: ItemDefinition): string {
     item.category === "recipe" ? "recipe" : item.internalName.slice(5);
   return `/apps/dota2/images/dota_react/items/${key}.png`;
 }
-export async function prepareItemAssets(items: ItemDefinition[]) {
+export async function prepareItemAssets(
+  items: ItemDefinition[],
+  catalogCommit?: string,
+  allowPartial = false,
+) {
   if (
     !items.length ||
     new Set(items.map((item) => item.internalName)).size !== items.length
@@ -44,7 +49,12 @@ export async function prepareItemAssets(items: ItemDefinition[]) {
     while (next < items.length) {
       const item = items[next++];
       const path = itemImagePath(item);
-      const source = await read(path);
+      const steam = await read(path);
+      const supplemental =
+        steam || item.category === "recipe"
+          ? null
+          : await readSupplementalItemIcon(item.internalName, catalogCommit);
+      const source = steam ?? supplemental;
       if (!source) {
         missing.push(item.internalName);
         continue;
@@ -53,8 +63,8 @@ export async function prepareItemAssets(items: ItemDefinition[]) {
       const variants = await buildVariants(source);
       const shared = item.category === "recipe";
       const provenance = {
-        source_repository: STEAM_STATIC_SOURCE,
-        source_commit: null,
+        source_repository: supplemental?.repository ?? STEAM_STATIC_SOURCE,
+        source_commit: supplemental?.commit ?? null,
         source_path: source.logicalPath,
         source_url: source.sourceUrl,
         source_sha256: hash,
@@ -63,7 +73,9 @@ export async function prepareItemAssets(items: ItemDefinition[]) {
         version_note:
           "Artwork is not verified against the catalog client build.",
         mapping: shared ? "native_recipe_icon" : "item_internal_name",
-        importer_version: ITEM_ASSET_PROVIDER,
+        importer_version: supplemental
+          ? "item-vpk-mirror/1"
+          : ITEM_ASSET_PROVIDER,
         schema_version: "item-assets-v1",
       };
       bindings.push({
@@ -78,17 +90,17 @@ export async function prepareItemAssets(items: ItemDefinition[]) {
           resolvedLogicalPath: source.logicalPath,
           resolutionKind: shared ? "alias" : "exact",
           sourceStatus: "available",
-          sourceRepository: STEAM_STATIC_SOURCE,
-          sourceCommit: null,
+          sourceRepository: provenance.source_repository,
+          sourceCommit: provenance.source_commit,
           clientVersion: null,
           sourceContentSha256: hash,
           objectSha256: canonicalJsonSha256({
-            provider: ITEM_ASSET_PROVIDER,
+            provider: provenance.importer_version,
             source: source.sourceUrl,
             hash,
             variants: variants.map((v) => v.contentSha256),
           }),
-          providerVersion: ITEM_ASSET_PROVIDER,
+          providerVersion: provenance.importer_version,
           metadata: provenance,
           variants,
         },
@@ -96,13 +108,24 @@ export async function prepareItemAssets(items: ItemDefinition[]) {
     }
   };
   await Promise.all(Array.from({ length: 8 }, run));
-  if (missing.length)
+  if (missing.length && (!allowPartial || !bindings.length))
     throw new Error(`Missing native item images: ${missing.sort().join(", ")}`);
+  const additionalSources = bindings
+    .filter((b) => b.asset.sourceCommit)
+    .map((b) => ({
+      item: b.key,
+      repository: b.asset.sourceRepository,
+      commit: b.asset.sourceCommit,
+      hash: b.asset.sourceContentSha256,
+    }))
+    .sort((a, b) => a.item.localeCompare(b.item));
   return {
     bindings: bindings.sort((a, b) => a.key.localeCompare(b.key)),
     source: {
       providerVersion: ITEM_ASSET_PROVIDER,
+      ...(missing.length ? { missing: missing.sort() } : {}),
       sourceRepository: STEAM_STATIC_SOURCE,
+      ...(additionalSources.length ? { additionalSources } : {}),
       clientVersion: null,
     },
   };
