@@ -1,7 +1,96 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { warmBrowserOrigin } from "@/development/warm-browser";
+import { warmCatalogRoutes } from "@/development/warm-catalog";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("warms one pinned route per catalog and only same-origin browser chunks", async () => {
+  const requests: URL[] = [];
+  const origin = "http://127.0.0.1:3000";
+  vi.stubGlobal("fetch", async (target: string) => {
+    const url = new URL(target);
+    requests.push(url);
+    if (url.pathname === "/api/catalog/head")
+      return Response.json({
+        datasetVersionId: "pinned",
+        assetDatasetVersionId: "icons",
+      });
+    if (url.pathname.startsWith("/api/"))
+      return Response.json({
+        items: [{ slug: "axe", internalName: "axe_call" }],
+      });
+    if (url.pathname === "/map")
+      return new Response(
+        `<link href="/map/assets/overview.webp?v=${"a".repeat(64)}&amp;version=v3&amp;size=1536">`,
+      );
+    if (url.pathname === "/dev/database")
+      return new Response(
+        '<script src="/_next/static/chunks/inspector.js"></script>',
+      );
+    return new Response(`<script src="/_next/static/chunks/app.js"></script>
+      <script src="https://example.invalid/other.js"></script>
+      <a href="${url.pathname}/first?lang=zh-CN">1</a><a href="${url.pathname}/second">2</a>`);
+  });
+  await warmCatalogRoutes(origin);
+  expect(requests.every((url) => url.origin === origin)).toBe(true);
+  expect(requests.map((url) => url.pathname)).toEqual(
+    expect.arrayContaining([
+      "/heroes/axe",
+      "/abilities/axe_call",
+      "/units/first",
+      "/items/first",
+      "/attributes/first",
+      "/map/assets/overview.webp",
+      "/changes",
+      "/research",
+      "/api/catalog/search",
+      "/dev/database",
+      "/_next/static/chunks/inspector.js",
+    ]),
+  );
+  expect(
+    requests
+      .filter((url) => url.pathname === "/dev/database")
+      .map((url) => url.search),
+  ).toEqual([""]);
+  expect(
+    requests.some((url) => url.pathname.startsWith("/api/development/")),
+  ).toBe(false);
+  expect(
+    requests.filter((url) => url.pathname.endsWith("app.js")),
+  ).toHaveLength(1);
+  expect(requests.some((url) => url.pathname.includes("second"))).toBe(false);
+  for (const url of requests.filter((url) =>
+    /^\/(heroes|abilities|units|items|attributes|changes|research|map)(\/\w+)?$/u.test(
+      url.pathname,
+    ),
+  ))
+    expect(url.searchParams.get("release")).toBe("c:pinned");
+  expect(
+    requests
+      .find((url) => url.pathname.endsWith("overview.webp"))
+      ?.searchParams.get("version"),
+  ).toBe("v3");
+});
+
+it("continues after an optional missing page and cancels queued warmups on shutdown", async () => {
+  const seen: string[] = [];
+  const abort = new AbortController();
+  vi.stubGlobal("fetch", async (target: string) => {
+    const { pathname } = new URL(target);
+    seen.push(pathname);
+    if (pathname === "/api/catalog/head")
+      return Response.json({ datasetVersionId: "pinned" });
+    if (pathname === "/items") return new Response("", { status: 503 });
+    if (pathname === "/map") abort.abort();
+    return Response.json({ items: [] });
+  });
+  await expect(
+    warmCatalogRoutes("http://127.0.0.1", abort.signal),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(seen).toContain("/attributes");
+  expect(seen).not.toContain("/changes");
+});
 
 function serve(manifestRelease = "c:catalog", valuesStatus = 200) {
   const requests: Array<{ url: URL; init?: RequestInit }> = [];

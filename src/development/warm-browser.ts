@@ -1,3 +1,4 @@
+import { warmPageScripts } from "./warm-catalog";
 import { warmRoutesForScopes } from "../../scripts/development/check-plan.mjs";
 import { LOCALES } from "../i18n/config";
 
@@ -37,22 +38,18 @@ export async function warmBrowserOrigin(
         signal: AbortSignal.timeout(30_000),
       });
       if (!page.ok) throw new Error(`Browser warmup ${path}: ${page.status}`);
-      const html = await page.text();
-      for (const match of html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/gu)) {
-        const source = match[1];
-        if (
-          !source.startsWith("/_next/static/chunks/") ||
-          warmedScripts.has(source)
-        )
-          continue;
-        const script = await fetch(new URL(source, origin), {
-          signal: AbortSignal.timeout(30_000),
-        });
-        if (!script.ok)
-          throw new Error(`Browser warmup ${source}: ${script.status}`);
-        await script.arrayBuffer();
-        warmedScripts.add(source);
-      }
+      await warmPageScripts(
+        await page.text(),
+        warmedScripts,
+        async (source) => {
+          const script = await fetch(new URL(source, origin), {
+            signal: AbortSignal.timeout(30_000),
+          });
+          if (!script.ok)
+            throw new Error(`Browser warmup ${source}: ${script.status}`);
+          return script;
+        },
+      );
     }
   }
   // Global navigation includes these modules. Compile their locale payloads
