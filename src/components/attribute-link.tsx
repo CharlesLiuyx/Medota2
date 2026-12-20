@@ -1,7 +1,7 @@
 "use client";
 import type { ReactNode } from "react";
 import { useTranslations } from "@/i18n/provider";
-import { EntityReference } from "./entity-reference";
+import { EntityReference, EntitySummaryCard } from "./entity-reference";
 import { attributePreview } from "@/presentation/entity-preview";
 import {
   attributeDefinition,
@@ -16,6 +16,7 @@ export function AttributeLink({
   children,
   label: explicitLabel,
   icon = true,
+  detail,
   value,
 }: {
   kind: AttributeOwnerKind;
@@ -25,6 +26,7 @@ export function AttributeLink({
   children: ReactNode;
   label?: string;
   icon?: boolean;
+  detail?: ReactNode;
   value?: string;
 }) {
   const t = useTranslations();
@@ -34,17 +36,26 @@ export function AttributeLink({
   const label =
     explicitLabel ??
     (typeof children === "string" ? children : t(definition?.zh ?? field));
+  const entity = {
+    ...attributePreview(kind, owner, field, label, t, labelToken),
+    attributeField: field,
+    attributeValue:
+      value ??
+      (typeof children === "string" && /^[+-]?[\d.]+%?$/.test(children)
+        ? children
+        : undefined),
+  };
   return (
     <EntityReference
-      entity={{
-        ...attributePreview(kind, owner, field, label, t, labelToken),
-        attributeField: field,
-        attributeValue:
-          value ??
-          (typeof children === "string" && /^[+-]?[\d.]+%?$/.test(children)
-            ? children
-            : undefined),
-      }}
+      entity={entity}
+      preview={
+        detail && (
+          <>
+            {detail}
+            <EntitySummaryCard entity={entity} />
+          </>
+        )
+      }
       inline
       icon={icon}
     >

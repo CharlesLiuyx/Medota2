@@ -11,9 +11,34 @@ export type ViewportCatalog = (typeof VIEWPORT_CATALOGS)[number];
 export interface ViewportAsset {
   src: string;
   sizes: string;
+  /** Map markers are revisioned originals drawn directly on Canvas. */
+  unoptimized?: true;
+}
+export interface ViewportManifest {
+  assets: ViewportAsset[];
+  rasters?: { url: string; heightPalette?: boolean }[];
 }
 
-/** Conservative first-screen budget, including a partial row. Never the whole catalog. */
+export const MAX_VIEWPORT_ITEMS = 192;
+/** Largest visible row of the hero skill grid (xl:grid-cols-3). */
+export const HERO_SKILL_ROW_SIZE = 3;
+export const HERO_SKILL_SIZES = "56px";
+
+export function abilityIconSrc(internalName: string, assetVersion: string) {
+  return `/valve-assets/ability/${internalName}?v=${encodeURIComponent(assetVersion)}`;
+}
+
+export function firstSkillImages(
+  visible: readonly { internal_name: string }[],
+  assetVersion: string,
+): ViewportAsset[] {
+  return visible.slice(0, HERO_SKILL_ROW_SIZE).map((ability) => ({
+    src: abilityIconSrc(ability.internal_name, assetVersion),
+    sizes: HERO_SKILL_SIZES,
+  }));
+}
+
+/** Conservative first-screen budget, including a partial row. */
 export function viewportAssetLimit(
   entity: ViewportCatalog,
   width: number,
@@ -60,7 +85,7 @@ export function viewportAssetLimit(
         ? 62
         : 74;
   return Math.min(
-    192,
+    MAX_VIEWPORT_ITEMS,
     Math.max(
       columns,
       Math.ceil(Math.max(0, height - 72) / rowHeight) * columns,

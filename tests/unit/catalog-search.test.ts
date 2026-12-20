@@ -97,6 +97,7 @@ describe("player search vocabulary", () => {
 
 import { exactAbilityMatches } from "@/domain/search/query";
 import {
+  columnMatcher,
   matchesColumn,
   searchCatalogRows,
   parseStatFilters,
@@ -142,6 +143,18 @@ it("keeps item identity, recipes and stat filters distinct", () => {
   for (const term of ["力量成长", "力量 成长", "力量每级成长", "strength_gain"])
     expect(matchesColumn(term, columns[0])).toBe(true);
   expect(matchesColumn("力量成长", { name: "力量" })).toBe(false);
+  expect(columns.filter(columnMatcher("  力量成长  strength_gain "))).toEqual([
+    columns[0],
+  ]);
+  expect(columns.filter(columnMatcher("strength 速度"))).toEqual([]);
+  expect(columns.filter(columnMatcher("　 "))).toEqual(columns);
+  expect(
+    columnMatcher("  ")({
+      get name(): string {
+        throw new Error("Empty searches must not read option text");
+      },
+    }),
+  ).toBe(true);
   const rules = parseStatFilters("力量成长>=3，移速>=300", columns)!;
   expect(rules.map((rule, i) => rule.accept([3, 299][i]))).toEqual([
     true,

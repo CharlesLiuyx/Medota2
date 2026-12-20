@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import {
+  arrayContentBytes,
+  attributeEntryBytes,
+} from "@/server/services/projection-size";
+vi.mock("server-only", () => ({}));
 import {
   compareEntityVersions,
+  compareEntityVersionBatches,
   ENTITY_KINDS,
   type EntityVersionSnapshot,
   type EntityVersionState,
@@ -38,6 +44,28 @@ function snapshot(version: string): EntityVersionSnapshot {
   };
 }
 describe("version state and endpoint semantics", () => {
+  it("compares nested fields independently of insertion order but preserves list order and validation", () => {
+    const a = snapshot("fixture:A"),
+      b = snapshot("fixture:B");
+    const compare = (left: unknown, right: unknown) => {
+      a.groups.hero!.entities = [entity("x", { field: left })];
+      b.groups.hero!.entities = [entity("x", { field: right })];
+      return compareEntityVersions(a, b).changes;
+    };
+    const base = { list: [0, { text: "a", value: true }], extra: null };
+    expect(
+      compare(base, { extra: null, list: [-0, { value: true, text: "a" }] }),
+    ).toEqual([]);
+    expect(
+      compare(base, { ...base, list: [...base.list].reverse() }),
+    ).toMatchObject([{ path: "/field/list", operation: "modified" }]);
+    expect(compare({ b: "2", a: null }, { c: null, b: "2" })).toMatchObject([
+      { path: "/field/a", operation: "removed" },
+      { path: "/field/c", operation: "added" },
+    ]);
+    expect(() => compare([Infinity], [Infinity])).toThrow("non-finite");
+    expect(() => compare({ value: undefined }, { value: undefined })).toThrow();
+  });
   it("compares three complete fixtures including a reverted property and withdrawn entity", () => {
     const a = snapshot("fixture:A"),
       b = snapshot("fixture:B"),
@@ -204,4 +232,53 @@ describe("release URL context", () => {
     expect(() => readReleaseParameter("")).toThrow();
     expect(readReleaseParameter("m:7.41f-6944")).toBe("m:7.41f-6944");
   });
+});
+
+it("keeps the full byte budget and every change when yielding mid-projection", async () => {
+  const from = snapshot("A"),
+    to = snapshot("B");
+  const entities = Array.from({ length: 417 }, (_, index) =>
+    entity(String(index), {
+      label: `力量 🧭 ${index}`,
+      value: index,
+      active: false,
+      secondary: null,
+    }),
+  );
+  from.groups.hero!.entities = entities;
+  to.groups.hero!.entities = entities.map((row, i) =>
+    i % 37 === 0 ? entity(row.key, { ...row.fields, value: i + 1 }) : row,
+  );
+  const compare = compareEntityVersionBatches(from, to);
+  let step = compare.next(),
+    pauses = 0;
+  while (!step.done) {
+    pauses++;
+    step = compare.next();
+  }
+  expect(pauses).toBeGreaterThan(1);
+  expect(step.value).toEqual(compareEntityVersions(from, to));
+  expect(step.value.changes).toHaveLength(12);
+  for (const length of [0, 1, 127, 128, 129, 256, 417]) {
+    const rows = entities.slice(0, length);
+    let batches = 0;
+    const bytes = await arrayContentBytes(rows, async () => {
+      batches++;
+    });
+    expect(batches).toBe(Math.ceil(length / 128));
+    expect(2 + bytes).toBe(Buffer.byteLength(JSON.stringify(rows)));
+    expect(2 + (await arrayContentBytes(rows))).toBe(
+      Buffer.byteLength(JSON.stringify(rows)),
+    );
+  }
+  const attributes = Array.from({ length: 132 }, (_, i) => ({
+    id: `力量${i}`,
+    relations: entities.slice(0, [0, 1, 32, 33, 128, 417][i % 6]),
+  }));
+  expect(2 + (await attributeEntryBytes(attributes))).toBe(
+    Buffer.byteLength(JSON.stringify(attributes)),
+  );
+  from.groups.hero!.entities = [entity("a", { value: Infinity })];
+  to.groups.hero!.entities = [entity("a", { value: Infinity })];
+  expect(() => compareEntityVersions(from, to)).toThrow("non-finite");
 });

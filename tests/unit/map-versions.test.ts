@@ -1,13 +1,38 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import sharp from "sharp";
+import { GET } from "@/app/map/assets/[name]/route";
+import { fittedOverviewUrl, overviewSize } from "@/server/map/overview";
 import {
   loadMapAsset,
   loadMapPackage,
   mapCollectionSchema,
+  smallRasterBytes,
 } from "@/server/map/packages";
 import { sha256 } from "@/importers/dota-map/files";
+
+it("inlines only small overlays verified against the selected map", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "map-overlay-"));
+  try {
+    const file = "height.webp";
+    const bytes = Buffer.from("checked overlay");
+    const layer = { file, sha256: sha256(bytes) } as const;
+    await writeFile(resolve(root, file), bytes);
+    expect(await smallRasterBytes(root, layer)).toBe(bytes.toString("base64"));
+    const large = Buffer.alloc(16 * 1024 + 1);
+    await writeFile(resolve(root, file), large);
+    await expect(smallRasterBytes(root, layer)).rejects.toThrow(
+      "checksum mismatch",
+    );
+    expect(
+      await smallRasterBytes(root, { file, sha256: sha256(large) }),
+    ).toBeUndefined();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it("serves two independently pinned versions concurrently, rejects mixed images and never substitutes missing versions", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "map-versions-"));
@@ -86,6 +111,30 @@ it("serves two independently pinned versions concurrently, rejects mixed images 
       loadMapPackage(index, undefined, "7.41e"),
       loadMapPackage(index, undefined, "7.41f"),
     ]);
+    vi.stubEnv("DOTA_MAP_COLLECTION_PATH", index);
+    try {
+      const reader = await vi.importActual<
+        typeof import("@/server/map/collection")
+      >("@/server/map/collection");
+      expect(await reader.getMapVersions()).toMatchObject({
+        defaultVersion: "7.41f",
+        versions: versions.map(({ id, revision }) => ({
+          id,
+          overviewUrl: fittedOverviewUrl(revision, id),
+        })),
+      });
+      expect((await reader.readMapPackage("7.41e"))?.map).toBe(a!.map);
+      expect(
+        (
+          await reader.readMapImage("7.41f", "overview.webp", b!.revision)
+        )?.bytes.toString(),
+      ).toBe("image-7.41f");
+      await expect(
+        reader.readMapImage("7.41e", "overview.webp", b!.revision),
+      ).resolves.toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(a!.map.points[0].x).toBe(0);
     expect(b!.map.points[0].x).toBe(10);
     expect(
@@ -110,6 +159,34 @@ it("serves two independently pinned versions concurrently, rejects mixed images 
       await loadMapAsset(index, undefined, "7.41f", "height.webp", b!.revision),
     ).toBe(null);
     expect(await loadMapPackage(index, undefined, "7.41d")).toBe(null);
+    expect((await loadMapPackage(index, undefined, "7.41e"))?.map).toBe(a!.map);
+    // Production page and image handlers can run in separate module graphs.
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubGlobal("medota2ParsedMaps", undefined);
+    try {
+      vi.resetModules();
+      const page = await import("@/server/map/packages");
+      const first = await page.loadMapPackage(index, undefined, "7.41e");
+      vi.resetModules();
+      const route = await import("@/server/map/packages");
+      expect(route.loadMapPackage).not.toBe(page.loadMapPackage);
+      const again = await route.loadMapPackage(index, undefined, "7.41e");
+      expect(again?.map).toBe(first!.map);
+      expect(
+        (await route.loadMapPackage(index, undefined, "7.41f"))?.map,
+      ).not.toBe(first!.map);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+    const sourcePath = resolve(root, "7.41e/map.json");
+    const original = await readFile(sourcePath, "utf8");
+    await writeFile(sourcePath, original + " ");
+    await expect(loadMapPackage(index, undefined, "7.41e")).rejects.toThrow(
+      "checksum",
+    );
+    await writeFile(sourcePath, original);
     expect(
       mapCollectionSchema.safeParse({
         ...collection,
@@ -146,4 +223,59 @@ it("serves two independently pinned versions concurrently, rejects mixed images 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+const readMapImage = vi.hoisted(() => vi.fn());
+vi.mock("server-only", () => ({}));
+vi.mock("@/config/peer-preview", () => ({ peerPreview: async () => null }));
+vi.mock("@/server/map/collection", () => ({ readMapImage }));
+vi.mock("@/server/map/store", () => {
+  throw new Error("Map images and the release index must not load the viewer");
+});
+
+it("serves one bounded overview size after verifying the original on every request", async () => {
+  const bytes = await sharp({
+    create: { width: 2048, height: 1024, channels: 3, background: "#002244" },
+  })
+    .webp()
+    .toBuffer();
+  const original = { bytes, sha256: sha256(bytes), revision: "revision" };
+  readMapImage.mockResolvedValue(original);
+  const path = fittedOverviewUrl("revision", "version");
+  const request = (path: string, etag?: string) => {
+    const url = new URL(path, "http://localhost");
+    const name = url.pathname.split("/").at(-1)!;
+    return GET(
+      new Request(url, { headers: etag ? { "If-None-Match": etag } : {} }),
+      { params: Promise.resolve({ name }) },
+    );
+  };
+  for (const bad of [
+    path + "&size=1536",
+    path.replace("size=1536", "size=9000"),
+    path.replace("overview.webp", "height.webp"),
+  ])
+    expect((await request(bad)).status).toBe(404);
+  expect(readMapImage).not.toHaveBeenCalled();
+  const fitted = await request(path);
+  const output = Buffer.from(await fitted.arrayBuffer());
+  expect(readMapImage).toHaveBeenCalledWith(
+    "version",
+    "overview.webp",
+    "revision",
+  );
+  expect(await sharp(output).metadata()).toMatchObject({
+    width: overviewSize,
+    height: overviewSize / 2,
+    format: "webp",
+  });
+  const etag = fitted.headers.get("etag")!;
+  expect(etag).toBe(`"${sha256(output)}"`);
+  expect((await request(path, etag)).status).toBe(304);
+  const full = await request(path.split("&size")[0], etag);
+  expect(full.headers.get("etag")).toBe(`"${original.sha256}"`);
+  expect(Buffer.from(await full.arrayBuffer())).toEqual(bytes);
+  readMapImage.mockResolvedValueOnce(null);
+  expect((await request(path, etag)).status).toBe(404);
+  expect(readMapImage).toHaveBeenCalledTimes(4);
 });

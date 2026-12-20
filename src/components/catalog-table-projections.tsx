@@ -1,7 +1,8 @@
 "use client";
 
 import { HERO_ROLES } from "@/domain/heroes";
-import type { ReactNode } from "react";
+import { useState, useId, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { attributeId } from "@/domain/attributes";
 import { catalogAttributeColumnKey } from "@/presentation/catalog-table-columns";
 import {
@@ -29,6 +30,9 @@ import type { Translator } from "@/i18n/messages";
 import type { CatalogTableEntry } from "./entity-catalog-table";
 import type { UnitPortraitRef } from "./unit-portrait";
 import { SourceText } from "@/i18n/provider";
+import { AbilitySummary } from "./ability-card";
+import { purposeLabel, PurposeSummary, StrengthValue } from "./ability-purpose";
+import type { PurposeFilter } from "@/domain/ability-purpose/filter";
 import { AttributeLink } from "./attribute-link";
 import { EntityReference } from "./entity-reference";
 
@@ -150,11 +154,40 @@ export function heroTableEntry(
   };
 }
 
+function AbilityTableDescription({ text, t }: { text: string; t: Translator }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-describedby={id}
+      aria-label={open ? t("收起效果说明") : t("展开效果说明")}
+      className="flex max-w-full items-start gap-1 text-left text-[var(--text-secondary)] hover:text-inherit"
+      onClick={() => setOpen(!open)}
+    >
+      <ChevronRight
+        aria-hidden
+        className={`mt-0.5 size-3 shrink-0 ${open ? "rotate-90" : ""}`}
+      />
+      <span
+        id={id}
+        className={
+          open ? "whitespace-pre-line" : "line-clamp-2 whitespace-normal"
+        }
+      >
+        {text}
+      </span>
+    </button>
+  );
+}
+
 export function abilityTableEntry(
   ability: AbilityCardRow,
   version: string,
   locale: Locale,
   t: Translator,
+  purposeFilter?: PurposeFilter,
 ): CatalogTableEntry {
   const category = t(
     ability.definitionKind === "talent"
@@ -173,6 +206,22 @@ export function abilityTableEntry(
       ? ability.displayName
       : t("效果说明待补充"));
   const rows = [
+    ...(ability.strengthRank
+      ? [
+          row(
+            "strength",
+            t("强度"),
+            <StrengthValue score={ability.strengthRank} />,
+            ability.strengthRank.value,
+          ),
+        ]
+      : []),
+    row(
+      "purpose",
+      t("作用"),
+      <PurposeSummary purpose={ability.purpose} filter={purposeFilter} />,
+      purposeLabel(ability.purpose, t),
+    ),
     row(
       "owners",
       t("所属英雄"),
@@ -198,7 +247,12 @@ export function abilityTableEntry(
       ability.owners.map((owner) => owner.displayName).join(" · ") ||
         t("通用技能"),
     ),
-    row("description", t("效果说明"), description),
+    row(
+      "description",
+      t("效果说明"),
+      <AbilityTableDescription text={description} t={t} />,
+      description,
+    ),
     row(
       "behavior",
       t("施法方式"),
@@ -241,6 +295,13 @@ export function abilityTableEntry(
   return {
     category,
     fields: rows,
+    preview: (
+      <AbilitySummary
+        ability={ability}
+        assetVersion={version}
+        purposeFilter={purposeFilter}
+      />
+    ),
     entity: {
       kind: "ability",
       key: ability.internalName,

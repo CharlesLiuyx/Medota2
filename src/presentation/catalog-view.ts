@@ -1,5 +1,10 @@
 /** Presentation state stays out of data queries, replicas and cursor identity. */
-export const CATALOG_PRESENTATION_KEYS = ["view", "sort", "order"] as const;
+export const CATALOG_PRESENTATION_KEYS = [
+  "view",
+  "sort",
+  "order",
+  "basis",
+] as const;
 export function withCatalogPresentation(
   href: string,
   state: Record<string, string | string[] | null | undefined>,
@@ -10,7 +15,8 @@ export function withCatalogPresentation(
     if (
       typeof value === "string" &&
       value &&
-      (key !== "view" || value === "table")
+      (key !== "view" || value === "table") &&
+      (key !== "basis" || (url.pathname === "/abilities" && value === "fixed"))
     )
       url.searchParams.set(key, value);
     else url.searchParams.delete(key);

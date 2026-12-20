@@ -7,13 +7,27 @@ import {
   readPinnedUnitSnapshot,
   type UnitSnapshotMeta,
 } from "@/importers/dota-vpk/unit-snapshot";
-export async function readUnitSnapshot(meta: UnitSnapshotMeta) {
+export async function readUnitSnapshot(
+  meta: UnitSnapshotMeta,
+  beforeLoad?: () => Promise<void> | undefined,
+) {
   const record = await sourceFileRecord(meta.datasetVersionId, "steam.inf");
+  // Yield before joining the shared loader. A later foreground request
+  // for this version is free to start the read while a comparison waits.
+  if (beforeLoad) await beforeLoad();
   return readPinnedUnitSnapshot(meta, record ?? undefined);
 }
 export async function getUnitOverview(datasetVersionId?: string) {
   const meta = await getCatalogMeta(datasetVersionId);
-  return { meta, snapshot: meta ? await readUnitSnapshot(meta) : null };
+  if (!meta) {
+    const portraits: Awaited<ReturnType<typeof getUnitPortraits>> = {};
+    return { meta, snapshot: null, portraits };
+  }
+  const [snapshot, portraits] = await Promise.all([
+    readUnitSnapshot(meta),
+    getUnitPortraits(meta.datasetVersionId),
+  ]);
+  return { meta, snapshot, portraits };
 }
 export async function getUnitAbilities(
   meta: ActiveDatasetMeta,
@@ -21,7 +35,7 @@ export async function getUnitAbilities(
 ) {
   if (!names.length) return [];
   const db = await getWebDatabase();
-  const result = await db.query<{
+  const rows = db.query<{
     internalName: string;
     zhName: string | null;
     enName: string | null;
@@ -29,7 +43,8 @@ export async function getUnitAbilities(
     `SELECT a.internal_name AS "internalName", zh.display_name AS "zhName", en.display_name AS "enName" FROM abilities a LEFT JOIN ability_localizations zh ON zh.dataset_version_id=a.dataset_version_id AND zh.ability_internal_name=a.internal_name AND zh.locale='zh-CN' LEFT JOIN ability_localizations en ON en.dataset_version_id=a.dataset_version_id AND en.ability_internal_name=a.internal_name AND en.locale='en' WHERE a.dataset_version_id=$1 AND a.internal_name=ANY($2::text[])`,
     [meta.datasetVersionId, names],
   );
-  const [zh, en] = await Promise.all([
+  const [result, zh, en] = await Promise.all([
+    rows,
     getGameLocalization(meta.datasetVersionId, meta.sourceCommit, "zh-CN"),
     getGameLocalization(meta.datasetVersionId, meta.sourceCommit, "en"),
   ]);

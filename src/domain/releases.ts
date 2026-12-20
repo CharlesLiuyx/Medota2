@@ -5,6 +5,7 @@ export interface ReleaseOption {
   label: string;
   catalogId: string | null;
   mapId: string | null;
+  mapOverviewUrl?: string;
   catalogClient: string | null;
   mapClient: string | null;
   sourceCommit: string | null;

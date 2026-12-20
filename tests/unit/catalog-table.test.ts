@@ -93,6 +93,25 @@ describe("catalog column configuration", () => {
       ).columns,
     ).toEqual(["entity", "category"]);
   });
+  it("reserves the default hero attribute headings without supplying any values", async () => {
+    const {
+      HERO_DEFAULT_TABLE_COLUMNS,
+      pendingHeroColumns,
+      catalogAttributeColumnKey,
+    } = await import("@/presentation/catalog-table-columns");
+    const { HERO_ATTRIBUTE_FIELDS } = await import("@/domain/attributes");
+    expect(pendingHeroColumns).toHaveLength(11);
+    expect(pendingHeroColumns.map((field) => field.key)).toEqual(
+      HERO_DEFAULT_TABLE_COLUMNS.filter((key) => key.startsWith("attribute:")),
+    );
+    for (const { key, field, zh, en } of pendingHeroColumns) {
+      expect(key).toBe(
+        catalogAttributeColumnKey(HERO_ATTRIBUTE_FIELDS[field], field),
+      );
+      expect(zh).toMatch(/\p{Script=Han}/u);
+      expect(en).toContain(` · ${field}`);
+    }
+  });
   it("retains every owner value, raw field and owner-specific parameter without merging meanings", async () => {
     const { buildCatalogAttributeMatrix } =
       await import("@/presentation/catalog-table-columns");
@@ -195,6 +214,17 @@ describe("column precision and attribute contributions", () => {
   it("preserves custom order and validates per-column precision", async () => {
     const { parseCatalogTablePreferences } =
       await import("@/presentation/catalog-table-columns");
+    const saved = JSON.stringify({
+      version: 1,
+      columns: ["entity", "purpose"],
+      strengthHidden: true,
+    });
+    expect(parseCatalogTablePreferences(saved, "ability").strengthHidden).toBe(
+      true,
+    );
+    expect(
+      parseCatalogTablePreferences(saved, "hero").strengthHidden,
+    ).toBeUndefined();
     expect(
       parseCatalogTablePreferences(
         JSON.stringify({

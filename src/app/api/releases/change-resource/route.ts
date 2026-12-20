@@ -1,11 +1,11 @@
 import { getEntityVersionDiff } from "@/server/services/entity-version-diff";
 import { getReleaseIndex } from "@/server/services/releases";
-import { getReleaseChangesView } from "@/server/services/release-changes";
 import {
   prepareChangeResources,
   readChangeResource,
 } from "@/server/services/change-resources";
 import { isLocale } from "@/i18n/locale";
+import { auditDirectory, auditRecord } from "@/presentation/change-audit";
 import { getWebDatabase } from "@/server/db/client";
 import {
   getDeclaredPublicEnvironment,
@@ -24,8 +24,14 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const resourceId = params.get("resource") ?? "",
       locale = params.get("lang");
+    const record = params.get("record");
     if (
       !isLocale(locale) ||
+      (record !== null &&
+        (params.get("audit") !== "1" ||
+          (record !== "list" &&
+            (!/^(0|[1-9]\d*)$/u.test(record) ||
+              !Number.isSafeInteger(Number(record)))))) ||
       !/^[a-f0-9]{64}$/.test(resourceId) ||
       [...params.keys()].some((key) => params.getAll(key).length !== 1)
     )
@@ -46,11 +52,7 @@ export async function GET(request: Request) {
     const diff = await getEntityVersionDiff(from.id, to.id);
     let resource = readChangeResource(resourceId, diff, locale);
     if (!resource) {
-      const rebuilt = prepareChangeResources(
-        diff,
-        await getReleaseChangesView(from, to, diff.changes, locale),
-        locale,
-      );
+      const rebuilt = await prepareChangeResources(diff, from, to, locale);
       if (rebuilt.resourceId === resourceId) resource = rebuilt.bundle;
     }
     if (!resource)
@@ -59,6 +61,18 @@ export async function GET(request: Request) {
         identity,
         409,
       );
+    if (record === "list")
+      return catalogJsonResponse(auditDirectory(resource), identity);
+    if (record !== null) {
+      const value = auditRecord(resource, Number(record));
+      return value
+        ? catalogJsonResponse(value, identity)
+        : catalogJsonResponse(
+            { message: "Audit record unavailable" },
+            identity,
+            404,
+          );
+    }
     if (params.get("audit") === "1")
       return catalogJsonResponse(
         { technical: resource.technical, unresolved: resource.unresolved },

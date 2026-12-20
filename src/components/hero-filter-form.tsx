@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useFilterEvents } from "./use-live-catalog";
 import { HERO_ALIASES } from "@/domain/search/aliases";
 import { normalizeSearch } from "@/domain/search/query";
-import { Search, X } from "lucide-react";
+import { CatalogSearchField } from "./catalog-header";
 import type { HeroFilters } from "@/server/services/hero-filters";
 import { useLocale, useTranslations } from "@/i18n/provider";
 import { CompactSelect } from "./ui/compact-select";
@@ -76,87 +76,87 @@ export function HeroFilterForm({
       onSubmit={events.onSubmit}
       method="get"
       action="/heroes"
-      className="flex flex-wrap items-center gap-1.5"
     >
-      <input type="hidden" name="lang" value={locale} />
-      <label className="relative min-w-0 basis-full sm:w-60 sm:flex-none sm:basis-auto">
-        <Search className="absolute left-1.5 top-1/2 size-3.5 -translate-y-1/2 text-zinc-500" />
-        <span className="sr-only">{t("搜索英雄")}</span>
-        <input
-          name="q"
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          value={filters.q}
-          onChange={events.onFieldChange}
-          maxLength={100}
-          placeholder={t("搜索英雄名称、拼音或别称…")}
-          className="h-8 w-full bg-transparent pl-7 pr-2 text-xs placeholder:text-[var(--text-muted)] "
-        />
-      </label>
-      {status}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <input type="hidden" name="lang" value={locale} />
+        <CatalogSearchField
+          label={t("搜索英雄")}
+          clearLabel={
+            filters.q || activeCount
+              ? `${t("清除")} ${activeCount + (filters.q ? 1 : 0)}`
+              : undefined
+          }
+          onClear={onClear}
+        >
+          <input
+            name="q"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={filters.q}
+            onChange={events.onFieldChange}
+            maxLength={100}
+            placeholder={t("搜索英雄名称、拼音或别称…")}
+            className="h-8 w-full bg-transparent pl-7 pr-2 text-xs placeholder:text-[var(--text-muted)]"
+          />
+        </CatalogSearchField>
+        {status}
+
+        <CompactFilterMenu
+          title={t("主属性")}
+          count={filters.attributes.length}
+        >
+          {attributes.map(([value, label]) => (
+            <FilterOption
+              key={value}
+              name="attribute"
+              value={value}
+              label={t(label)}
+              onChange={events.onFieldChange}
+              selected={filters.attributes.includes(value)}
+            />
+          ))}
+        </CompactFilterMenu>
+        <CompactFilterMenu title={t("角色")} count={filters.roles.length}>
+          {roles.map(([value, label]) => (
+            <FilterOption
+              key={value}
+              name="role"
+              value={value}
+              label={t(label)}
+              onChange={events.onFieldChange}
+              selected={filters.roles.includes(value)}
+            />
+          ))}
+        </CompactFilterMenu>
+        <CompactFilterMenu title={t("攻击")} count={filters.attacks.length}>
+          {attacks.map(([value, label]) => (
+            <FilterOption
+              key={value}
+              name="attack"
+              value={value}
+              label={t(label)}
+              onChange={events.onFieldChange}
+              selected={filters.attacks.includes(value)}
+            />
+          ))}
+        </CompactFilterMenu>
+        <CompactSelect
+          name="cm"
+          label={t("队长模式")}
+          value={filters.cm}
+          onChange={onChange}
+        >
+          <option value="all">{t("全部")}</option>
+          <option value="true">{t("启用")}</option>
+          <option value="false">{t("未启用")}</option>
+        </CompactSelect>
+      </div>
       {explanations.length > 0 && (
-        <span className="text-[11px] text-[var(--accent-hover)]">
+        <span className="mt-1.5 block break-words text-[11px] text-[var(--accent-hover)] [contain:inline-size]">
           {explanations.join(" / ")}
         </span>
-      )}
-      <CompactFilterMenu title={t("主属性")} count={filters.attributes.length}>
-        {attributes.map(([value, label]) => (
-          <FilterOption
-            key={value}
-            name="attribute"
-            value={value}
-            label={t(label)}
-            onChange={events.onFieldChange}
-            selected={filters.attributes.includes(value)}
-          />
-        ))}
-      </CompactFilterMenu>
-      <CompactFilterMenu title={t("角色")} count={filters.roles.length}>
-        {roles.map(([value, label]) => (
-          <FilterOption
-            key={value}
-            name="role"
-            value={value}
-            label={t(label)}
-            onChange={events.onFieldChange}
-            selected={filters.roles.includes(value)}
-          />
-        ))}
-      </CompactFilterMenu>
-      <CompactFilterMenu title={t("攻击")} count={filters.attacks.length}>
-        {attacks.map(([value, label]) => (
-          <FilterOption
-            key={value}
-            name="attack"
-            value={value}
-            label={t(label)}
-            onChange={events.onFieldChange}
-            selected={filters.attacks.includes(value)}
-          />
-        ))}
-      </CompactFilterMenu>
-      <CompactSelect
-        name="cm"
-        label={t("队长模式")}
-        value={filters.cm}
-        onChange={onChange}
-      >
-        <option value="all">{t("全部")}</option>
-        <option value="true">{t("启用")}</option>
-        <option value="false">{t("未启用")}</option>
-      </CompactSelect>
-
-      {(filters.q || activeCount > 0) && (
-        <button
-          type="button"
-          onClick={onClear}
-          className="flex h-7 items-center gap-1 px-1.5 text-[11px] text-[var(--text-secondary)] hover:text-white"
-        >
-          <X className="size-3" />
-          {t("清除")} {activeCount + (filters.q ? 1 : 0)}
-        </button>
       )}
     </form>
   );

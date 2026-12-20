@@ -1,9 +1,60 @@
 "use client";
 import { useTranslations } from "@/i18n/provider";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { HERO_SKILL_ROW_SIZE } from "@/domain/viewport-assets";
+import {
+  Fragment,
+  startTransition,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { flushSync } from "react-dom";
 import { AbilityIcon } from "./ability-icon";
-import { HeroAbilityPreview } from "./hero-reference-text";
-import { HoverTooltip } from "./ui/hover-tooltip";
+import { HeroAbilityLink } from "./hero-reference-text";
+
+const noSubscription = () => () => {};
+const directVisit = () => true;
+const hasFragment = () => Boolean(window.location.hash);
+
+/** Direct visits (including SSR) and deep links always include every card.
+ * On in-app navigation commit the first row with the hero controls. Mount
+ * subsequent rows as interruptible work, promoting them on a shortcut click. */
+export function HeroSkillGrid({ children }: { children: ReactNode[] }) {
+  const immediate = useSyncExternalStore(
+    noSubscription,
+    hasFragment,
+    directVisit,
+  );
+  const [complete, setComplete] = useState(
+    immediate || children.length <= HERO_SKILL_ROW_SIZE,
+  );
+  useEffect(() => {
+    if (complete) return;
+    const frame = requestAnimationFrame(() =>
+      startTransition(() => setComplete(true)),
+    );
+    const follow = (event: MouseEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('a[href^="#"]')
+      )
+        flushSync(() => setComplete(true));
+    };
+    document.addEventListener("click", follow, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("click", follow, true);
+    };
+  }, [complete]);
+  return (
+    <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {complete ? children : children.slice(0, HERO_SKILL_ROW_SIZE)}
+    </div>
+  );
+}
 const sections = [
   ["abilities", "技能"],
   ["facets", "命石"],
@@ -12,31 +63,49 @@ const sections = [
 
 type Skill = { internalName: string; name: string };
 
-function readingRow(skills: readonly Skill[], top: number) {
+function skillVisibility(
+  skills: readonly Skill[],
+  top: number,
+  observe: (card: Element) => void,
+) {
   // Switch as the next heading enters the upper part of the reading area.
   const line = top + Math.min(110, window.innerHeight * 0.15);
   const row: string[] = [];
+  const visible: string[] = [];
   let rowTop = -Infinity;
   for (const { internalName } of skills) {
     const card = document.getElementById(`skill-${internalName}`);
     if (!card) continue;
+    // A short card can expand without resizing its grid row.
+    observe(card);
     const rect = card.getBoundingClientRect();
-    if (rect.top > line) break;
-    if (rect.bottom <= top) continue;
+    if (rect.top >= window.innerHeight) break;
+    if (
+      rect.bottom <= top ||
+      !rect.height ||
+      !rect.width ||
+      rect.left >= window.innerWidth ||
+      rect.right <= 0
+    )
+      continue;
+    visible.push(card.id);
+    if (rect.top > line) continue;
     if (rect.top > rowTop + 2) {
       row.length = 0;
       rowTop = rect.top;
     }
     row.push(card.id);
   }
-  return row;
+  return { row, visible };
 }
 
 export function HeroSectionNav({
   skills,
+  hasActiveFacets,
   assetVersion,
 }: {
   skills: readonly Skill[];
+  hasActiveFacets: boolean;
   assetVersion: string;
 }) {
   const t = useTranslations();
@@ -46,6 +115,7 @@ export function HeroSectionNav({
   const clicked = useRef<string | null>(null);
   const [active, setActive] = useState("abilities");
   const [activeSkill, setActiveSkill] = useState<string>();
+  const [visibleSkills, setVisibleSkills] = useState<string[]>([]);
 
   useLayoutEffect(() => {
     const rail = shortcuts.current;
@@ -129,6 +199,18 @@ export function HeroSectionNav({
       }
       chosen.current = next;
       setActive(next);
+      // Highlight all exposed cards. Only one location drives keyboard and rail navigation.
+      const { row: reading, visible: ids } = skillVisibility(
+        skills,
+        navBottom,
+        observeCard,
+      );
+      setVisibleSkills((previous) =>
+        previous.length === ids.length &&
+        ids.every((id, i) => id === previous[i])
+          ? previous
+          : ids,
+      );
       if (next !== "abilities") {
         setActiveSkill(undefined);
       } else if (requested?.id.startsWith("skill-")) {
@@ -136,9 +218,8 @@ export function HeroSectionNav({
         const group = requested.closest("[data-ability-group]");
         setActiveSkill(group?.querySelector("article")?.id ?? requested.id);
       } else {
-        const row = readingRow(skills, navBottom);
         setActiveSkill((previous) =>
-          previous && row.includes(previous) ? previous : row[0],
+          previous && reading.includes(previous) ? previous : reading[0],
         );
       }
     };
@@ -178,6 +259,12 @@ export function HeroSectionNav({
     window.addEventListener("touchmove", manualScroll, { passive: true });
     window.addEventListener("keydown", keyboardScroll);
     const observer = new ResizeObserver(schedule);
+    const observed = new WeakSet<Element>();
+    const observeCard = (card: Element) => {
+      if (observed.has(card)) return;
+      observed.add(card);
+      observer.observe(card);
+    };
     if (nav.current?.parentElement) observer.observe(nav.current.parentElement);
     window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", schedule);
@@ -208,6 +295,12 @@ export function HeroSectionNav({
         <Fragment key={id}>
           <a
             href={`#${id}`}
+            data-inactive={id === "facets" && !hasActiveFacets ? "" : undefined}
+            aria-description={
+              id === "facets" && !hasActiveFacets
+                ? t("当前版本无生效命石")
+                : undefined
+            }
             aria-current={active === id ? "location" : undefined}
             onClick={() => choose(id)}
           >
@@ -220,10 +313,15 @@ export function HeroSectionNav({
               role="group"
               aria-label={t("英雄技能")}
             >
-              {skills.map(({ internalName, name }) => (
-                <HoverTooltip
+              {skills.map(({ internalName, name }, index) => (
+                <HeroAbilityLink
                   key={internalName}
-                  href={`#skill-${internalName}`}
+                  internalName={internalName}
+                  className={
+                    visibleSkills.includes(`skill-${internalName}`)
+                      ? "is-in-viewport"
+                      : undefined
+                  }
                   linkProps={{
                     "aria-label": name,
                     "aria-current":
@@ -232,22 +330,16 @@ export function HeroSectionNav({
                         : undefined,
                     onClick: () => choose(id, `skill-${internalName}`),
                   }}
-                  avoidAnchor
-                  width={500}
                   switchDelay={75}
-                  content={
-                    <div className="hero-detail max-h-[calc(100dvh-148px)] overflow-y-auto overscroll-contain">
-                      <HeroAbilityPreview internalName={internalName} />
-                    </div>
-                  }
                 >
                   <AbilityIcon
                     internalName={internalName}
                     name={name}
                     assetVersion={assetVersion}
                     compact
+                    firstRow={index < HERO_SKILL_ROW_SIZE}
                   />
-                </HoverTooltip>
+                </HeroAbilityLink>
               ))}
             </div>
           )}

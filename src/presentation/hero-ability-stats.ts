@@ -7,15 +7,19 @@ import { heroAbilityLevel } from "@/domain/hero-abilities";
 import { abilityAtLevel } from "./ability-levels";
 import { abilityWithTalents } from "./ability-talents";
 import { abilityWithUpgrades, type HeroUpgrades } from "./ability-upgrades";
-import { supportsHeroModifiers } from "@/domain/attribute-rules";
+import { supportsValueEffects } from "@/domain/attribute-rules";
 import type { TooltipAbility } from "./dota";
 
 // Reviewed permanent self bonuses. Active buffs, stacks, targets and facets
 // require combat state and must never be inferred from a parameter's label.
-const effects: Record<
+export const passiveEffects: Record<
   string,
   Record<string, Omit<HeroStatModifier, "amount">>
 > = {
+  rubick_arcane_supremacy: {
+    cast_range: { kind: "flat", stat: "castRangeBonus" },
+    spell_amp: { kind: "flat", stat: "spellAmplification" },
+  },
   antimage_counterspell: {
     magic_resistance: { kind: "resistance", stat: "magicResistance" },
   },
@@ -29,19 +33,20 @@ const effects: Record<
 export function projectHeroAbilityStats(
   abilities: readonly TooltipAbility[],
   rules: readonly HeroAbilityRule[],
-  build: HeroAbilityBuildState,
+  build: Pick<HeroAbilityBuildState, "abilityLevels" | "selectedTalents">,
   upgrades: HeroUpgrades,
   sourceCommit: string | null,
 ) {
   const modifiers: HeroStatModifier[] = [];
+  const sources: import("@/domain/hero-inventory").InventoryStatSource[] = [];
   const applied: string[] = [];
   const unsupported: string[] = [];
   for (const source of abilities) {
     const rule = rules.find((r) => r.id === source.internal_name);
     const level = rule ? heroAbilityLevel(build, rule, rules, upgrades) : 0;
     if (!level) continue;
-    const fields = effects[source.internal_name];
-    if (!fields || !supportsHeroModifiers(sourceCommit)) {
+    const fields = passiveEffects[source.internal_name];
+    if (!fields || !supportsValueEffects(sourceCommit)) {
       if (source.is_passive || fields) unsupported.push(source.internal_name);
       continue;
     }
@@ -49,6 +54,7 @@ export function projectHeroAbilityStats(
       abilityWithUpgrades(abilityAtLevel(source, level), upgrades).ability,
       build.selectedTalents,
     ).ability;
+    const start = modifiers.length;
     let complete = true;
     for (const [key, effect] of Object.entries(fields)) {
       const row = ability.values.find((v) => v.value_key === key);
@@ -63,7 +69,13 @@ export function projectHeroAbilityStats(
       }
       modifiers.push({ ...effect, amount } as HeroStatModifier);
     }
+    if (modifiers.length > start)
+      sources.push({
+        id: "ability:" + source.internal_name,
+        name: source.display_name || source.internal_name,
+        modifiers: modifiers.slice(start),
+      });
     (complete ? applied : unsupported).push(source.internal_name);
   }
-  return { modifiers, applied, unsupported };
+  return { modifiers, applied, unsupported, sources };
 }

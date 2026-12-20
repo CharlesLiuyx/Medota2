@@ -1,4 +1,4 @@
-import { readMapPackage } from "@/server/map/store";
+import { readMapPackage } from "@/server/map/collection";
 import { readVisionScene } from "@/server/map/vision";
 import { VISION_SCENE_FORMAT } from "@/domain/map/vision";
 export const dynamic = "force-dynamic";

@@ -6,6 +6,7 @@ import { Message, useTranslations } from "@/i18n/provider";
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import type { WorkbenchStatus } from "@/development/protocol";
 export function DevelopmentWorkbench() {
   const t = useTranslations();
@@ -13,6 +14,7 @@ export function DevelopmentWorkbench() {
   const [status, setStatus] = useState<WorkbenchStatus | null>(null);
   const [error, setError] = useState("");
   const previous = useRef<string | null>(null);
+  const panel = useRef<HTMLDetailsElement>(null);
   const router = useRouter();
   useEffect(() => {
     let stopped = false;
@@ -82,7 +84,7 @@ export function DevelopmentWorkbench() {
       aria-label={t("共享开发工作台")}
       data-sample-state={status?.sample ?? "connecting"}
     >
-      <details>
+      <details ref={panel}>
         <summary>
           <strong>{t("共享开发")}</strong> ·{" "}
           {status?.dataSource === "local-review"
@@ -108,7 +110,15 @@ export function DevelopmentWorkbench() {
             </p>
           ))}
           <div className="development-workbench-actions">
-            <a href="/dev/database">{t("查看数据库与同步状态")}</a>
+            <Link
+              href="/dev/database"
+              prefetch={false}
+              onNavigate={() => {
+                if (panel.current) panel.current.open = false;
+              }}
+            >
+              {t("查看数据库与同步状态")}
+            </Link>
             <button type="button" onClick={() => void command("rerun")}>
               {t("重算样例")}
             </button>

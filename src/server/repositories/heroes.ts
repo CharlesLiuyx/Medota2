@@ -9,9 +9,8 @@ import {
   type CatalogSlice,
 } from "@/domain/catalog-stream";
 import { PRIMARY_ATTRIBUTES, type PrimaryAttribute } from "@/domain/heroes";
-import { getWebDatabase } from "@/server/db/client";
-import { assertSchemaCurrent } from "@/server/db/migrations";
-import type { VerifiedDatabase } from "@/server/environment/contract";
+import { MAX_VIEWPORT_ITEMS } from "@/domain/viewport-assets";
+import { getCatalogDatabase } from "./catalog-database";
 import {
   assertListCursorMatches,
   createListFilterIdentity,
@@ -154,58 +153,40 @@ export interface HeroDetail {
 
 type ReferenceDiffRow = NonNullable<HeroDetail["comparison"]>["diffs"][number];
 
-let schemaPromise: Promise<string> | undefined;
-
-async function ensureReady(): Promise<VerifiedDatabase> {
-  const database = await getWebDatabase();
-  schemaPromise ??= assertSchemaCurrent(database);
-  await schemaPromise;
-  return database;
-}
-
 export async function getHeroOverview(
   filters: HeroFilters | null,
   datasetVersionId?: string,
 ): Promise<HeroOverview> {
-  await ensureReady();
+  await getCatalogDatabase();
   const meta = await getCatalogMeta(datasetVersionId);
-  const latestFailure = await getLatestFailure(
-    meta?.availableAt ?? null,
-    meta?.datasetVersionId ?? null,
-  );
-  if (!meta) {
-    return {
-      meta,
-      slice: null,
-      heroes: [],
-      total: 0,
-      groupCounts: emptyHeroGroupCounts(),
-      latestFailure,
-    };
-  }
-  if (!filters) {
-    const slice = emptyHeroSlice(meta);
-    return {
-      meta,
-      slice,
-      heroes: [],
-      total: 0,
-      groupCounts: emptyHeroGroupCounts(),
-      latestFailure,
-    };
-  }
-  const slice = await getHeroCatalogSlice(filters, {
-    catalogDatasetVersionId: meta.datasetVersionId,
-    assetDatasetVersionId: meta.assetDatasetVersionId,
-  });
+  // A desktop grid can show more than two cursor pages at once. Send a
+  // bounded roster with the page, keeping the cursor API and larger releases
+  // paged. The client still mounts chunks based on the actual viewport.
+  const [latestFailure, slice] = await Promise.all([
+    getLatestFailure(meta?.availableAt ?? null, meta?.datasetVersionId ?? null),
+    !meta
+      ? null
+      : !filters
+        ? emptyHeroSlice(meta)
+        : readHeroCatalogSlice(
+            filters,
+            {
+              catalogDatasetVersionId: meta.datasetVersionId,
+              assetDatasetVersionId: meta.assetDatasetVersionId,
+            },
+            meta.totalHeroes <= MAX_VIEWPORT_ITEMS
+              ? MAX_VIEWPORT_ITEMS
+              : CATALOG_SLICE_LIMIT,
+          ),
+  ]);
   return {
     meta,
     slice,
-    heroes: slice.items,
-    total: slice.total ?? 0,
+    heroes: slice?.items ?? [],
+    total: slice?.total ?? 0,
     groupCounts: {
       ...emptyHeroGroupCounts(),
-      ...(slice.groupCounts ?? {}),
+      ...(slice?.groupCounts ?? {}),
     },
     latestFailure,
   };
@@ -234,7 +215,7 @@ async function readHeroCatalogSlice(
   request: ListSliceRequest,
   limit: number,
 ): Promise<CatalogSlice<HeroCardRow>> {
-  const database = await ensureReady();
+  const database = await getCatalogDatabase();
   const resolved = await resolveHeroSliceRequest(filters, request);
   const matches = filters.q
     ? await searchCatalogHeroes(resolved.catalogDatasetVersionId, filters.q)
@@ -551,7 +532,7 @@ export const getHeroProfile = cache(async function getHeroProfile(
   slug: string,
   datasetVersionId?: string,
 ): Promise<HeroProfile | null> {
-  const database = await ensureReady();
+  const database = await getCatalogDatabase();
   const meta = await getCatalogMeta(datasetVersionId);
   if (!meta) return null;
   const result = await database.query<Omit<HeroProfile, "meta">>(
@@ -572,7 +553,7 @@ export async function getHeroBySlug(
   slug: string,
   datasetVersionId?: string,
 ): Promise<HeroDetail | null> {
-  const pool = await ensureReady();
+  const pool = await getCatalogDatabase();
   const meta = await getCatalogMeta(datasetVersionId);
   if (!meta) return null;
   const heroResult = await pool.query<HeroDetail["hero"]>(
@@ -673,7 +654,7 @@ export const getActiveCatalogMeta = () => getCatalogMeta();
 export const getCatalogMeta = cache(async function getCatalogMeta(
   datasetVersionId?: string,
 ): Promise<ActiveDatasetMeta | null> {
-  const database = await ensureReady();
+  const database = await getCatalogDatabase();
   const result = await database.query<{
     dataset_version_id: string;
     asset_dataset_version_id: string;
@@ -734,26 +715,34 @@ export const getCatalogMeta = cache(async function getCatalogMeta(
 export async function assertCatalogDatasetPairAvailable(
   catalogDatasetVersionId: string,
   assetDatasetVersionId: string,
-): Promise<void> {
-  const database = await ensureReady();
-  const result = await database.query<{ available: boolean }>(
-    `${visibleCatalogs(database.identity.environment)} SELECT EXISTS (
-       SELECT 1
+) {
+  const database = await getCatalogDatabase();
+  const result = await database.query<{
+    source_commit: string;
+    client_version: string;
+  }>(
+    `${visibleCatalogs(database.identity.environment)} SELECT source.source_commit,source.client_version
        FROM visible_catalogs catalog
+       JOIN source_snapshots source ON source.id=catalog.source_snapshot_id
        JOIN asset_dataset_versions assets
          ON assets.catalog_dataset_version_id = catalog.id
-       WHERE catalog.id = $1 AND assets.id = $2
-     ) AS available`,
+       WHERE catalog.id = $1 AND assets.id = $2`,
     [catalogDatasetVersionId, assetDatasetVersionId],
   );
-  if (!result.rows[0]?.available) throw new ListDatasetUnavailableError();
+  const row = result.rows[0];
+  if (!row) throw new ListDatasetUnavailableError();
+  return {
+    datasetVersionId: catalogDatasetVersionId,
+    sourceCommit: row.source_commit,
+    clientVersion: row.client_version,
+  };
 }
 
 async function getLatestFailure(
   availableAt: Date | null,
   catalogId: string | null,
 ): Promise<LatestImportFailure | null> {
-  const database = await ensureReady();
+  const database = await getCatalogDatabase();
   const result = await database.query<{
     stage: string;
     error_summary: string | null;
@@ -778,7 +767,7 @@ async function getLatestFailure(
 }
 
 export async function getHeroChoices(dataset: string) {
-  const database = await ensureReady();
+  const database = await getCatalogDatabase();
   const result = await database.query<{
     slug: string;
     zhName: string;
@@ -793,7 +782,7 @@ export async function getHeroChoices(dataset: string) {
 /** Same immutable Catalog as the detail page; only fields used by the panel. */
 export const getHeroRankingRows = cache(
   async (dataset: string, locale: string): Promise<HeroStatRow[]> => {
-    const database = await ensureReady();
+    const database = await getCatalogDatabase();
     const fields = HERO_STATS_FIELDS;
     const result = await database.query<HeroStatRow>(
       `SELECT ${fields.map((field) => `h.${field}`).join(", ")}, COALESCE(l.display_name, h.internal_name) AS name

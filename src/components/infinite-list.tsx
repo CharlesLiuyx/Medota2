@@ -1,6 +1,7 @@
 "use client";
 import { useTranslations } from "@/i18n/provider";
 import type { Translator } from "@/i18n/messages";
+import { trackCatalogRead } from "@/browser/resources";
 
 import {
   memo,
@@ -29,6 +30,8 @@ export interface RemoteCursorListSource<T> {
   endpoint: string;
   initialSlice: ListSlice<T>;
   identity?: string;
+  /** A full copy is filling the same window. Keep online reads near the viewport. */
+  preferReplica?: boolean;
 }
 
 export interface LocalArrayListSource<T> {
@@ -37,6 +40,8 @@ export interface LocalArrayListSource<T> {
   chunkSize?: number;
   initialChunkIndex?: number;
   identity?: string;
+  /** Same query and order, with new cell values or a longer local result. */
+  windowIdentity?: string;
 }
 
 export type InfiniteListSource<T> =
@@ -74,6 +79,9 @@ export interface InfiniteListDirectionStatus {
 }
 
 interface InfiniteListState<T> {
+  identity: string;
+  windowIdentity?: string;
+  generation: number;
   chunks: InfiniteListChunk<T>[];
   previousCursor: string | null;
   nextCursor: string | null;
@@ -87,6 +95,7 @@ interface InfiniteListState<T> {
 interface ScrollAnchor {
   chunkId: string;
   top: number;
+  scrollTop: number;
 }
 
 interface InFlightRequest {
@@ -125,6 +134,8 @@ export interface UseInfiniteListResult<T> {
   topSentinelRef: (node: HTMLElement | null) => void;
   bottomSentinelRef: (node: HTMLElement | null) => void;
   chunkRef: (chunkId: string, node: HTMLElement | null) => void;
+  /** A local block can also fill its offscreen rows over several frames. */
+  pauseOffscreenAppend: () => boolean;
   retryBefore: () => void;
   retryAfter: () => void;
 }
@@ -186,6 +197,8 @@ export function useInfiniteList<T>({
   }, [getKey, messages, onStale, source]);
 
   const generationRef = useRef(0);
+  const editing = useRef(false);
+  const deferredAppend = useRef(false);
   const staleResetStartedRef = useRef(false);
   const sequenceRef = useRef(0);
   const sourceIdentity = getSourceIdentity(source, getKey);
@@ -199,8 +212,16 @@ export function useInfiniteList<T>({
     after: InFlightRequest | null;
   }>({ before: null, after: null });
   const rootElementRef = useRef<HTMLElement | null>(null);
+  const scrollRootRef = useRef<HTMLElement | null>(null);
   const topSentinelElementRef = useRef<HTMLElement | null>(null);
   const bottomSentinelElementRef = useRef<HTMLElement | null>(null);
+  const pauseOffscreenAppend = useCallback(
+    () =>
+      editing.current &&
+      (bottomSentinelElementRef.current?.getBoundingClientRect().top ?? 0) >=
+        listViewport(scrollRootRef.current).bottom,
+    [],
+  );
   const chunkElementsRef = useRef(new Map<string, HTMLElement>());
   const intersectionObserverRef = useRef<IntersectionObserver | null>(null);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
@@ -218,9 +239,22 @@ export function useInfiniteList<T>({
     };
   }, []);
 
-  const [state, setState] = useState<InfiniteListState<T>>(() =>
-    createInitialState(source, 0),
+  const [currentState, setState] = useState<InfiniteListState<T>>(() =>
+    createInitialState(source, sourceIdentity, 0, getKey),
   );
+  // A new filter must never render old chunks with the new columns. Switch
+  // the render snapshot now, leaving observer/request cleanup to commit.
+  const state =
+    currentState.identity === sourceIdentity
+      ? currentState
+      : createInitialState(
+          source,
+          sourceIdentity,
+          currentState.generation + 1,
+          getKey,
+          currentState,
+        );
+  if (state !== currentState) setState(state);
   const stateRef = useRef(state);
 
   const commit = useCallback(
@@ -250,10 +284,8 @@ export function useInfiniteList<T>({
     staleResetStartedRef.current = false;
     boundaryIntersectingRef.current = { before: false, after: false };
     pendingAnchorRef.current = null;
-    const next = createInitialState(sourceRef.current, generationRef.current);
-    stateRef.current = next;
-    setState(next);
-  }, [abortRequests, sourceIdentity]);
+    stateRef.current = state;
+  }, [abortRequests, sourceIdentity, state]);
 
   useEffect(
     () => () => {
@@ -269,37 +301,33 @@ export function useInfiniteList<T>({
   const captureAnchor = useCallback((): ScrollAnchor | null => {
     const root = rootElementRef.current;
     if (!root) return null;
-    const viewportHeight = window.innerHeight;
+    const scrollRoot = scrollRootRef.current;
+    const viewport = listViewport(scrollRoot);
     const elements = root.querySelectorAll<HTMLElement>(
       "[data-infinite-chunk-id]",
     );
-    let closest: { element: HTMLElement; distance: number } | null = null;
-
+    // A second table below the fold moves when the first table grows. It
+    // cannot anchor the viewport to a row the reader has never seen.
     for (const element of elements) {
       const rect = element.getBoundingClientRect();
-      if (rect.bottom > 0 && rect.top < viewportHeight) {
+      if (rect.bottom > viewport.top && rect.top < viewport.bottom) {
         return {
           chunkId: element.dataset.infiniteChunkId ?? "",
-          top: rect.top,
+          top: rect.top - viewport.top,
+          scrollTop: scrollRoot?.scrollTop ?? window.scrollY,
         };
       }
-      const distance = Math.min(Math.abs(rect.top), Math.abs(rect.bottom));
-      if (!closest || distance < closest.distance)
-        closest = { element, distance };
     }
-
-    return closest
-      ? {
-          chunkId: closest.element.dataset.infiniteChunkId ?? "",
-          top: closest.element.getBoundingClientRect().top,
-        }
-      : null;
+    return null;
   }, []);
 
   const restoreAnchor = useCallback(() => {
     const anchor = pendingAnchorRef.current;
     pendingAnchorRef.current = null;
     if (!anchor || !rootElementRef.current) return;
+    const scrollRoot = scrollRootRef.current;
+    // A transition may commit after a subsequent scroll or native anchoring.
+    if ((scrollRoot?.scrollTop ?? window.scrollY) !== anchor.scrollTop) return;
 
     const elements = rootElementRef.current.querySelectorAll<HTMLElement>(
       "[data-infinite-chunk-id]",
@@ -308,8 +336,11 @@ export function useInfiniteList<T>({
       (candidate) => candidate.dataset.infiniteChunkId === anchor.chunkId,
     );
     if (!element) return;
-    const delta = element.getBoundingClientRect().top - anchor.top;
-    if (Math.abs(delta) > 0.5) window.scrollBy(0, delta);
+    const delta =
+      element.getBoundingClientRect().top -
+      listViewport(scrollRoot).top -
+      anchor.top;
+    if (Math.abs(delta) > 0.5) (scrollRoot ?? window).scrollBy(0, delta);
   }, []);
 
   const loadDirectionRef = useRef<(direction: ListLoadDirection) => void>(
@@ -331,10 +362,22 @@ export function useInfiniteList<T>({
           ? topSentinelElementRef.current
           : bottomSentinelElementRef.current;
       const rect = boundary?.getBoundingClientRect();
+      const viewport = listViewport(scrollRootRef.current);
       const background =
-        sourceRef.current.kind === "local" &&
+        rect && (rect.top >= viewport.bottom || rect.bottom <= viewport.top);
+      // A transition per frame can keep adding rows from an old filter while
+      // the new URL is being applied. Only pause work outside the viewport.
+      const list = sourceRef.current;
+      const covered =
+        list.kind === "remote" &&
+        list.preferReplica &&
         rect &&
-        (rect.top >= window.innerHeight || rect.bottom <= 0);
+        (rect.top > viewport.bottom + window.innerHeight ||
+          rect.bottom < viewport.top - window.innerHeight);
+      if (covered || (background && editing.current)) {
+        deferredAppend.current = true;
+        return;
+      }
       const publish = (
         update: (value: InfiniteListState<T>) => InfiniteListState<T>,
       ) => {
@@ -346,18 +389,19 @@ export function useInfiniteList<T>({
       const generation = generationRef.current;
       const controller = new AbortController();
       inFlightRef.current[direction] = { controller, cursor, generation };
-      publish((value) => ({
-        ...value,
-        [direction]: { loading: true, error: null },
-      }));
+      // Local slices resolve in the same task. Only a remote read can leave
+      // the user waiting for the next block.
+      if (list.kind === "remote")
+        publish((value) => ({
+          ...value,
+          [direction]: { loading: true, error: null },
+        }));
 
       try {
-        const slice = await loadSlice(
-          sourceRef.current,
-          direction,
-          cursor,
-          controller.signal,
-        );
+        const pending = loadSlice(list, direction, cursor, controller.signal);
+        const slice = await (list.kind === "remote"
+          ? trackCatalogRead(pending)
+          : pending);
         if (generation !== generationRef.current || controller.signal.aborted) {
           return;
         }
@@ -565,13 +609,13 @@ export function useInfiniteList<T>({
 
   const runGeometryCheck = useCallback(() => {
     fallbackFrameRef.current = null;
-    const viewportHeight = window.innerHeight;
+    const viewport = listViewport(scrollRootRef.current);
     const top = topSentinelElementRef.current;
     const bottom = bottomSentinelElementRef.current;
     if (top) {
       const intersects = isWithinPrefetchBand(
         top.getBoundingClientRect(),
-        viewportHeight,
+        viewport,
       );
       boundaryIntersectingRef.current.before = intersects;
       if (intersects) loadDirectionRef.current("before");
@@ -579,7 +623,7 @@ export function useInfiniteList<T>({
     if (bottom) {
       const intersects = isWithinPrefetchBand(
         bottom.getBoundingClientRect(),
-        viewportHeight,
+        viewport,
       );
       boundaryIntersectingRef.current.after = intersects;
       if (intersects) loadDirectionRef.current("after");
@@ -591,7 +635,7 @@ export function useInfiniteList<T>({
       ) {
         updateMeasuredHeight(chunkId, rect.height);
       }
-      setChunkRendered(chunkId, isWithinPrefetchBand(rect, viewportHeight));
+      setChunkRendered(chunkId, isWithinPrefetchBand(rect, viewport));
     }
   }, [setChunkRendered, updateMeasuredHeight]);
 
@@ -600,11 +644,53 @@ export function useInfiniteList<T>({
     fallbackFrameRef.current = window.requestAnimationFrame(runGeometryCheck);
   }, [runGeometryCheck]);
 
+  const preferReplica = source.kind === "remote" && source.preferReplica;
+  useEffect(() => {
+    // A failed or delayed copy may leave the sentinel inside the same
+    // observer margin. Retry without needing another scroll event.
+    if (!preferReplica && deferredAppend.current) scheduleGeometryCheck();
+  }, [preferReplica, scheduleGeometryCheck]);
+
   const isEmpty =
     state.total === 0 ||
     (state.chunks.length === 0 &&
       state.previousCursor === null &&
       state.nextCursor === null);
+
+  useEffect(() => {
+    if (isEmpty || paused) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const resume = () => {
+      editing.current = false;
+      if (deferredAppend.current) scheduleGeometryCheck();
+      deferredAppend.current = false;
+    };
+    const edit = () => {
+      editing.current = true;
+      clearTimeout(timer);
+      timer = setTimeout(resume, 120);
+    };
+    const scroll = () => {
+      if (deferredAppend.current) scheduleGeometryCheck();
+    };
+    document.addEventListener("input", edit, true);
+    document.addEventListener("pointerdown", edit, true);
+    document.addEventListener("keydown", edit, true);
+    // Assistive activation can dispatch a click without a pointer or key event.
+    document.addEventListener("click", edit, true);
+    const scrollTarget = scrollRootRef.current ?? window;
+    scrollTarget.addEventListener("scroll", scroll, { passive: true });
+    return () => {
+      document.removeEventListener("input", edit, true);
+      document.removeEventListener("pointerdown", edit, true);
+      document.removeEventListener("keydown", edit, true);
+      document.removeEventListener("click", edit, true);
+      scrollTarget.removeEventListener("scroll", scroll);
+      clearTimeout(timer);
+      editing.current = false;
+      deferredAppend.current = false;
+    };
+  }, [isEmpty, paused, scheduleGeometryCheck, source.kind]);
 
   useEffect(() => {
     if (isEmpty || paused) return;
@@ -617,7 +703,8 @@ export function useInfiniteList<T>({
         observer?.disconnect();
         boundaryIntersectingRef.current = { before: false, after: false };
         observer = new window.IntersectionObserver(handleIntersectionEntries, {
-          root: null,
+          // The document observer's margins are clipped by a scrolling popup.
+          root: scrollRootRef.current,
           rootMargin: infiniteListPrefetchRootMargin(window.innerHeight),
           threshold: 0,
         });
@@ -652,11 +739,14 @@ export function useInfiniteList<T>({
       };
     }
 
-    window.addEventListener("scroll", scheduleGeometryCheck, { passive: true });
+    const scrollTarget = scrollRootRef.current ?? window;
+    scrollTarget.addEventListener("scroll", scheduleGeometryCheck, {
+      passive: true,
+    });
     window.addEventListener("resize", scheduleGeometryCheck);
     scheduleGeometryCheck();
     return () => {
-      window.removeEventListener("scroll", scheduleGeometryCheck);
+      scrollTarget.removeEventListener("scroll", scheduleGeometryCheck);
       window.removeEventListener("resize", scheduleGeometryCheck);
       if (fallbackFrameRef.current !== null) {
         window.cancelAnimationFrame(fallbackFrameRef.current);
@@ -729,7 +819,7 @@ export function useInfiniteList<T>({
           element &&
           isWithinPrefetchBand(
             element.getBoundingClientRect(),
-            window.innerHeight,
+            listViewport(scrollRootRef.current),
           )
         ) {
           loadDirectionRef.current(direction);
@@ -742,6 +832,8 @@ export function useInfiniteList<T>({
 
   const rootRef = useCallback((node: HTMLElement | null) => {
     rootElementRef.current = node;
+    scrollRootRef.current =
+      node?.closest<HTMLElement>("[data-infinite-scroll-root]") ?? null;
   }, []);
   const topSentinelRef = useCallback((node: HTMLElement | null) => {
     const previous = topSentinelElementRef.current;
@@ -790,6 +882,7 @@ export function useInfiniteList<T>({
     topSentinelRef,
     bottomSentinelRef,
     chunkRef,
+    pauseOffscreenAppend,
     retryBefore: () => loadDirectionRef.current("before"),
     retryAfter: () => loadDirectionRef.current("after"),
   };
@@ -1011,10 +1104,16 @@ function BoundaryStatus({
 
 function createInitialState<T>(
   source: InfiniteListSource<T>,
+  identity: string,
   generation: number,
+  getKey: (item: T) => StableKey,
+  previous?: InfiniteListState<T>,
 ): InfiniteListState<T> {
   const slice = getInitialSlice(source);
-  return {
+  const state: InfiniteListState<T> = {
+    identity,
+    windowIdentity: source.kind === "local" ? source.windowIdentity : undefined,
+    generation,
     chunks: slice.items.length
       ? [
           {
@@ -1032,6 +1131,37 @@ function createInitialState<T>(
     after: IDLE_DIRECTION,
     liveMessage: "",
     revision: 0,
+  };
+  // Only keep the mounted range of a verified prefix. Replace every item
+  // with its fresh projection and derive the continuation from the new list.
+  if (
+    source.kind !== "local" ||
+    !source.windowIdentity ||
+    previous?.windowIdentity !== source.windowIdentity ||
+    source.initialChunkIndex ||
+    previous.previousCursor !== null ||
+    !previous.chunks.length
+  )
+    return state;
+  const size = normalizeChunkSize(source.chunkSize);
+  const chunks: InfiniteListChunk<T>[] = [];
+  for (const old of previous.chunks) {
+    const start = chunks.length * size;
+    const items = source.items.slice(start, start + size);
+    if (
+      items.length !== old.items.length ||
+      items.some((item, index) => getKey(item) !== getKey(old.items[index]))
+    )
+      return state;
+    chunks.push({ ...old, items });
+  }
+  return {
+    ...state,
+    chunks,
+    nextCursor:
+      chunks.length * size < source.items.length
+        ? makeLocalCursor(chunks.length)
+        : null,
   };
 }
 
@@ -1093,6 +1223,19 @@ async function loadSlice<T>(
   if (!isListSlice(body))
     throw new Error("The server returned an invalid slice.");
   return body as ListSlice<T>;
+}
+
+/** A terminal first page can be sorted before the replica finishes restoring. */
+export function isCompleteCatalogSlice<T>(
+  slice: ListSlice<T>,
+  getKey: (item: T) => StableKey,
+) {
+  return (
+    slice.previousCursor === null &&
+    slice.nextCursor === null &&
+    slice.total === slice.items.length &&
+    new Set(slice.items.map(getKey)).size === slice.total
+  );
 }
 
 /** Materialize a pinned result for whole-result operations such as table sorting. */
@@ -1247,9 +1390,20 @@ function findNonEmptyChunk<T>(
   return undefined;
 }
 
-function isWithinPrefetchBand(rect: DOMRect, viewportHeight: number): boolean {
-  const { before, after } = infiniteListPrefetchMargins(viewportHeight);
-  return rect.bottom >= -before && rect.top <= viewportHeight + after;
+function listViewport(root: HTMLElement | null) {
+  return (
+    root?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight }
+  );
+}
+
+function isWithinPrefetchBand(
+  rect: DOMRect,
+  viewport: Pick<DOMRect, "top" | "bottom">,
+): boolean {
+  const { before, after } = infiniteListPrefetchMargins(window.innerHeight);
+  return (
+    rect.bottom >= viewport.top - before && rect.top <= viewport.bottom + after
+  );
 }
 
 function isListSlice(value: unknown): value is ListSlice<unknown> {

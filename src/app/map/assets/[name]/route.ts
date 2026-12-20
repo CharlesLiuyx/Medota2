@@ -1,4 +1,5 @@
-import { readMapImage } from "@/server/map/store";
+import { readMapImage } from "@/server/map/collection";
+import { fitMapOverview, overviewSize } from "@/server/map/overview";
 export const runtime = "nodejs";
 export async function GET(
   request: Request,
@@ -9,12 +10,21 @@ export async function GET(
     return new Response(null, { status: 404 });
   try {
     const query = new URL(request.url).searchParams;
-    const asset = await readMapImage(
+    const size = query.get("size");
+    if (
+      size !== null &&
+      (name !== "overview.webp" ||
+        size !== String(overviewSize) ||
+        query.getAll("size").length !== 1)
+    )
+      return new Response(null, { status: 404 });
+    const original = await readMapImage(
       query.get("version") ?? undefined,
       name,
       query.get("v"),
     );
-    if (!asset) return new Response(null, { status: 404 });
+    if (!original) return new Response(null, { status: 404 });
+    const asset = size ? await fitMapOverview(original) : original;
     const headers = {
       "Content-Type": "image/webp",
       "Cache-Control": "private, max-age=31536000, immutable",

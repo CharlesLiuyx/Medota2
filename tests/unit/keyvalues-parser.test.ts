@@ -18,6 +18,20 @@ describe("KeyValues parser", () => {
     expect(objectEntries(root, "same")).toHaveLength(2);
   });
 
+  it("keeps literal line breaks, unknown escapes and the next key's line", () => {
+    const parsed = parseKeyValues(
+      '"名" "首行\n次行\\n下一行 \\t \\r \\"\\\\\\q" // comment\n"名" "重复"',
+    );
+    expect(parsed.entries).toEqual([
+      { key: "名", value: '首行\n次行\n下一行 \t \r "\\\\q', line: 1 },
+      { key: "名", value: "重复", line: 3 },
+    ]);
+    for (const tail of ["no end", "trailing\\", 'escaped\\"', "lines\nhere"])
+      expect(() => parseKeyValues('\nkey "' + tail)).toThrow(
+        "Unterminated quoted string at line 2",
+      );
+  });
+
   it("rejects malformed nesting", () => {
     expect(() => parseKeyValues('"root" { "key" "value"')).toThrow(
       "Missing closing brace",

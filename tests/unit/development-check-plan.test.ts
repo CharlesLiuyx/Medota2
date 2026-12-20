@@ -36,6 +36,209 @@ describe("checks selected by risk", () => {
     );
   });
 
+  it("checks navigation, input and cold read projections through their consumers", () => {
+    expect(task(createPlan(["src/browser/resources.ts"]), "unit").args).toEqual(
+      ["test"],
+    );
+    expect(
+      task(createPlan(["src/server/map/package-icons.ts"]), "unit").args,
+    ).toEqual(["test"]);
+    expect(
+      task(createPlan(["src/server/map/collection.ts"]), "unit").args,
+    ).toEqual(["test"]);
+    for (const [path, test] of [
+      ["src/components/tab-preload.tsx", "resource-loading.test.tsx"],
+      ["src/components/live-catalog.tsx", "infinite-list.test.tsx"],
+      ["src/components/infinite-ability-catalog.tsx", "infinite-list.test.tsx"],
+      ["src/components/catalog-search.tsx", "resource-loading.test.tsx"],
+      [
+        "src/components/catalog-table-column-settings.tsx",
+        "catalog-search.test.ts",
+      ],
+      ["src/components/entity-catalog-table.tsx", "grouped-table.test.tsx"],
+      ["src/components/entity-catalog-table.tsx", "resource-loading.test.tsx"],
+      [
+        "src/components/entity-catalog-table.tsx",
+        "catalog-table-source.test.ts",
+      ],
+      ["src/domain/ability-purpose/ratings.ts", "ability-ratings.test.ts"],
+      ["src/domain/ability-purpose/output.ts", "ability-output.test.ts"],
+      ["src/components/ability-impact.tsx", "ability-impact.test.ts"],
+      ["src/domain/ability-purpose/impact.ts", "ability-impact.test.ts"],
+      [
+        "src/server/services/ability-scenarios/impact/common.ts",
+        "ability-impact.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/impact/disable.ts",
+        "ability-impact.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/impact/empower.ts",
+        "ability-impact.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/impact/forces.ts",
+        "ability-impact.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/impact/growth.ts",
+        "ability-impact.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/impact/index.ts",
+        "ability-impact.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/impact/intel.ts",
+        "ability-impact.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/impact/mobility.ts",
+        "ability-impact.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/impact/protect.ts",
+        "ability-impact.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/output.ts",
+        "ability-output.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/output-delivery.ts",
+        "ability-output.test.ts",
+      ],
+      ["src/domain/ability-purpose/benchmark.ts", "ability-scenarios.test.ts"],
+      [
+        "src/server/services/ability-scenarios/formula.ts",
+        "ability-scenarios.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/source.ts",
+        "ability-scenarios.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/mitigation.ts",
+        "ability-dps.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/damage.ts",
+        "ability-scenarios.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/index.ts",
+        "ability-scenarios.test.ts",
+      ],
+      [
+        "src/server/services/ability-scenarios/effects.ts",
+        "ability-scenarios.test.ts",
+      ],
+      ["src/components/ability-rating.tsx", "ability-ratings.test.ts"],
+      ["src/server/services/ability-damage.ts", "ability-ratings.test.ts"],
+      [
+        "src/server/services/ability-rating-parameters.ts",
+        "ability-ratings.test.ts",
+      ],
+      [
+        "src/server/services/ability-table-ratings.ts",
+        "ability-ratings.test.ts",
+      ],
+      [
+        "src/presentation/ability-table-columns.ts",
+        "ability-table-columns.test.ts",
+      ],
+      [
+        "src/server/services/ability-table-values.ts",
+        "ability-table-columns.test.ts",
+      ],
+      [
+        "src/app/api/catalog/table-attributes/route.ts",
+        "resource-loading.test.tsx",
+      ],
+      ["src/components/hero-section-nav.tsx", "hero-levels.test.tsx"],
+      ["src/components/hero-detail-controls.ts", "hero-levels.test.tsx"],
+      ["src/components/hero-detail-controls.ts", "resource-loading.test.tsx"],
+      ["src/components/shadowraze-card.tsx", "shadowraze-card.test.tsx"],
+      ["src/components/hero-inventory.tsx", "hero-levels.test.tsx"],
+      [
+        "src/app/api/catalog/hero-inventory/route.ts",
+        "hero-inventory-resource.test.ts",
+      ],
+      ["src/server/services/releases.ts", "catalog-database.test.ts"],
+      ["src/components/catalog-image.tsx", "viewport-assets.test.ts"],
+      ["src/components/use-page-resource.ts", "hero-levels.test.tsx"],
+      ["src/components/use-page-resource.ts", "resource-loading.test.tsx"],
+      [
+        "src/components/use-catalog-table-attributes.ts",
+        "resource-loading.test.tsx",
+      ],
+      ["src/components/owner-attribute-list.tsx", "resource-loading.test.tsx"],
+      ["src/app/api/attributes/owner/route.ts", "owner-attributes.test.ts"],
+      ["src/app/api/attributes/route.ts", "resource-loading.test.tsx"],
+      ["src/server/services/catalog-replica.ts", "catalog-replica.test.ts"],
+      ["src/app/attributes/load-snapshot.ts", "attributes.test.ts"],
+      ["src/app/changes/page.tsx", "changes-availability.test.tsx"],
+      ["src/server/services/release-changes.ts", "change-resources.test.ts"],
+      ["src/server/services/change-resources.ts", "change-resources.test.ts"],
+      [
+        "src/server/services/change-resources.ts",
+        "change-process-cache.test.ts",
+      ],
+      [
+        "src/server/services/entity-version-diff.ts",
+        "change-process-cache.test.ts",
+      ],
+      ["src/presentation/change-audit.ts", "change-resources.test.ts"],
+      ["src/components/changes-audit.tsx", "change-resources.test.ts"],
+      ["src/components/ui/hover-tooltip.tsx", "hover-tooltip.test.tsx"],
+      ["src/components/ui/hover-tooltip.tsx", "infinite-list.test.tsx"],
+      ["src/components/changes-audit.tsx", "infinite-list.test.tsx"],
+      [
+        "src/components/development-workbench.tsx",
+        "development-workbench.test.tsx",
+      ],
+      [
+        "src/app/api/releases/change-resource/route.ts",
+        "change-resources.test.ts",
+      ],
+      ["src/components/changes-results.tsx", "changes-availability.test.tsx"],
+      ["src/server/services/change-priority.ts", "change-priority.test.ts"],
+      ["src/server/services/entity-version-diff.ts", "change-priority.test.ts"],
+      ["src/app/changes/page.tsx", "change-priority.test.ts"],
+      ["src/components/map/raster-cache.ts", "map-versions.test.ts"],
+      ["src/app/api/catalog/viewport/route.ts", "map-versions.test.ts"],
+      ["src/importers/dota-vpk/source-cache.ts", "game-localization.test.ts"],
+      ["src/importers/dota-vpk/source-cache.ts", "item-source.test.ts"],
+      ["src/importers/dota-vpk/source-cache.ts", "unit-source.test.ts"],
+      ["src/importers/dota-vpk/item-snapshot.ts", "vpk-source-cache.test.ts"],
+      ["src/importers/dota-vpk/unit-snapshot.ts", "vpk-source-cache.test.ts"],
+      ["src/app/heroes/page.tsx", "hero-catalog-warmup.test.ts"],
+      [
+        "src/server/services/hero-catalog-warmup.ts",
+        "hero-catalog-warmup.test.ts",
+      ],
+      ["src/server/services/projection-size.ts", "entity-version-diff.test.ts"],
+      ["src/server/services/projection-size.ts", "change-priority.test.ts"],
+      ["src/server/services/release-changes.ts", "change-priority.test.ts"],
+      ["src/presentation/entity-changes.ts", "change-resources.test.ts"],
+      ["src/presentation/entity-changes.ts", "entity-changes.test.ts"],
+      [
+        "src/server/repositories/catalog-database.ts",
+        "catalog-database.test.ts",
+      ],
+      [
+        "src/importers/dota-vpk/gameplay-version.ts",
+        "gameplay-version.test.ts",
+      ],
+      ["src/development/warm-catalog.ts", "browser-warmup.test.ts"],
+    ]) {
+      expect(task(createPlan([path]), "unit").args, path).toContain(
+        "tests/unit/" + test,
+      );
+    }
+  });
+
   it("tests development tools through their own contracts", () => {
     for (const [path, test] of [
       ["scripts/development/sync.mjs", "development-sync"],
@@ -124,6 +327,20 @@ describe("checks selected by risk", () => {
     expect(
       task(createPlan(["tests/integration/deleted.test.ts"]), "database").args,
     ).toEqual(["test:integration"]);
+  });
+
+  it("checks skill grid height, navigation and windowing on both layouts", () => {
+    const { args } = task(
+      createPlan(["src/components/ability-card.tsx"], { extended: true }),
+      "e2e",
+    );
+    expect(args).toEqual(
+      expect.arrayContaining([
+        "--project=desktop-chromium",
+        "--project=mobile-chromium",
+        "tests/e2e/abilities.spec.ts",
+      ]),
+    );
   });
 
   it("reserves screenshots, journeys and performance measurements for explicit diagnosis", () => {

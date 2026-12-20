@@ -41,21 +41,23 @@ export function searchCatalogRows<T extends Named>(
   return [...exact, ...partial];
 }
 
-export function matchesColumn(
-  query: string,
-  option: { name: string; detail?: string; search?: string },
-) {
-  const text = normalizeSearch(
-    [option.name, option.detail, option.search].join(" "),
-  );
-  const short = text.replaceAll("每级", "");
-  return query
-    .trim()
-    .split(/\s+/u)
-    .every((raw) => {
-      const word = normalizeSearch(raw);
-      return text.includes(word) || short.includes(word);
-    });
+type SearchableColumn = { name: string; detail?: string; search?: string };
+
+/** A query is shared by the full column picker, including hidden attribute fields. */
+export function columnMatcher(query: string) {
+  const words = query.trim().split(/\s+/u).map(normalizeSearch).filter(Boolean);
+  return (option: SearchableColumn) => {
+    if (!words.length) return true;
+    const text = normalizeSearch(
+      [option.name, option.detail, option.search].join(" "),
+    );
+    const short = text.replaceAll("每级", "");
+    return words.every((word) => text.includes(word) || short.includes(word));
+  };
+}
+
+export function matchesColumn(query: string, option: SearchableColumn) {
+  return columnMatcher(query)(option);
 }
 
 /** Resolve only visible, unambiguous fields. Never treat missing stats as zero. */

@@ -7,7 +7,7 @@ import type {
 import type { Locale } from "@/i18n/locale";
 import { translate } from "@/i18n/messages";
 import { displayName, textValues, type TooltipAbility } from "./dota";
-import { supportsHeroModifiers } from "@/domain/attribute-rules";
+import { supportsValueEffects } from "@/domain/attribute-rules";
 
 // Identity selects semantics; the current Catalog value supplies the amount.
 // Never infer a value from an ID suffix (mp_regen_150 is actually 1.5).
@@ -30,6 +30,11 @@ const flatTargets: Record<string, FlatHeroStat[]> = {
   day_vision: ["dayVision"],
   night_vision: ["nightVision"],
   vision: ["dayVision", "nightVision"],
+  cast_range: ["castRangeBonus"],
+  spell_aoe: ["spellAreaBonus"],
+  mana_reduction: ["manaCostReduction"],
+  spell_lifesteal: ["spellLifesteal"],
+  lifesteal: ["lifesteal"],
 };
 
 export function adaptHeroTalents(
@@ -54,7 +59,7 @@ export function adaptHeroTalents(
         : null;
     let effects: HeroStatModifier[] = [];
     if (
-      supportsHeroModifiers(sourceCommit) &&
+      supportsValueEffects(sourceCommit) &&
       family &&
       amount !== null &&
       rows.length === 1 &&
@@ -65,6 +70,8 @@ export function adaptHeroTalents(
         stat,
         amount,
       }));
+      if (family === "evasion")
+        effects = [{ kind: "resistance", stat: "evasion", amount }];
       if (family === "magic_resistance")
         effects = [{ kind: "resistance", stat: "magicResistance", amount }];
       if (family === "movement_speed_percentage")

@@ -1,12 +1,20 @@
+import { DamageType } from "@/components/damage-type";
 import { notFound } from "next/navigation";
 import { getTranslations, getRequestGameLocale } from "@/i18n/server";
 import { resolvePageRelease } from "@/server/services/releases";
 import { MissingReleaseCoverage } from "@/components/release-navigation";
-import { getAttributeOverview } from "@/server/repositories/attributes";
+import { Suspense, type ReactNode } from "react";
+import { getCatalogMeta } from "@/server/repositories/heroes";
+import {
+  catalogAttributeEntries,
+  enumRelationCounts,
+} from "@/server/services/attribute-catalog";
+import { loadAttributeSnapshot } from "../load-snapshot";
 import { AttributeRelations } from "@/components/attribute-catalog";
 import { AttributeText } from "@/components/attribute-text";
 import { AttributeCalculator } from "@/components/attribute-calculator";
-import { attributeDefinition } from "@/domain/attributes";
+import type { AttributeEnumValue } from "@/domain/attribute-enums";
+import { attributeDefinition, type AttributeEntry } from "@/domain/attributes";
 import {
   attributeEvidence,
   attributeFormula,
@@ -38,13 +46,17 @@ export default async function AttributePage({
   );
   if (selected && !selected.catalogId)
     return <MissingReleaseCoverage kind={t("属性")} />;
-  const { meta, snapshot } = await getAttributeOverview(
-    selected?.catalogId ?? undefined,
-  );
-  if (!meta || !snapshot) return <MissingReleaseCoverage kind={t("属性")} />;
-  const entry = snapshot.entries.find((e) => e.id === id);
+  const meta = await getCatalogMeta(selected?.catalogId ?? undefined);
+  if (!meta) return <MissingReleaseCoverage kind={t("属性")} />;
+  const request = loadAttributeSnapshot(meta);
+  const definitions = catalogAttributeEntries(meta.sourceCommit, []);
+  const common = definitions.find((e) => e.id === id);
+  // Owner-specific parameters must be proven by their actual source records.
+  const resolved = common ? undefined : await request;
+  const entries = resolved?.entries ?? definitions;
+  const entry = common ?? entries.find((e) => e.id === id);
   if (!entry) {
-    if (snapshot.missing.length)
+    if (resolved?.missing.length)
       return (
         <MissingReleaseCoverage
           kind={t("属性")}
@@ -53,7 +65,7 @@ export default async function AttributePage({
       );
     notFound();
   }
-  const textAttributes = snapshot.entries.filter(
+  const textAttributes = entries.filter(
     (attribute) => !attribute.id.includes("~"),
   );
   const describe = (text: string) => (
@@ -63,6 +75,52 @@ export default async function AttributePage({
   const formula = attributeFormula(id, meta.sourceCommit);
   const ownerScoped = id.includes("~"),
     first = entry.relations[0];
+  const complete = request.then((snapshot) => {
+    const attribute = snapshot.entries.find((e) => e.id === id);
+    if (!attribute) notFound();
+    return { attribute, provenance: snapshot.provenance };
+  });
+  // Keep fragment targets in the first response. Streaming a second copy
+  // of the section temporarily duplicates IDs and replaces focused links.
+  const knownValues = entry.enumValues;
+  const enumDetails =
+    knownValues &&
+    complete.then(({ attribute }) => {
+      const known = new Set(knownValues.map((value) => value.value));
+      const counts = enumRelationCounts(attribute.relations);
+      return {
+        type: attribute.valueType,
+        extra: attribute.enumValues?.filter((value) => !known.has(value.value)),
+        count: (code: string) =>
+          t("{value0} 条关联", { value0: counts.get(code) ?? 0 }),
+      };
+    });
+  const enumHelp = (type: AttributeEntry["valueType"]) =>
+    t(
+      type === "flags"
+        ? "可组合多个枚举值；缺失字段不等于任何默认值。"
+        : "取一个枚举值；缺失字段不等于任何默认值。",
+    );
+  const enumCard = (value: AttributeEnumValue, count: ReactNode) => (
+    <div
+      key={value.value}
+      id={value.value}
+      className="scroll-mt-12 space-y-2 bg-[#182127]/65 p-3"
+    >
+      <dt className="font-semibold text-[#c4a16a]">
+        <DamageType code={value.value}>
+          {locale === "en" ? value.en : value.zh}
+        </DamageType>
+      </dt>
+      <dd className="break-all font-data text-[var(--text-muted)]">
+        {value.value}
+      </dd>
+      {value.summary && <dd>{describe(t(value.summary))}</dd>}
+      <dd className="min-h-[1lh]">
+        <Suspense fallback={null}>{count}</Suspense>
+      </dd>
+    </div>
+  );
   return (
     <main className="mx-auto min-h-[70vh] max-w-[var(--content-max)] space-y-5 px-4 py-4 sm:px-6">
       <Link href="/attributes" className="text-xs text-[var(--text-muted)]">
@@ -81,13 +139,18 @@ export default async function AttributePage({
           · {t(entry.unit)}
         </p>
       </header>
-      {snapshot.missing.length > 0 && (
-        <p role="status">
-          {t("部分关联来源缺失：{value0}", {
-            value0: snapshot.missing.map((s) => t(s)).join("、"),
-          })}
-        </p>
-      )}
+      <Suspense fallback={null}>
+        {request.then(
+          ({ missing }) =>
+            missing.length > 0 && (
+              <p role="status">
+                {t("部分关联来源缺失：{value0}", {
+                  value0: missing.map((s) => t(s)).join("、"),
+                })}
+              </p>
+            ),
+        )}
+      </Suspense>
       <section className="max-w-4xl space-y-3 bg-[#182127]/65 p-4 text-sm leading-relaxed">
         <h2 className="font-semibold">{t("含义与适用范围")}</h2>
         <p>{describe(t(entry.summary))}</p>
@@ -108,7 +171,7 @@ export default async function AttributePage({
         {entry.related.length > 0 && (
           <div className="flex flex-wrap gap-3 text-xs">
             {entry.related
-              .filter((key) => snapshot.entries.some((e) => e.id === key))
+              .filter((key) => entries.some((e) => e.id === key))
               .map((key) => (
                 <Link
                   key={key}
@@ -123,42 +186,29 @@ export default async function AttributePage({
           </div>
         )}
       </section>
-      {entry.enumValues && (
-        <section className="max-w-4xl space-y-3 text-xs">
+      {knownValues && enumDetails && (
+        <section
+          key={`${meta.datasetVersionId}:${id}:${locale}`}
+          className="max-w-4xl space-y-3 text-xs"
+        >
           <h2 className="text-sm font-semibold">{t("枚举值")}</h2>
           <p className="text-[var(--text-muted)]">
-            {t(
-              entry.valueType === "flags"
-                ? "可组合多个枚举值；缺失字段不等于任何默认值。"
-                : "取一个枚举值；缺失字段不等于任何默认值。",
-            )}
+            <Suspense fallback={enumHelp(entry.valueType)}>
+              {enumDetails.then(({ type }) => enumHelp(type))}
+            </Suspense>
           </p>
           <dl className="grid gap-2 sm:grid-cols-2">
-            {entry.enumValues.map((value) => (
-              <div
-                key={value.value}
-                id={value.value}
-                className="scroll-mt-12 space-y-2 bg-[#182127]/65 p-3"
-              >
-                <dt className="font-semibold text-[#c4a16a]">
-                  {locale === "en" ? value.en : value.zh}
-                </dt>
-                <dd className="break-all font-data text-[var(--text-muted)]">
-                  {value.value}
-                </dd>
-                {value.summary && <dd>{describe(t(value.summary))}</dd>}
-                <dd>
-                  {t("{value0} 条关联", {
-                    value0: entry.relations.filter((r) =>
-                      r.value
-                        .split("|")
-                        .map((v) => v.trim())
-                        .includes(value.value),
-                    ).length,
-                  })}
-                </dd>
-              </div>
-            ))}
+            {knownValues.map((value) =>
+              enumCard(
+                value,
+                enumDetails.then(({ count }) => count(value.value)),
+              ),
+            )}
+            <Suspense fallback={null}>
+              {enumDetails.then(({ extra, count }) =>
+                extra?.map((value) => enumCard(value, count(value.value))),
+              )}
+            </Suspense>
           </dl>
         </section>
       )}
@@ -267,37 +317,63 @@ export default async function AttributePage({
           <summary className="cursor-pointer text-[var(--text-muted)]">
             {t("查看来源记录")}
           </summary>
-          <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-[10px]">
-            {JSON.stringify(
-              {
-                source_repository: meta.sourceRepository,
-                source_commit: meta.sourceCommit,
-                client_version: meta.clientVersion,
-                schema_version: snapshot.provenance.schema_version,
-                importer_version: snapshot.provenance.importer_version,
-                imported_at: snapshot.provenance.imported_at,
-                evidence: evidence.file
-                  ? {
-                      source_path: evidence.file.source_path,
-                      raw_sha256: evidence.file.raw_sha256,
-                    }
-                  : null,
-              },
-              null,
-              2,
-            )}
-          </pre>
+          <Suspense fallback={null}>
+            {complete.then(({ provenance }) => (
+              <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-[10px]">
+                {JSON.stringify(
+                  {
+                    source_repository: meta.sourceRepository,
+                    source_commit: meta.sourceCommit,
+                    client_version: meta.clientVersion,
+                    schema_version: provenance.schema_version,
+                    importer_version: provenance.importer_version,
+                    imported_at: provenance.imported_at,
+                    evidence: evidence.file
+                      ? {
+                          source_path: evidence.file.source_path,
+                          raw_sha256: evidence.file.raw_sha256,
+                        }
+                      : null,
+                  },
+                  null,
+                  2,
+                )}
+              </pre>
+            ))}
+          </Suspense>
         </details>
       </section>
-      <AttributeRelations
-        enumValues={entry.enumValues}
-        relations={entry.relations.map((r) => ({
-          ...r,
-          descriptionZh: "",
-          descriptionEn: "",
-        }))}
-        version={`${meta.datasetVersionId}:${id}`}
-      />
+      <Suspense
+        fallback={
+          <p role="status" className="text-xs text-[var(--text-muted)]">
+            {t("正在加载资料…")}
+          </p>
+        }
+      >
+        {complete.then(({ attribute }) => (
+          <AttributeRelations
+            abilityImageVersion={meta.assetDatasetVersionId}
+            enumValues={attribute.enumValues}
+            relationsJson={JSON.stringify(
+              attribute.relations.map((r) => ({
+                kind: r.kind,
+                owner: r.owner,
+                href: r.href,
+                field: r.field,
+                zh: r.zh,
+                en: r.en,
+                value: r.value,
+                label: locale === "en" ? r.labelEn : r.labelZh,
+                note: r.labelNote?.[locale === "en" ? "en" : "zh"],
+                sourcePath: r.sourcePath,
+                sourceLine: r.sourceLine,
+                modifiers: r.modifiers,
+              })),
+            )}
+            version={`${meta.datasetVersionId}:${id}`}
+          />
+        ))}
+      </Suspense>
     </main>
   );
 }

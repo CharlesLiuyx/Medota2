@@ -3,9 +3,11 @@ import {
   browserResources,
   canPrefetch,
   loadBrowserResource,
+  trackCatalogRead,
   verifyResourceResponse,
 } from "./resources";
 import type { ResourcePriority } from "@/lib/resource-cache";
+import { viewportTurns } from "./viewport-assets";
 import {
   REPLICA_SCHEMA,
   REPLICA_BUCKETS,
@@ -182,11 +184,42 @@ export function getBrowserReplica(
   id: ReplicaIdentity,
   priority: ResourcePriority = "foreground",
 ): Promise<CatalogReplica> {
-  return loadBrowserResource(key(id), () => load(id), priority);
+  return loadBrowserResource(
+    key(id),
+    async () => (await restore(id)) ?? download(id),
+    priority,
+  );
 }
-async function load(id: ReplicaIdentity): Promise<CatalogReplica> {
+async function restore(id: ReplicaIdentity) {
   const exact = (await stored(id, true))[0];
   if (exact && (await valid(exact.replica, id))) return exact.replica;
+}
+
+/** Restore an exact offline copy immediately. On a short visit a new
+ * download must not compete with navigation, especially for the large skill
+ * index. Only the waiting page owns the delay. Never abort a shared download. */
+export async function prepareBrowserReplica(
+  id: ReplicaIdentity,
+  signal: AbortSignal,
+) {
+  const cacheKey = key(id);
+  if (browserResources.has(cacheKey)) return getBrowserReplica(id);
+  const exact = await restore(id);
+  signal.throwIfAborted();
+  if (exact) {
+    browserResources.set(cacheKey, exact);
+    return exact;
+  }
+  if (canPrefetch())
+    await viewportTurns(signal, 60)(id.entity === "abilities" ? 360 : 240);
+  signal.throwIfAborted();
+  return loadBrowserResource(cacheKey, () => download(id));
+}
+
+function download(id: ReplicaIdentity) {
+  return trackCatalogRead(downloadBlocks(id));
+}
+async function downloadBlocks(id: ReplicaIdentity): Promise<CatalogReplica> {
   const previous = (await stored(id, false))
     .filter((item) => item.family === family(id))
     .sort((a, b) => b.savedAt - a.savedAt)[0];

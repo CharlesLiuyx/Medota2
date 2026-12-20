@@ -40,7 +40,7 @@ test("abilities, units, items names: complete bilingual replicas and researched 
       expect(response.ok()).toBe(true);
       const replica = await response.json();
       const entries = Object.values(replica.blocks).flat() as ReplicaEntry[];
-      expect(replica.manifest.schema).toBe(4);
+      expect(replica.manifest.schema).toBe(6);
       expect(entries).toHaveLength(2703);
       for (const entry of entries) {
         const row = entry.row as { displayName: string };

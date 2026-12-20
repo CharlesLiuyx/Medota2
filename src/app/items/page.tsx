@@ -43,7 +43,7 @@ export default async function ItemsPage({
               </PageInfoTooltip>
             </div>
           }
-          items={items}
+          itemsJson={JSON.stringify(items)}
           version={meta!.datasetVersionId}
           imageVersion={imageVersion}
           missingIcons={missingIcons}

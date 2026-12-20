@@ -4,13 +4,27 @@ import { getRequestGameLocale } from "@/i18n/server";
 import { getTranslations } from "@/i18n/server";
 import { getRequestLocale } from "@/i18n/server";
 import { resolvePageRelease } from "@/server/services/releases";
+import { getPurposeIndex } from "@/data/ability-purposes";
 import { MissingReleaseCoverage } from "@/components/release-navigation";
 import type { Metadata } from "next";
 import Link from "@/components/version-link";
 import { notFound } from "next/navigation";
+import { HeroReferenceProvider } from "@/components/hero-reference-text";
+import {
+  abilityProse,
+  abilityReferences,
+} from "@/presentation/ability-references";
+import { getHeroRankingRows } from "@/server/repositories/heroes";
+import { getItemOverview } from "@/server/repositories/items";
 import { AbilityTooltip } from "@/components/ability-tooltip";
-import { getAbilityByInternalName } from "@/server/repositories/abilities";
-import { getGameLocalization } from "@/server/services/game-localization";
+import {
+  getAbilityByInternalName,
+  getHeroSpellbook,
+} from "@/server/repositories/abilities";
+import {
+  abilityTooltipTokens,
+  getGameLocalization,
+} from "@/server/services/game-localization";
 import { displayName, relationLabel, textValues } from "@/presentation/dota";
 export const dynamic = "force-dynamic";
 type Props = {
@@ -93,6 +107,34 @@ export default async function AbilityDetailPage({
       detail.bindings.filter((b) => b.is_current).map((b) => [b.hero_id, b]),
     ).values(),
   ];
+  const { datasetVersionId, assetDatasetVersionId } = detail.meta;
+  const purposes = getPurposeIndex(detail.meta);
+  const ability = {
+    ...detail.ability,
+    purpose: purposes
+      ? (purposes.get(internalName) ?? { status: "external" as const })
+      : undefined,
+    source_definition: detail.sources.at(-1)?.resolved_definition,
+    ...localized,
+    values: detail.values,
+  };
+  const prose = abilityProse(
+    [ability],
+    abilityTooltipTokens(tokens, [ability]),
+  );
+  const mentioned = detail.relatedAbilityIds.filter((id) => {
+    const name = tokens[`dota_tooltip_ability_${id.toLowerCase()}`];
+    return id !== internalName && name && prose.includes(name.toLowerCase());
+  });
+  const [related, heroes] = await Promise.all([
+    getHeroSpellbook(detail.meta, mentioned, lang),
+    getHeroRankingRows(datasetVersionId, lang),
+  ]);
+  const skills = [
+    ability,
+    ...new Map(related.map((skill) => [skill.internal_name, skill])).values(),
+  ];
+  const cardTokens = abilityTooltipTokens(tokens, skills);
   return (
     <main className="ability-detail mx-auto max-w-[var(--content-max)] px-4 py-3 sm:px-6">
       <div className="mb-3 flex justify-between text-xs text-[var(--text-secondary)]">
@@ -116,19 +158,28 @@ export default async function AbilityDetailPage({
         }
       />
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_220px]">
-        <AbilityTooltip
-          ability={{
-            ...detail.ability,
-            source_definition: detail.sources.at(-1)?.resolved_definition,
-            ...localized,
-            values: detail.values,
-          }}
-          tokens={tokens}
-          ownerSlug={owners.length === 1 ? owners[0].slug : undefined}
-          assetVersion={detail.meta.assetDatasetVersionId}
-          lang={lang}
-          heading
-        />
+        <HeroReferenceProvider
+          local={false}
+          assetVersion={assetDatasetVersionId}
+          abilities={skills}
+          tokens={cardTokens}
+          {...abilityReferences(
+            abilityProse(skills, cardTokens),
+            heroes,
+            assetDatasetVersionId,
+            getItemOverview(datasetVersionId, false),
+            locale,
+          )}
+        >
+          <AbilityTooltip
+            ability={ability}
+            tokens={cardTokens}
+            ownerSlug={owners.length === 1 ? owners[0].slug : undefined}
+            assetVersion={detail.meta.assetDatasetVersionId}
+            lang={lang}
+            heading
+          />
+        </HeroReferenceProvider>
         <aside className="dota-panel">
           <h2 className="mb-2 text-sm font-medium text-[#d8c49a]">
             {t("所属英雄")}

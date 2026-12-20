@@ -94,7 +94,8 @@ export function HoverTooltip({
   openOnClick = true,
 }: {
   children: ReactNode;
-  content: ReactNode;
+  /** Client renderers can defer expensive formatting until the panel opens. */
+  content: ReactNode | (() => ReactNode);
   href?: string;
   switchDelay?: number;
   linkProps?: Pick<
@@ -136,15 +137,28 @@ export function HoverTooltip({
     return () => openCallback.current?.(false);
   }, [open]);
   const localFragment = href?.startsWith("#");
-  const [prefetchReady, setPrefetchReady] = useState(false);
-  // Only the active anchor opts into full route prefetch. A short dwell avoids
-  // fetching hundreds of detail pages while the pointer crosses a dense grid.
-  useEffect(() => {
-    if (!href || localFragment || !open || prefetchReady) return;
-    const timer = setTimeout(() => setPrefetchReady(true), 120);
-    return () => clearTimeout(timer);
-  }, [href, localFragment, open, prefetchReady]);
   const anchor = useRef<HTMLElement | null>(null);
+  const [settledHref, setSettledHref] = useState<string>();
+  if (settledHref && (!open || settledHref !== href)) setSettledHref(undefined);
+  // A slow navigation can leave its anchor mounted beyond the dwell time.
+  // Cancel speculation on activation, including focus followed by a touch
+  // click. Only the open link needs listeners, even in a very large grid.
+  useLayoutEffect(() => {
+    const link = anchor.current;
+    if (!link || !href || localFragment || !open || settledHref === href)
+      return;
+    const timer = setTimeout(() => setSettledHref(href), 120);
+    const cancel = () => clearTimeout(timer);
+    link.addEventListener("pointerdown", cancel);
+    link.addEventListener("keydown", cancel);
+    link.addEventListener("click", cancel);
+    return () => {
+      cancel();
+      link.removeEventListener("pointerdown", cancel);
+      link.removeEventListener("keydown", cancel);
+      link.removeEventListener("click", cancel);
+    };
+  }, [href, localFragment, open, settledHref]);
   const bindAnchor = useCallback((element: HTMLElement | null) => {
     anchor.current = element;
     // Commit-time signal: SSR visibility alone does not mean focus handlers exist.
@@ -214,11 +228,16 @@ export function HoverTooltip({
     const position = () => {
       const popup = panel.current;
       if (!popup) return;
-      if (avoidAnchor) popup.style.maxHeight = "";
       const rect = target.getBoundingClientRect();
       // Integer offsets can clip the viewport gutter on fractional text widths.
-      const { width, height } = popup.getBoundingClientRect();
+      const { width, height: visibleHeight } = popup.getBoundingClientRect();
+      // Clearing max-height to measure a scrolling panel would reset scrollTop.
+      const height =
+        avoidAnchor && popup.scrollHeight > popup.clientHeight
+          ? popup.scrollHeight
+          : visibleHeight;
       if (preferLeft && rect.left >= width + 14) {
+        if (avoidAnchor) popup.style.maxHeight = "";
         popup.style.left = `${rect.left - width - 6}px`;
         popup.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - height - 8))}px`;
         popup.style.visibility = "visible";
@@ -228,9 +247,11 @@ export function HoverTooltip({
         8,
         Math.min(rect.right, window.innerWidth - width - 8),
       );
-      const below = rect.bottom + 6;
+      // A pinned card may grow after its trigger has scrolled out of view.
+      const below = Math.max(8, rect.bottom + 6);
+      const above = Math.min(window.innerHeight - 8, rect.top - 6);
       const belowSpace = Math.max(0, window.innerHeight - below - 8);
-      const aboveSpace = Math.max(0, rect.top - 14);
+      const aboveSpace = Math.max(0, above - 8);
       const placeBelow =
         height <= belowSpace ||
         (avoidAnchor && height > aboveSpace && belowSpace >= aboveSpace);
@@ -240,9 +261,7 @@ export function HoverTooltip({
         ? below
         : Math.max(
             8,
-            rect.top -
-              (avoidAnchor ? Math.min(height, aboveSpace) : height) -
-              6,
+            above - (avoidAnchor ? Math.min(height, aboveSpace) : height),
           );
       popup.style.left = `${left}px`;
       popup.style.top = `${top}px`;
@@ -332,7 +351,7 @@ export function HoverTooltip({
         <Link
           ref={bindAnchor}
           href={href}
-          prefetch={open && prefetchReady}
+          prefetch={open && settledHref === href}
           {...triggerProps}
           {...linkProps}
         >
@@ -360,6 +379,7 @@ export function HoverTooltip({
             id={id}
             role="tooltip"
             className="game-hover-tooltip"
+            data-infinite-scroll-root=""
             data-tooltip-depth={ancestors.length}
             style={{
               ...(width === undefined
@@ -373,7 +393,9 @@ export function HoverTooltip({
               if (!insideBranch(id, event.relatedTarget)) hide();
             }}
           >
-            <TooltipAncestors value={path}>{content}</TooltipAncestors>
+            <TooltipAncestors value={path}>
+              {typeof content === "function" ? content() : content}
+            </TooltipAncestors>
           </div>,
           document.body,
         )}

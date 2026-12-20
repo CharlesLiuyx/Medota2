@@ -18,9 +18,9 @@ export async function getItemOverview(
 ) {
   const meta = await getCatalogMeta(datasetVersionId);
   const db = meta ? await getWebDatabase() : null;
-  const head =
+  const [head, snapshot] = await Promise.all([
     db && meta
-      ? await db.query<{ version: string; missing: string[] | null }>(
+      ? db.query<{ version: string; missing: string[] | null }>(
           `SELECT v.id AS version, v.provenance->'images'->'missing' AS missing FROM item_asset_dataset_versions v
            LEFT JOIN item_asset_heads h ON h.dataset_version_id=v.id
            WHERE v.catalog_dataset_version_id=$1 AND
@@ -29,14 +29,16 @@ export async function getItemOverview(
              jsonb_array_length(v.provenance->'images'->'missing') ASC, v.imported_at DESC, v.id LIMIT 1`,
           [meta.datasetVersionId, publishesOnImport(db.identity.environment)],
         )
-      : null;
+      : null,
+    meta ? readItemSnapshot(meta) : null,
+  ]);
   const imageVersion = head?.rows[0]?.version ?? null;
   const icons =
     imageVersion && preview ? (await peerPreview())?.icons[imageVersion] : null;
   const missing = head?.rows[0]?.missing ?? [];
   return {
     meta,
-    snapshot: meta ? await readItemSnapshot(meta) : null,
+    snapshot,
     imageVersion,
     previewIconSources: new Map(
       missing.flatMap((key) => {

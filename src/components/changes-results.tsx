@@ -11,6 +11,19 @@ import { normalizeSearch } from "@/domain/search/query";
 import { impactLabels, impactCategory } from "@/presentation/changes-table";
 import type { EntityPreview } from "@/presentation/entity-preview";
 import { ChangesTable } from "./changes-table";
+import { usePageResource } from "./use-page-resource";
+
+export function ComparisonContent({
+  request,
+  fallback,
+}: {
+  request: Promise<ReactNode>;
+  fallback: ReactNode;
+}) {
+  // A navigation can show its own filters immediately. Commit the response
+  // once it arrives without waiting for a suspended fallback's reveal delay.
+  return usePageResource(request) ?? fallback;
+}
 
 export function ChangesResults({
   groups,

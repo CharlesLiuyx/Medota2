@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const fixture = vi.hoisted(() => ({
+  purposes: vi.fn(),
   patch: vi.fn(),
   units: vi.fn(),
   items: vi.fn(),
@@ -9,6 +10,9 @@ const fixture = vi.hoisted(() => ({
   routing: vi.fn(),
 }));
 vi.mock("@/config/env", () => ({ loadLocalEnv: vi.fn() }));
+vi.mock("@/server/ability-purpose/review", () => ({
+  inspectPublishedPurposes: fixture.purposes,
+}));
 vi.mock("@/development/stg", () => ({
   stgEnvironment: () => ({ DOTA_MAP_COLLECTION_PATH: "fixture" }),
 }));
@@ -57,6 +61,7 @@ beforeEach(() => {
   vi.stubEnv("MEDOTA2_ENVIRONMENT", "development");
   query.mockResolvedValue({ rows: [{ ...meta }] });
   fixture.patch.mockResolvedValue("7.41f");
+  fixture.purposes.mockResolvedValue({ ready: true, problems: [] });
   fixture.units.mockResolvedValue({
     units: [{ internalName: "npc_dota_fixture" }],
   });
@@ -100,6 +105,16 @@ it("requires catalog, localization, pictures, pinned units and matching map befo
   expect(result.ready).toBe(false);
   expect(result.problems.join(" ")).toContain("本地化未完整收录");
   expect(result.problems.join(" ")).toContain("完整单位身份集合");
+});
+it("blocks promotion even if only ability purpose review is missing", async () => {
+  fixture.purposes.mockResolvedValue({
+    ready: false,
+    problems: ["技能作用尚未审阅"],
+  });
+  await expect(assertReleaseReady({ query }, "fixture")).rejects.toThrow(
+    "技能作用尚未审阅",
+  );
+  expect(fixture.purposes).toHaveBeenCalledWith({ query }, "fixture");
 });
 it("rejects mismatched map builds and corrupt resources", async () => {
   fixture.pkg.mockResolvedValue({

@@ -2,6 +2,9 @@
 
 import {
   memo,
+  startTransition,
+  useEffect,
+  useSyncExternalStore,
   useCallback,
   useMemo,
   useLayoutEffect,
@@ -24,6 +27,8 @@ export interface TableGroup<Row> {
 export interface GroupedTableColumn<Group, Row> {
   key: string;
   header: ReactNode;
+  /** Build interactive controls only for mounted columns. Measurement uses the label. */
+  renderHeader?: () => ReactNode;
   /** Adjacent columns share a parent heading, split at the frozen boundary. */
   headerGroup?: { key: string; label: ReactNode };
   /** Optional inert header measurement, avoiding duplicate interactive components. */
@@ -54,6 +59,10 @@ type PlannedRow<Row, Group> = {
   spans?: (CellSpan | null)[];
 };
 type TableBlock<Row, Group> = { key: string; rows: PlannedRow<Row, Group>[] };
+type RowHeights = {
+  values: Map<string, number>;
+  observer?: ResizeObserver;
+};
 type ColumnRange = { start: number; end: number; hidden: boolean };
 
 /** Every virtual block includes complete groups and complete merged rectangles. */
@@ -67,6 +76,7 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
   rowProps,
   groupProps,
   liveBlock = false,
+  windowIdentity,
   minWidth = 640,
   fitWidth = false,
   frozenCount: controlledFrozenCount,
@@ -90,6 +100,8 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
   groupProps?: (group: Group) => ComponentProps<"tr"> & DataAttributes;
   /** Keep a single local block mounted as its keyed rows change order. */
   liveBlock?: boolean;
+  /** A stable ordered query whose cell values can arrive in stages. */
+  windowIdentity?: string;
   minWidth?: number;
   /** Use the measured column total instead of stretching to the parent width. */
   fitWidth?: boolean;
@@ -101,14 +113,14 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
 }) {
   const [localFrozenCount, setLocalFrozenCount] = useState(1);
   const frozenCount = controlledFrozenCount ?? localFrozenCount;
-  const rowHeights = useMemo(
+  const rowHeights: RowHeights = useMemo(
     () => ({
       rowHeightIdentity,
       frozenCount,
       values: new Map<string, number>(),
     }),
     [rowHeightIdentity, frozenCount],
-  ).values;
+  );
   const hasHeaderGroups = columns.some((column) => column.headerGroup);
   const useColumnWindow =
     windowColumns &&
@@ -121,6 +133,17 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
   const previousColumns = useRef<string[]>([]);
   const previousFocus = useRef<string | undefined>(undefined);
   const focusTarget = useRef<string | undefined>(focusedColumn);
+  // Give fixed layout a definite width before hydration. With max-content
+  // each batch of longer names can move every heading to its right.
+  const initialWidth = useMemo(() => {
+    if (!windowColumns || !fitWidth) return "max-content";
+    let total = 0;
+    for (const { width } of columns) {
+      if (typeof width !== "number") return "max-content";
+      total += width;
+    }
+    return `${total}px`;
+  }, [columns, fitWidth, windowColumns]);
   const columnRanges = useMemo(() => {
     if (!useColumnWindow)
       return [{ start: 0, end: columns.length, hidden: false }];
@@ -148,16 +171,17 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
     return ranges;
   }, [columns, measuredWidths, frozenCount, viewport, useColumnWindow]);
   const headerGroups: { column: (typeof columns)[number]; span: number }[] = [];
-  columns.forEach((column, index) => {
-    const previous = headerGroups.at(-1);
-    if (
-      column.headerGroup &&
-      previous?.column.headerGroup?.key === column.headerGroup.key &&
-      index !== frozenCount
-    )
-      previous.span++;
-    else headerGroups.push({ column, span: 1 });
-  });
+  if (!useColumnWindow)
+    columns.forEach((column, index) => {
+      const previous = headerGroups.at(-1);
+      if (
+        column.headerGroup &&
+        previous?.column.headerGroup?.key === column.headerGroup.key &&
+        index !== frozenCount
+      )
+        previous.span++;
+      else headerGroups.push({ column, span: 1 });
+    });
   const items = useMemo(() => {
     // Catalog objects never merge vertically. Plan their horizontal spans only
     // for mounted row chunks, avoiding an all-objects × all-columns matrix.
@@ -208,6 +232,7 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
     topSentinelRef,
     bottomSentinelRef,
     chunkRef,
+    pauseOffscreenAppend,
     chunks,
     isBusy,
   } = useInfiniteList({
@@ -215,6 +240,8 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
       kind: "local",
       items,
       chunkSize: 1,
+      windowIdentity:
+        windowIdentity && `${windowIdentity}:frozen=${frozenCount}`,
       identity: `${identity}:${liveBlock ? items.length : ""}:frozen=${frozenCount}`,
     },
     getKey: (group) => group.key,
@@ -237,7 +264,7 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
     rows.forEach((row, index) => {
       row.style.height = `${heights[index]}px`;
       if (row.dataset.heightKey)
-        rowHeights.set(row.dataset.heightKey, heights[index]);
+        rowHeights.values.set(row.dataset.heightKey, heights[index]);
     });
   }, [rowHeights]);
   useLayoutEffect(() => {
@@ -327,24 +354,34 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
     if (!table || !measurements) return;
     let disposed = false;
     const samples = [...measurements.children] as HTMLElement[];
+    const head = windowColumns ? table.tHead : null;
+    const onLeave = () => measure();
     const measure = (fontsChanged = false) => {
       if (disposed) return;
       prepareTextWidthSamples(measurements, fontsChanged);
+      // On a direct visit the user may already be pointing at a server-rendered
+      // column menu. Apply the latest widths after the pointer leaves the header.
+      if (
+        head?.matches(":hover") &&
+        window.matchMedia?.("(hover: hover)").matches
+      ) {
+        head.addEventListener("pointerleave", onLeave, { once: true });
+        return;
+      }
       const widths = samples.map((sample) => ({
         index: sample.dataset.column,
         width: Math.ceil(sample.getBoundingClientRect().width) + 16,
       }));
-      for (const { index, width } of widths)
-        table.style.setProperty(`--table-column-${index}-width`, `${width}px`);
+      const next = columns.map((column) =>
+        typeof column.width === "number" ? column.width : 120,
+      );
+      for (const { index, width } of widths) {
+        next[Number(index)] = width;
+        const property = `--table-column-${index}-width`;
+        if (table.style.getPropertyValue(property) !== `${width}px`)
+          table.style.setProperty(property, `${width}px`);
+      }
       if (useColumnWindow) {
-        const measured = new Map(
-          widths.map(({ index, width }) => [Number(index), width]),
-        );
-        const next = columns.map(
-          (column, index) =>
-            measured.get(index) ??
-            (typeof column.width === "number" ? column.width : 120),
-        );
         setMeasuredWidths((previous) =>
           previous.length === next.length &&
           previous.every((width, index) => width === next[index])
@@ -353,17 +390,11 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
         );
       }
       if (fitWidth) {
-        const measured = new Map(
-          widths.map(({ index, width }) => [Number(index), width]),
-        );
-        const total = columns.reduce(
-          (sum, column, index) =>
-            sum +
-            (measured.get(index) ??
-              (typeof column.width === "number" ? column.width : 120)),
-          0,
-        );
-        table.style.setProperty("--table-content-width", `${total}px`);
+        const total = next.reduce((sum, width) => sum + width, 0);
+        if (
+          table.style.getPropertyValue("--table-content-width") !== `${total}px`
+        )
+          table.style.setProperty("--table-content-width", `${total}px`);
       }
     };
     measure();
@@ -376,19 +407,14 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
     document.fonts?.addEventListener("loadingdone", fontsLoaded);
     return () => {
       disposed = true;
+      head?.removeEventListener("pointerleave", onLeave);
       observer?.disconnect();
       document.fonts?.removeEventListener("loadingdone", fontsLoaded);
     };
-  }, [columns, items.length, fitWidth, useColumnWindow]);
-  if (!items.length) return empty ?? null;
-  return (
-    <div
-      ref={setRoot}
-      data-infinite-list=""
-      data-column-window={useColumnWindow || undefined}
-      aria-busy={isBusy}
-      className={styles.scroll}
-    >
+  }, [columns, items.length, fitWidth, useColumnWindow, windowColumns]);
+  // Row chunks and horizontal scrolling do not change the intrinsic column widths.
+  const widthSamples = useMemo(
+    () => (
       <div
         ref={measurementsRef}
         className={styles.measurements}
@@ -417,6 +443,37 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
             ),
         )}
       </div>
+    ),
+    [columns],
+  );
+  const columnDefinitions = useMemo(
+    () => (
+      <colgroup>
+        {columns.map((column, index) => (
+          <col
+            key={column.key}
+            style={{
+              width:
+                column.widthSample != null
+                  ? `var(--table-column-${index}-width, ${typeof column.width === "number" ? `${column.width}px` : (column.width ?? "120px")})`
+                  : column.width,
+            }}
+          />
+        ))}
+      </colgroup>
+    ),
+    [columns],
+  );
+  if (!items.length) return empty ?? null;
+  return (
+    <div
+      ref={setRoot}
+      data-infinite-list=""
+      data-column-window={useColumnWindow || undefined}
+      aria-busy={isBusy}
+      className={styles.scroll}
+    >
+      {widthSamples}
       <DataTable
         ref={tableRef}
         frozenCount={frozenCount}
@@ -426,25 +483,13 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
         style={{
           minWidth: fitWidth ? 0 : minWidth,
           width: fitWidth
-            ? "var(--table-content-width, max-content)"
+            ? `var(--table-content-width, ${initialWidth})`
             : undefined,
         }}
         aria-label={label}
         aria-colcount={useColumnWindow ? columns.length : undefined}
       >
-        <colgroup>
-          {columns.map((column, index) => (
-            <col
-              key={column.key}
-              style={{
-                width:
-                  column.widthSample != null
-                    ? `var(--table-column-${index}-width, ${typeof column.width === "number" ? `${column.width}px` : (column.width ?? "120px")})`
-                    : column.width,
-              }}
-            />
-          ))}
-        </colgroup>
+        {columnDefinitions}
         <thead>
           <tr>
             {useColumnWindow
@@ -466,7 +511,9 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
                           {...column.headerProps}
                           aria-colindex={range.start + offset + 1}
                         >
-                          {column.header}
+                          {column.renderHeader
+                            ? column.renderHeader()
+                            : column.header}
                         </TableHeaderCell>
                       ))
                   ),
@@ -488,7 +535,9 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
                       rowSpan={hasHeaderGroups ? 2 : undefined}
                       {...column.headerProps}
                     >
-                      {column.header}
+                      {column.renderHeader
+                        ? column.renderHeader()
+                        : column.header}
                     </TableHeaderCell>
                   ),
                 )}
@@ -503,7 +552,9 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
                     scope="col"
                     {...column.headerProps}
                   >
-                    {column.header}
+                    {column.renderHeader
+                      ? column.renderHeader()
+                      : column.header}
                   </TableHeaderCell>
                 ))}
             </tr>
@@ -523,10 +574,10 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
         {chunks.map((chunk) => (
           <GroupedTableChunk
             key={chunk.id}
-            chunk={
-              liveBlock && items.length === 1 ? { ...chunk, items } : chunk
-            }
+            chunk={chunk}
+            liveItems={liveBlock && items.length === 1 ? items : undefined}
             chunkRef={chunkRef}
+            pauseOffscreenAppend={pauseOffscreenAppend}
             columns={columns}
             rowKey={rowKey}
             rowProps={rowProps}
@@ -555,6 +606,8 @@ export function GroupedTable<Row, Group extends TableGroup<Row>>({
 // Stable refs preserve observers; unchanged groups skip row/tooltip rendering.
 function TableChunk<Row, Group extends TableGroup<Row>>({
   chunk,
+  liveItems,
+  pauseOffscreenAppend,
   chunkRef,
   columns,
   rowKey,
@@ -568,45 +621,34 @@ function TableChunk<Row, Group extends TableGroup<Row>>({
   "columns" | "rowKey" | "rowProps" | "groupProps"
 > & {
   chunk: InfiniteListChunk<TableBlock<Row, Group>>;
+  liveItems?: TableBlock<Row, Group>[];
+  pauseOffscreenAppend: () => boolean;
   chunkRef: (id: string, node: HTMLElement | null) => void;
   columnRanges: ColumnRange[];
   frozenCount: number;
-  rowHeights?: Map<string, number>;
+  rowHeights?: RowHeights;
 }) {
   const setRef = useCallback(
     (node: HTMLTableSectionElement | null) => chunkRef(chunk.id, node),
     [chunk.id, chunkRef],
   );
-  return (
-    <tbody
-      ref={setRef}
-      data-infinite-list-chunk=""
-      data-infinite-chunk-id={chunk.id}
-    >
-      {chunk.rendered ? (
-        chunk.items.flatMap((block) =>
-          block.rows.map(({ row, group, index, spans: preparedSpans }) => {
-            const spans =
-              preparedSpans ??
-              tableCellSpans([
-                columns.map((column, columnIndex) => {
-                  const key = column.mergeKey?.(row, group, index);
-                  return key === undefined
-                    ? undefined
-                    : `${columnIndex < frozenCount ? "frozen" : "flow"}:${key}`;
-                }),
-              ])[0];
-            return (
-              <TableBodyRow
-                {...(index === 0 ? groupProps?.(group) : {})}
-                {...rowProps?.(row, group, index)}
-                key={`${group.key}:${rowKey(row)}`}
-                heightKey={`${group.key}:${rowKey(row)}`}
-                rowHeights={rowHeights}
-                data-table-group={group.key}
-                data-infinite-list-item=""
-              >
-                {columnRanges.flatMap((range) => {
+  const rows = chunk.rendered
+    ? (liveItems ?? chunk.items).flatMap((block) =>
+        block.rows.map(({ row, group, index, spans: preparedSpans }) => {
+          const mergeKey = (position: number) =>
+            columns[position].mergeKey?.(row, group, index);
+          return (
+            <TableBodyRow
+              {...(index === 0 ? groupProps?.(group) : {})}
+              {...rowProps?.(row, group, index)}
+              key={`${group.key}:${rowKey(row)}`}
+              heightKey={`${group.key}:${rowKey(row)}`}
+              rowHeights={rowHeights}
+              data-table-group={group.key}
+              data-infinite-list-item=""
+            >
+              {() =>
+                columnRanges.flatMap((range) => {
                   if (range.hidden)
                     return (
                       <td
@@ -620,24 +662,36 @@ function TableChunk<Row, Group extends TableGroup<Row>>({
                   let columnIndex = range.start;
                   while (columnIndex < range.end) {
                     let origin = columnIndex;
-                    // A horizontal merge may begin outside this visible range.
-                    while (origin > 0 && !spans[origin]) origin--;
-                    const originalSpan = spans[origin];
-                    if (!originalSpan) {
-                      columnIndex++;
-                      continue;
+                    let span: CellSpan;
+                    if (preparedSpans) {
+                      // Ordinary tables can contain holes covered by a rowSpan.
+                      const prepared = preparedSpans[columnIndex];
+                      if (!prepared) {
+                        columnIndex++;
+                        continue;
+                      }
+                      span = prepared;
+                    } else {
+                      // Wide catalogs only merge horizontally. Read past the left
+                      // edge solely to retain the origin of a clipped merge.
+                      const key = mergeKey(columnIndex);
+                      let end = columnIndex + 1;
+                      if (key !== undefined) {
+                        if (columnIndex === range.start)
+                          while (
+                            origin > frozenCount &&
+                            mergeKey(origin - 1) === key
+                          )
+                            origin--;
+                        while (
+                          end < range.end &&
+                          end !== frozenCount &&
+                          mergeKey(end) === key
+                        )
+                          end++;
+                      }
+                      span = { rowSpan: 1, colSpan: end - columnIndex };
                     }
-                    // Ordinary tables may contain rowSpan holes, which must remain absent.
-                    if (preparedSpans && !spans[columnIndex]) {
-                      columnIndex++;
-                      continue;
-                    }
-                    const span = {
-                      ...originalSpan,
-                      colSpan:
-                        Math.min(origin + originalSpan.colSpan, range.end) -
-                        columnIndex,
-                    };
                     const column = columns[origin];
                     // Preserve column markers when before/after cells become one cell.
                     const props = Object.assign(
@@ -680,10 +734,26 @@ function TableChunk<Row, Group extends TableGroup<Row>>({
                     columnIndex += span.colSpan;
                   }
                   return cells;
-                })}
-              </TableBodyRow>
-            );
-          }),
+                })
+              }
+            </TableBodyRow>
+          );
+        }),
+      )
+    : [];
+  return (
+    <tbody
+      ref={setRef}
+      data-infinite-list-chunk=""
+      data-infinite-chunk-id={chunk.id}
+    >
+      {chunk.rendered ? (
+        liveItems ? (
+          <RosterRows pauseOffscreenAppend={pauseOffscreenAppend}>
+            {rows}
+          </RosterRows>
+        ) : (
+          rows
         )
       ) : (
         <tr aria-hidden="true">
@@ -700,34 +770,78 @@ function TableChunk<Row, Group extends TableGroup<Row>>({
 }
 const GroupedTableChunk = memo(TableChunk) as typeof TableChunk;
 
+const noSubscription = () => () => {};
+const server = () => true;
+const client = () => false;
+const batchSize = 32;
+
+// Keep one keyed tbody when sorting. On navigation or when clearing a filter,
+// mount the visible rows first. Expanding the slice reuses previous row nodes.
+function RosterRows({
+  children,
+  pauseOffscreenAppend,
+}: {
+  children: ReactNode[];
+  pauseOffscreenAppend: () => boolean;
+}) {
+  const direct = useSyncExternalStore(noSubscription, client, server);
+  const [limit, setLimit] = useState(direct ? children.length : batchSize);
+  const count = children.length;
+  const target = Math.max(batchSize, count);
+  if (limit > target) setLimit(target);
+  useEffect(() => {
+    if (limit >= count) return;
+    let frame: number;
+    const append = () => {
+      if (pauseOffscreenAppend()) {
+        frame = requestAnimationFrame(append);
+        return;
+      }
+      startTransition(() => setLimit(Math.min(count, limit + batchSize)));
+    };
+    frame = requestAnimationFrame(append);
+    return () => cancelAnimationFrame(frame);
+  }, [limit, count, pauseOffscreenAppend]);
+  return children.slice(0, limit);
+}
+
 function TableBodyRow({
   heightKey,
   rowHeights,
   style,
+  children,
   ...props
-}: ComponentProps<"tr"> & {
+}: Omit<ComponentProps<"tr">, "children"> & {
+  children: () => ReactNode;
   heightKey: string;
-  rowHeights?: Map<string, number>;
+  rowHeights?: RowHeights;
 }) {
   const naturalHeight = style?.height;
   const restoreHeight = useCallback(
     (node: HTMLTableRowElement | null) => {
       if (!node || !rowHeights) return;
-      const height = rowHeights.get(heightKey);
+      const height = rowHeights.values.get(heightKey);
       node.style.height = height
         ? `${height}px`
         : typeof naturalHeight === "number"
           ? `${naturalHeight}px`
           : (naturalHeight ?? "");
-      return () => {
-        rowHeights.set(
-          heightKey,
-          Math.max(
-            rowHeights.get(heightKey) ?? 0,
-            Math.ceil(node.getBoundingClientRect().height),
-          ),
-        );
-      };
+      // A layout read during each ref cleanup would reflow a shrinking
+      // table once per removed row. Observe its natural growth in one batch.
+      if (typeof ResizeObserver === "undefined") return;
+      const observer = (rowHeights.observer ??= new ResizeObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const key = (entry.target as HTMLElement).dataset.heightKey;
+            const size =
+              entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+            if (key && size > (rowHeights.values.get(key) ?? 0))
+              rowHeights.values.set(key, Math.ceil(size));
+          }
+        },
+      ));
+      observer.observe(node);
+      return () => observer.unobserve(node);
     },
     [heightKey, rowHeights, naturalHeight],
   );
@@ -737,6 +851,8 @@ function TableBodyRow({
       style={style}
       ref={restoreHeight}
       data-height-key={heightKey}
-    />
+    >
+      {children()}
+    </tr>
   );
 }

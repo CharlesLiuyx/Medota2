@@ -1,10 +1,35 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { LocaleProvider } from "@/i18n/provider";
 import { DevelopmentWorkbench } from "@/components/development-workbench";
 
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+    onNavigate,
+    prefetch,
+  }: {
+    href: string;
+    children: ReactNode;
+    onNavigate: () => void;
+    prefetch: boolean;
+  }) => (
+    <a
+      href={href}
+      data-prefetch={String(prefetch)}
+      onClick={(event) => {
+        event.preventDefault();
+        if (!event.metaKey && !event.ctrlKey) onNavigate();
+      }}
+    >
+      {children}
+    </a>
+  ),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   useSearchParams: () => new URLSearchParams(),
@@ -15,6 +40,24 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   router.refresh.mockReset();
+});
+
+it("closes the shared panel on in-app navigation without prefetching database records", () => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  const view = render(
+    <LocaleProvider initialLocale="zh-CN">
+      <DevelopmentWorkbench />
+    </LocaleProvider>,
+  );
+  const panel = view.container.querySelector("details")!;
+  panel.open = true;
+  const link = view.getByRole("link", { name: "查看数据库与同步状态" });
+  expect(link.getAttribute("href")).toBe("/dev/database");
+  expect(link.dataset.prefetch).toBe("false");
+  fireEvent.click(link, { metaKey: true });
+  expect(panel.open).toBe(true);
+  fireEvent.click(link);
+  expect(panel.open).toBe(false);
 });
 
 it("pauses hidden tabs, resumes with the latest result, and prevents overlapping polls", async () => {

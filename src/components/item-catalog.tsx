@@ -12,13 +12,16 @@ import {
 } from "react";
 import { withRelease } from "@/domain/releases";
 import { useSearchParams } from "next/navigation";
-import { Search, X } from "lucide-react";
 import { ITEM_CATEGORIES, type ItemCatalogRow } from "@/domain/items";
 import { useLocale, useTranslations } from "@/i18n/provider";
 import { CatalogViewSwitch, useCatalogView } from "./catalog-view-switch";
 import { EntityCatalogTable } from "./entity-catalog-table";
 import { itemTableEntry } from "./catalog-table-projections";
-import { CatalogHeader } from "./catalog-header";
+import {
+  CatalogCount,
+  CatalogHeader,
+  CatalogSearchField,
+} from "./catalog-header";
 import { CompactSelect } from "./ui/compact-select";
 import { HoverTooltip } from "./ui/hover-tooltip";
 import { InfiniteList } from "./infinite-list";
@@ -29,7 +32,7 @@ const hydrated = () => true;
 const notHydrated = () => false;
 import { searchCatalogRows } from "@/domain/search/catalog";
 export function ItemCatalog({
-  items,
+  itemsJson,
   header,
   version,
   imageVersion,
@@ -39,12 +42,14 @@ export function ItemCatalog({
   imageVersion: string | null;
   missingIcons: string[];
   header: ReactNode;
-  items: Array<
-    ItemCatalogRow & {
-      searchText: string;
-    }
-  >;
+  itemsJson: string;
 }) {
+  // One JSON value avoids serializing each optional stat as a separate RSC
+  // field. Keep the same row objects across filtering and table updates.
+  const items = useMemo<Array<ItemCatalogRow & { searchText: string }>>(
+    () => JSON.parse(itemsJson),
+    [itemsJson],
+  );
   const view = useCatalogView();
   const params = useSearchParams();
   const t = useTranslations();
@@ -113,71 +118,11 @@ export function ItemCatalog({
     update({
       category: String(data.get("category")),
     });
-  return (
-    <>
-      <CatalogHeader header={header} viewSwitch={<CatalogViewSwitch />}>
-        <form
-          className="flex flex-wrap items-center gap-1.5"
-          autoComplete="off"
-          onSubmit={(event) => event.preventDefault()}
-        >
-          <label className="relative min-w-0 basis-full sm:w-60 sm:flex-none sm:basis-auto">
-            <Search
-              aria-hidden
-              className="absolute left-1.5 top-2 size-3.5 text-[var(--text-muted)]"
-            />
-            <span className="sr-only">{t("搜索物品")}</span>
-            <SearchInput
-              name="q"
-              disabled={!ready}
-              value={draft}
-              onQuery={(value) => {
-                setDraft(value);
-                update({ q: value });
-              }}
-              placeholder={t("搜索物品中文、英文或拼音…")}
-              className="h-8 w-full bg-transparent pl-7 pr-2 text-xs"
-            />
-          </label>
-          <p
-            role="status"
-            className="shrink-0 whitespace-nowrap text-[11px] text-[var(--text-muted)]"
-          >
-            {filtered.length} / {items.length} {t("个物品定义")}
-          </p>
-
-          <CompactSelect
-            name="category"
-            disabled={!ready}
-            label={t("分类")}
-            value={category}
-            onChange={select}
-          >
-            <option value="all">{t("全部分类")}</option>
-            {Object.entries(ITEM_CATEGORIES).map(([value, label]) => (
-              <option key={value} value={value}>
-                {t(label)}
-              </option>
-            ))}
-          </CompactSelect>
-
-          {(q || category !== "all") && (
-            <button
-              type="button"
-              aria-label={t("清除筛选")}
-              onClick={() => {
-                setDraft("");
-                update({ q: "", category: "all" });
-              }}
-              className="p-2 text-[var(--text-muted)]"
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
-        </form>
-      </CatalogHeader>
-
-      {view === "table" ? (
+  // Typing updates the controlled input before the URL commits. Keep the
+  // existing results mounted without rebuilding every card during that edit.
+  const results = useMemo(
+    () =>
+      view === "table" ? (
         <EntityCatalogTable
           kind="item"
           columnItems={items}
@@ -292,7 +237,76 @@ export function ItemCatalog({
             })
           }
         />
-      )}
+      ),
+    [
+      view,
+      filtered,
+      params,
+      q,
+      category,
+      lang,
+      t,
+      project,
+      items,
+      version,
+      iconVersion,
+    ],
+  );
+  return (
+    <>
+      <CatalogHeader header={header} viewSwitch={<CatalogViewSwitch />}>
+        <form
+          className="flex flex-wrap items-center gap-1.5"
+          autoComplete="off"
+          onSubmit={(event) => event.preventDefault()}
+        >
+          <CatalogSearchField
+            label={t("搜索物品")}
+            clearLabel={q || category !== "all" ? t("清除筛选") : undefined}
+            onClear={() => {
+              setDraft("");
+              update({ q: "", category: "all" });
+            }}
+            iconOnly
+          >
+            <SearchInput
+              name="q"
+              disabled={!ready}
+              value={draft}
+              onQuery={(value) => {
+                setDraft(value);
+                update({ q: value });
+              }}
+              placeholder={t("搜索物品中文、英文或拼音…")}
+              className="h-8 w-full bg-transparent pl-7 pr-2 text-xs"
+            />
+          </CatalogSearchField>
+          <p
+            role="status"
+            className="shrink-0 whitespace-nowrap text-[11px] text-[var(--text-muted)]"
+          >
+            <CatalogCount count={filtered.length} total={items.length} /> /{" "}
+            {items.length} {t("个物品定义")}
+          </p>
+
+          <CompactSelect
+            name="category"
+            disabled={!ready}
+            label={t("分类")}
+            value={category}
+            onChange={select}
+          >
+            <option value="all">{t("全部分类")}</option>
+            {Object.entries(ITEM_CATEGORIES).map(([value, label]) => (
+              <option key={value} value={value}>
+                {t(label)}
+              </option>
+            ))}
+          </CompactSelect>
+        </form>
+      </CatalogHeader>
+
+      {results}
       {view === "grid" && !filtered.length && (
         <div className="py-16 text-center text-sm text-[var(--text-muted)]">
           {t("没有符合条件的物品，请调整关键词或分类。")}

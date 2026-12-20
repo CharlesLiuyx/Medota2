@@ -1,5 +1,18 @@
 import "server-only";
+import { setImmediate as yieldToRequests } from "node:timers/promises";
 import { cache } from "react";
+import { getPurposeIndex } from "@/data/ability-purposes";
+import type { AbilityPurpose } from "@/domain/ability-purpose/model";
+import {
+  matchPurpose,
+  hiddenFromCurrent,
+  isPurposeStatus,
+} from "@/domain/ability-purpose/filter";
+import {
+  rankStrength,
+  type StrengthRank,
+} from "@/domain/ability-purpose/strength";
+import { PURPOSE_REVISION } from "@/domain/ability-purpose/taxonomy";
 import { exactAbilityMatches } from "@/domain/search/query";
 import { getAbilitySearchIndex } from "@/server/services/catalog-search";
 import { getGameLocalization } from "@/server/services/game-localization";
@@ -16,9 +29,7 @@ import {
   CATALOG_SLICE_LIMIT,
   type CatalogSlice,
 } from "@/domain/catalog-stream";
-import { getWebDatabase } from "@/server/db/client";
-import { assertSchemaCurrent } from "@/server/db/migrations";
-import type { VerifiedDatabase } from "@/server/environment/contract";
+import { getCatalogDatabase } from "./catalog-database";
 import {
   canonicalAbilityQuery,
   type AbilityFilters,
@@ -38,13 +49,14 @@ import {
   assertCatalogDatasetPairAvailable,
   getActiveCatalogMeta,
   getCatalogMeta,
+  getHeroChoices,
   type ActiveDatasetMeta,
 } from "./heroes";
 
-let schemaPromise: Promise<string> | undefined;
-
 export interface AbilityCardRow {
   internalName: string;
+  purpose?: AbilityPurpose;
+  strengthRank?: StrengthRank;
   sortName?: string;
   displayName: string;
   description?: string;
@@ -73,12 +85,14 @@ export interface AbilityCardRow {
 
 export interface AbilityOverview {
   meta: ActiveDatasetMeta | null;
+  heroes: Awaited<ReturnType<typeof getHeroChoices>>;
   slice: CatalogSlice<AbilityCardRow> | null;
   abilities: AbilityCardRow[];
   total: number;
 }
 
 export interface AbilityDetail {
+  relatedAbilityIds: string[];
   meta: ActiveDatasetMeta;
   ability: Record<string, unknown> & {
     internal_name: string;
@@ -135,30 +149,26 @@ export interface AbilityDetail {
   }>;
 }
 
-async function ensureReady(): Promise<VerifiedDatabase> {
-  const database = await getWebDatabase();
-  schemaPromise ??= assertSchemaCurrent(database);
-  await schemaPromise;
-  return database;
-}
-
 export async function getAbilityOverview(
   filters: AbilityFilters | null,
   datasetVersionId?: string,
 ): Promise<AbilityOverview> {
-  await ensureReady();
+  await getCatalogDatabase();
   const meta = await getCatalogMeta(datasetVersionId);
-  if (!meta) return { meta, slice: null, abilities: [], total: 0 };
-  if (!filters) {
-    const slice = emptyAbilitySlice(meta);
-    return { meta, slice, abilities: [], total: 0 };
-  }
-  const slice = await getAbilityCatalogSlice(filters, {
-    catalogDatasetVersionId: meta.datasetVersionId,
-    assetDatasetVersionId: meta.assetDatasetVersionId,
-  });
+  if (!meta) return { meta, heroes: [], slice: null, abilities: [], total: 0 };
+  // Both queries depend on the admitted catalog, not on each other's rows.
+  const [slice, heroes] = await Promise.all([
+    filters
+      ? getAbilityCatalogSlice(filters, {
+          catalogDatasetVersionId: meta.datasetVersionId,
+          assetDatasetVersionId: meta.assetDatasetVersionId,
+        })
+      : emptyAbilitySlice(meta),
+    getHeroChoices(meta.datasetVersionId),
+  ]);
   return {
     meta,
+    heroes,
     slice,
     abilities: slice.items,
     total: slice.total ?? 0,
@@ -188,32 +198,73 @@ async function readAbilityCatalogSlice(
   request: ListSliceRequest,
   limit: number,
 ): Promise<CatalogSlice<AbilityCardRow>> {
-  const database = await ensureReady();
+  const database = await getCatalogDatabase();
   const resolved = await resolveAbilitySliceRequest(filters, request);
-  const tokens = await getGameLocalization(
-    resolved.catalogDatasetVersionId,
-    null,
-    filters.lang,
-  );
   const index = filters.q
     ? await getAbilitySearchIndex(resolved.catalogDatasetVersionId)
     : null;
   const extraMatches = index?.search(filters.q) ?? [];
   const exact = index ? exactAbilityMatches(index.documents, filters.q) : [];
+  const purposes = getPurposeIndex(resolved.source);
   const query = buildAbilityFilterQuery(
     filters,
     resolved.catalogDatasetVersionId,
     extraMatches,
+    !!purposes,
   );
+  if (filters.purpose || isPurposeStatus(filters.status)) {
+    const matching: string[] = [];
+    for (const [id, purpose] of purposes ?? []) {
+      if (isPurposeStatus(filters.status) && purpose.status !== filters.status)
+        continue;
+      if (!filters.purpose || matchPurpose(purpose, filters.purpose))
+        matching.push(id);
+    }
+    query.conditions.push(
+      `a.internal_name = ANY($${query.values.push(matching)}::text[])`,
+    );
+  } else if (filters.status === "current" && purposes) {
+    const hidden = [...purposes]
+      .filter(([, purpose]) => hiddenFromCurrent(purpose))
+      .map(([id]) => id);
+    query.conditions.push(
+      `a.internal_name <> ALL($${query.values.push(hidden)}::text[])`,
+    );
+  }
+  let ranks: Map<string, StrengthRank> | undefined;
+  let groupCounts: Record<string, number> | undefined;
+  let byStrength: string | undefined;
+  if (filters.purpose?.metric) {
+    const pool = await database.query<{ internal_name: string }>(
+      `SELECT a.internal_name FROM abilities a ${query.localizationJoins}
+       WHERE ${query.conditions.join(" AND ")}`,
+      query.values,
+    );
+    const ranking = rankStrength(
+      pool.rows.map(
+        ({ internal_name: id }) => [id, purposes?.get(id)] as const,
+      ),
+      filters.purpose.metric,
+      filters.purpose.level,
+    );
+    ranks = ranking.ranks;
+    groupCounts = ranking.groupCounts;
+    const rankKeys = query.values.push([...ranks.keys()]);
+    query.conditions.push(`a.internal_name = ANY($${rankKeys}::text[])`);
+    // Use display position, not the tied rank, as a unique bidirectional cursor.
+    byStrength = `lpad(array_position($${rankKeys}::text[],a.internal_name)::text,8,'0')`;
+  }
   const countValues = [...query.values];
   // Query-specific rank belongs to the cursor only. Card data must match the offline replica.
-  const sortSql = exact.length
-    ? "(CASE WHEN a.internal_name = ANY($" +
-      query.values.push(exact) +
-      "::text[]) THEN '0' ELSE '1' END || " +
-      ABILITY_SORT_NAME_SQL +
-      ")"
-    : ABILITY_SORT_NAME_SQL;
+  const sortSql =
+    byStrength ??
+    (exact.length
+      ? "(CASE WHEN a.internal_name = ANY($" +
+        query.values.push(exact) +
+        "::text[]) THEN '0' ELSE '1' END || " +
+        ABILITY_SORT_NAME_SQL +
+        ")"
+      : ABILITY_SORT_NAME_SQL);
   const countConditions = [...query.conditions];
   if (resolved.cursor) {
     query.values.push(resolved.cursor.sort[0], resolved.cursor.sort[1]);
@@ -286,7 +337,11 @@ async function readAbilityCatalogSlice(
          WHERE ${countConditions.join(" AND ")}`,
         countValues,
       );
-  const [result, totalResult] = await Promise.all([rowsPromise, totalPromise]);
+  const [result, totalResult, tokens] = await Promise.all([
+    rowsPromise,
+    totalPromise,
+    getGameLocalization(resolved.catalogDatasetVersionId, null, filters.lang),
+  ]);
   const hasMore = result.rows.length > limit;
   let selectedRows = result.rows.slice(0, limit);
   if (resolved.direction === "before") selectedRows = selectedRows.reverse();
@@ -299,13 +354,30 @@ async function readAbilityCatalogSlice(
       `SELECT value_key, level_values, scalar_value, modifiers FROM ability_values WHERE dataset_version_id = $1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(modifiers) m WHERE m->>'key' = ANY($2::text[]))`,
       [resolved.catalogDatasetVersionId, talentNames],
     );
-    for (const row of selectedRows)
-      if (row.definition_kind === "talent")
+    // A complete replica contains over a thousand talents. Preserve the
+    // database row order, including multiple effects on the same field.
+    const byTalent = new Map<string, ValueRow[]>();
+    for (const value of linked.rows) {
+      for (const key of new Set(
+        value.modifiers?.map((modifier) => modifier.key),
+      )) {
+        const rows = byTalent.get(key) ?? [];
+        rows.push(value);
+        byTalent.set(key, rows);
+      }
+    }
+    for (const row of selectedRows) {
+      if (row.definition_kind !== "talent") continue;
+      const values = byTalent.get(row.internal_name);
+      if (values)
         row.presentation_values.push(
-          ...talentValues(row.internal_name, linked.rows),
+          ...talentValues(row.internal_name, values),
         );
+    }
   }
+  const items: AbilityCardRow[] = [];
   for (const row of selectedRows) {
+    if (items.length && items.length % 128 === 0) await yieldToRequests();
     row.description =
       tokens[`dota_tooltip_ability_${row.internal_name}_description`] ||
       row.description;
@@ -314,6 +386,11 @@ async function readAbilityCatalogSlice(
       row.display_name = label;
       row.fallback_name = null;
     }
+    const card = mapAbilityCardRow(row, filters.lang);
+    if (purposes)
+      card.purpose = purposes.get(row.internal_name) ?? { status: "external" };
+    if (ranks) card.strengthRank = ranks.get(row.internal_name);
+    items.push(card);
   }
   const first = selectedRows[0];
   const last = selectedRows.at(-1);
@@ -343,11 +420,12 @@ async function readAbilityCatalogSlice(
       : null;
 
   return {
-    items: selectedRows.map((row) => mapAbilityCardRow(row, filters.lang)),
+    items,
     datasetVersionId: resolved.catalogDatasetVersionId,
     assetDatasetVersionId: resolved.assetDatasetVersionId,
     previousCursor,
     nextCursor,
+    ...(groupCounts ? { groupCounts } : {}),
     ...(totalResult ? { total: totalResult.rows[0]?.count ?? 0 } : {}),
   };
 }
@@ -385,6 +463,7 @@ interface AbilityCardQueryRow {
 }
 
 interface ResolvedAbilitySliceRequest {
+  source: Awaited<ReturnType<typeof assertCatalogDatasetPairAvailable>>;
   catalogDatasetVersionId: string;
   assetDatasetVersionId: string;
   filterIdentity: string;
@@ -405,15 +484,17 @@ function buildAbilityFilterQuery(
   filters: AbilityFilters,
   catalogDatasetVersionId: string,
   extraMatches: string[],
+  classified: boolean,
 ): AbilityFilterQuery {
   const values: unknown[] = [catalogDatasetVersionId, filters.lang];
   const conditions = ["a.dataset_version_id = $1"];
-  if (filters.status !== "all") {
+  if (filters.status !== "all" && !isPurposeStatus(filters.status)) {
     values.push(filters.status);
     const status = `a.catalog_status = $${values.length}`;
     // Invoker's playable spells are also templates for Ability Draft.
     conditions.push(
-      filters.status === "current" && filters.upgrade !== "all"
+      filters.status === "current" &&
+        (filters.upgrade !== "all" || !!filters.purpose || classified)
         ? `(${status} OR (a.catalog_status = 'template' AND EXISTS (
           SELECT 1 FROM hero_ability_bindings binding
           WHERE binding.dataset_version_id = a.dataset_version_id
@@ -478,7 +559,7 @@ async function resolveAbilitySliceRequest(
     throw new ListRequestError("dataset version 格式无效。");
   }
   const filterIdentity = createListFilterIdentity(
-    canonicalAbilityQuery(filters),
+    JSON.stringify([PURPOSE_REVISION, canonicalAbilityQuery(filters)]),
   );
   const encoded = request.after ?? request.before;
   if (encoded !== undefined) {
@@ -491,11 +572,12 @@ async function resolveAbilitySliceRequest(
       assetDatasetVersionId: request.assetDatasetVersionId,
     });
     const cursor = decoded as AbilityListCursor;
-    await assertCatalogDatasetPairAvailable(
+    const source = await assertCatalogDatasetPairAvailable(
       cursor.catalogDatasetVersionId,
       cursor.assetDatasetVersionId,
     );
     return {
+      source,
       catalogDatasetVersionId: cursor.catalogDatasetVersionId,
       assetDatasetVersionId: cursor.assetDatasetVersionId,
       filterIdentity,
@@ -512,11 +594,12 @@ async function resolveAbilitySliceRequest(
     catalogDatasetVersionId = meta.datasetVersionId;
     assetDatasetVersionId = meta.assetDatasetVersionId;
   }
-  await assertCatalogDatasetPairAvailable(
+  const source = await assertCatalogDatasetPairAvailable(
     catalogDatasetVersionId,
     assetDatasetVersionId,
   );
   return {
+    source,
     catalogDatasetVersionId,
     assetDatasetVersionId,
     filterIdentity,
@@ -587,63 +670,79 @@ export const getAbilityByInternalName = cache(
     locale: "en" | "zh-CN",
     datasetVersionId?: string,
   ): Promise<AbilityDetail | null> {
-    const database = await ensureReady();
+    const database = await getCatalogDatabase();
     const meta = await getCatalogMeta(datasetVersionId);
     if (!meta) return null;
-    const ability = await database.query<AbilityDetail["ability"]>(
-      "SELECT * FROM abilities WHERE dataset_version_id = $1 AND internal_name = $2",
-      [meta.datasetVersionId, internalName],
-    );
-    if (!ability.rowCount) return null;
-    const [localizations, values, idMappings, bindings, sources] =
-      await Promise.all([
-        database.query<AbilityDetail["localizations"][number]>(
-          "SELECT * FROM ability_localizations WHERE dataset_version_id = $1 AND ability_internal_name = $2 ORDER BY CASE WHEN locale = $3 THEN 0 WHEN locale = 'en' THEN 1 ELSE 2 END, locale",
-          [meta.datasetVersionId, internalName, locale],
-        ),
-        database.query<AbilityDetail["values"][number]>(
-          "SELECT value_key, ordinal, scalar_value, level_values, modifiers, raw_value FROM ability_values WHERE dataset_version_id = $1 AND ability_internal_name = $2 ORDER BY ordinal",
-          [meta.datasetVersionId, internalName],
-        ),
-        database.query<AbilityDetail["idMappings"][number]>(
-          "SELECT ability_id, source_path, source_line FROM ability_id_mappings WHERE dataset_version_id = $1 AND internal_name = $2 ORDER BY ability_id, source_line",
-          [meta.datasetVersionId, internalName],
-        ),
-        database.query<AbilityDetail["bindings"][number]>(
-          `SELECT b.hero_id, h.internal_name AS hero_internal_name, h.slug,
+    // One verified read-only snapshot keeps the source, bindings, values
+    // and talent links consistent without opening a session for each query.
+    const rows = await database.readSnapshot(async (reader) => {
+      const ability = await reader.query<AbilityDetail["ability"]>(
+        "SELECT * FROM abilities WHERE dataset_version_id = $1 AND internal_name = $2",
+        [meta.datasetVersionId, internalName],
+      );
+      if (!ability.rowCount) return null;
+      const localizations = await reader.query<
+        AbilityDetail["localizations"][number]
+      >(
+        "SELECT * FROM ability_localizations WHERE dataset_version_id = $1 AND ability_internal_name = $2 ORDER BY CASE WHEN locale = $3 THEN 0 WHEN locale = 'en' THEN 1 ELSE 2 END, locale",
+        [meta.datasetVersionId, internalName, locale],
+      );
+      const values = await reader.query<AbilityDetail["values"][number]>(
+        "SELECT value_key, ordinal, scalar_value, level_values, modifiers, raw_value FROM ability_values WHERE dataset_version_id = $1 AND ability_internal_name = $2 ORDER BY ordinal",
+        [meta.datasetVersionId, internalName],
+      );
+      const idMappings = await reader.query<
+        AbilityDetail["idMappings"][number]
+      >(
+        "SELECT ability_id, source_path, source_line FROM ability_id_mappings WHERE dataset_version_id = $1 AND internal_name = $2 ORDER BY ability_id, source_line",
+        [meta.datasetVersionId, internalName],
+      );
+      const bindings = await reader.query<
+        AbilityDetail["bindings"][number] & { skill_ids: string[] }
+      >(
+        `SELECT b.hero_id, h.internal_name AS hero_internal_name, h.slug,
            COALESCE(req.display_name, en.display_name, h.internal_name) AS hero_name,
-           b.relation_kind, b.source_slot, b.ordinal, b.is_current, b.source_path, b.source_line
+           b.relation_kind, b.source_slot, b.ordinal, b.is_current, b.source_path, b.source_line,
+           ARRAY(SELECT DISTINCT sibling.ability_internal_name
+             FROM hero_ability_bindings sibling
+             WHERE b.is_current AND sibling.is_current AND sibling.dataset_version_id = b.dataset_version_id
+               AND sibling.hero_id = b.hero_id AND sibling.relation_kind <> 'talent'
+               AND sibling.ability_internal_name <> 'generic_hidden') AS skill_ids
          FROM hero_ability_bindings b
          JOIN heroes h ON h.dataset_version_id = b.dataset_version_id AND h.hero_id = b.hero_id
          LEFT JOIN hero_localizations req ON req.dataset_version_id = h.dataset_version_id AND req.hero_id = h.hero_id AND req.locale = $3
          LEFT JOIN hero_localizations en ON en.dataset_version_id = h.dataset_version_id AND en.hero_id = h.hero_id AND en.locale = 'en'
          WHERE b.dataset_version_id = $1 AND b.ability_internal_name = $2
          ORDER BY b.is_current DESC, b.hero_id, b.ordinal, b.relation_kind`,
-          [meta.datasetVersionId, internalName, locale],
-        ),
-        database.query<AbilityDetail["sources"][number]>(
-          `SELECT occurrence_ordinal, source_path, source_line, declaration_kind, raw_definition,
+        [meta.datasetVersionId, internalName, locale],
+      );
+      const sources = await reader.query<AbilityDetail["sources"][number]>(
+        `SELECT occurrence_ordinal, source_path, source_line, declaration_kind, raw_definition,
            resolved_definition, raw_sha256, resolved_sha256, unknown_fields
          FROM entity_source_records
          WHERE dataset_version_id = $1 AND entity_type = 'ability' AND entity_key = $2
          ORDER BY occurrence_ordinal`,
-          [meta.datasetVersionId, internalName],
-        ),
-      ]);
-    if (ability.rows[0].definition_kind === "talent") {
-      const linked = await database.query<ValueRow>(
-        `SELECT value_key, level_values, scalar_value, modifiers FROM ability_values WHERE dataset_version_id = $1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(modifiers) m WHERE m->>'key' = $2)`,
         [meta.datasetVersionId, internalName],
       );
-      for (const value of talentValues(internalName, linked.rows))
-        values.rows.push({
-          ...value,
-          ordinal: values.rows.length,
-          scalar_value: null,
-          modifiers: [],
-          raw_value: null,
-        });
-    }
+      if (ability.rows[0].definition_kind === "talent") {
+        const linked = await reader.query<ValueRow>(
+          `SELECT value_key, level_values, scalar_value, modifiers FROM ability_values WHERE dataset_version_id = $1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(modifiers) m WHERE m->>'key' = $2)`,
+          [meta.datasetVersionId, internalName],
+        );
+        for (const value of talentValues(internalName, linked.rows))
+          values.rows.push({
+            ...value,
+            ordinal: values.rows.length,
+            scalar_value: null,
+            modifiers: [],
+            raw_value: null,
+          });
+      }
+      return { ability, localizations, values, idMappings, bindings, sources };
+    });
+    if (!rows) return null;
+    const { ability, localizations, values, idMappings, bindings, sources } =
+      rows;
     await Promise.all(
       localizations.rows.map(async (row) => {
         const tokens = await getGameLocalization(
@@ -660,20 +759,28 @@ export const getAbilityByInternalName = cache(
       localizations: localizations.rows,
       values: values.rows,
       idMappings: idMappings.rows,
+      relatedAbilityIds: [
+        ...new Set(bindings.rows.flatMap((row) => row.skill_ids)),
+      ],
       bindings: bindings.rows,
       sources: sources.rows,
     };
   },
 );
 
-/** One batched read for the hero's tooltips, preserving the selected catalog. */
+/** One batched read for a hero or just the skills referenced by a detail page. */
 export async function getHeroSpellbook(
-  dataset: string,
-  heroId: number,
+  meta: Pick<
+    ActiveDatasetMeta,
+    "datasetVersionId" | "clientVersion" | "sourceCommit"
+  >,
+  source: string | readonly string[],
   locale: string,
-  sourceCommit: string | null = null,
 ) {
-  const database = await ensureReady();
+  if (typeof source !== "string" && source.length === 0) return [];
+  const { datasetVersionId: dataset, sourceCommit } = meta;
+  const purposes = getPurposeIndex(meta);
+  const database = await getCatalogDatabase();
   const result = await database.query<
     import("@/presentation/dota").TooltipAbility & {
       relation_kind: string;
@@ -695,12 +802,18 @@ export async function getHeroSpellbook(
     FROM hero_ability_bindings b JOIN abilities a ON a.dataset_version_id = b.dataset_version_id AND a.internal_name = b.ability_internal_name
     LEFT JOIN ability_localizations l ON l.dataset_version_id = a.dataset_version_id AND l.ability_internal_name = a.internal_name AND l.locale = $3
     LEFT JOIN ability_localizations en ON en.dataset_version_id = a.dataset_version_id AND en.ability_internal_name = a.internal_name AND en.locale = 'en'
-    WHERE b.dataset_version_id = $1 AND b.hero_id = $2 AND b.is_current
+    WHERE b.dataset_version_id = $1 AND b.is_current AND ${
+      typeof source === "string"
+        ? "b.hero_id = (SELECT h.hero_id FROM heroes h WHERE h.dataset_version_id = $1 AND h.slug = $2)"
+        : "b.ability_internal_name = ANY($2::text[]) AND b.relation_kind <> 'talent'"
+    }
     ORDER BY b.ordinal, b.relation_kind`,
-    [dataset, heroId, locale],
+    [dataset, source, locale],
   );
   const tokens = await getGameLocalization(dataset, sourceCommit, locale);
   for (const row of result.rows) {
+    if (purposes)
+      row.purpose = purposes.get(row.internal_name) ?? { status: "external" };
     const prefix = `dota_tooltip_ability_${row.internal_name}`;
     for (const field of [
       "display_name",

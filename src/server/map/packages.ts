@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { z } from "zod";
-import { mapPackageSchema } from "@/domain/map/schema";
+import { mapPackageSchema, type MapPackage } from "@/domain/map/schema";
+import { ResourceCache } from "@/lib/resource-cache";
 import { insideFile, sha256 } from "@/importers/dota-map/files";
 
 export const mapCollectionSchema = z
@@ -29,6 +30,23 @@ export const mapCollectionSchema = z
 export async function readCollection(file: string) {
   return mapCollectionSchema.parse(JSON.parse(await readFile(file, "utf8")));
 }
+// The parsed map is immutable. Check the current file and collection on every
+// read, including reads for individual images. Only reuse the schema projection.
+function createParsedMaps() {
+  return new ResourceCache<MapPackage>({
+    entries: 3,
+    bytes: 24 * 1024 * 1024,
+  });
+}
+// A warmed page and the first texture request may use different bundles.
+// The cache holds no collection pointers, file contents or access decisions.
+const runtime = globalThis as typeof globalThis & {
+  medota2ParsedMaps?: ResourceCache<MapPackage>;
+};
+const parsedMaps =
+  process.env.NODE_ENV === "production"
+    ? (runtime.medota2ParsedMaps ??= createParsedMaps())
+    : createParsedMaps();
 export async function loadMapPackage(
   collectionPath: string | undefined,
   legacyPath: string | undefined,
@@ -54,11 +72,14 @@ export async function loadMapPackage(
   }
   const bytes = await readFile(resolve(root, "map.json"));
   const revision = sha256(bytes);
-  const map = mapPackageSchema.parse(JSON.parse(bytes.toString("utf8")));
+  if (selected && selected.revision !== revision)
+    throw new Error("Map collection identity/checksum mismatch");
+  const map = await parsedMaps.get(JSON.stringify([root, revision]), async () =>
+    mapPackageSchema.parse(JSON.parse(bytes.toString("utf8"))),
+  );
   if (
     selected &&
-    (selected.revision !== revision ||
-      selected.patch !== map.provenance.public_source?.patch ||
+    (selected.patch !== map.provenance.public_source?.patch ||
       selected.clientVersion !== map.provenance.client_version)
   )
     throw new Error("Map collection identity/checksum mismatch");
@@ -78,8 +99,26 @@ export async function loadMapAsset(
       ? pkg.map.image
       : pkg.map.rasterLayers.find((l) => l.file === name);
   if (!asset) return null;
-  const bytes = await readFile(await insideFile(pkg.root, asset.file));
+  const bytes = await readCheckedImage(pkg.root, asset);
+  return { bytes, revision: pkg.revision, sha256: asset.sha256 };
+}
+
+async function readCheckedImage(
+  root: string,
+  asset: { file: string; sha256: string },
+) {
+  const bytes = await readFile(await insideFile(root, asset.file));
   if (sha256(bytes) !== asset.sha256)
     throw new Error("Map asset checksum mismatch");
-  return { bytes, revision: pkg.revision, sha256: asset.sha256 };
+  return bytes;
+}
+
+/** Only the two small overlay images can travel with the scene. Larger
+ * images or failed reads keep the normal checked HTTP path. */
+export async function smallRasterBytes(
+  root: string,
+  layer: Pick<MapPackage["rasterLayers"][number], "file" | "sha256">,
+) {
+  const bytes = await readCheckedImage(root, layer);
+  return bytes.length <= 16 * 1024 ? bytes.toString("base64") : undefined;
 }

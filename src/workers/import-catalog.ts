@@ -1,5 +1,6 @@
 import { readPinnedItemSnapshot } from "@/importers/dota-vpk/item-snapshot";
 import { itemCoverage } from "@/importers/dota-vpk/item-coverage";
+import { reportImportedPurposes } from "./purpose-report";
 import { visibleCatalogs } from "@/server/catalog-visibility";
 import { publishesOnImport } from "@/domain/environment";
 
@@ -210,6 +211,10 @@ async function main(): Promise<void> {
           clientVersion: steam.clientVersion,
           sourceRevision: steam.sourceRevision,
           itemCoverage: itemReport,
+          abilityPurposes:
+            result.gate !== "red" && result.reviewStatus !== "rejected"
+              ? await reportImportedPurposes(pool, result.catalogVersionId)
+              : null,
           counts: {
             heroes: heroDataset.counts,
             abilities: abilityDataset.counts,

@@ -5,6 +5,7 @@ import { createTranslator } from "@/i18n/messages";
 import { gameLocale } from "@/i18n/config";
 import { DEFAULT_LOCALE, type Locale } from "@/i18n/locale";
 import "server-only";
+import { cache } from "react";
 import patch741fEnglish from "@/data/patch-notes/7.41f.en.json";
 import patch741f from "@/data/patch-notes/7.41f.json";
 import type {
@@ -24,8 +25,10 @@ import {
   type ValueRow,
 } from "@/presentation/dota";
 import {
+  changeAbility,
+  mergeChangeNames,
   matchesPatchBoundary,
-  readableChanges,
+  readableChangeBatches,
   type ChangeDictionary,
   type ChangeIdentity,
   type ReadableChange,
@@ -36,7 +39,9 @@ import {
   type UnitDefinition,
 } from "@/domain/units";
 import { getUnitPortraits } from "@/server/repositories/units";
+import { getCatalogMeta } from "@/server/repositories/heroes";
 import { getItemOverview } from "@/server/repositories/items";
+import { betweenBatches, runChangeBatches } from "./change-priority";
 import { readEntityVersion } from "./entity-version-diff";
 import { getGameLocalization } from "./game-localization";
 
@@ -178,18 +183,57 @@ function dictionary(
       },
     };
   }
-  const allValues = (snapshot.groups.ability?.entities ?? []).flatMap(
-    (a) => Object.values(a.fields.values ?? {}) as ValueRow[],
+  // Index the complete bindings first: an unchanged sibling still counts
+  // towards the level of a changed talent, even when its card is never needed.
+  const bindings = new Map<
+    string,
+    NonNullable<typeof snapshot.groups.relation>["entities"]
+  >();
+  for (const row of snapshot.groups.relation?.entities ?? []) {
+    if (!row.key.startsWith("hero-ability:") || !row.fields.is_current)
+      continue;
+    const id = String(row.fields.hero_id);
+    const owned = bindings.get(id) ?? [];
+    owned.push(row);
+    bindings.set(id, owned);
+  }
+  const owners = new Map<
+    string,
+    Pick<ChangeIdentity, "heroKey" | "talentLevel">
+  >();
+  for (const [heroId, heroKey] of Object.entries(names.heroIds)) {
+    const owned = bindings.get(heroId) ?? [];
+    const talents = owned
+      .filter((b) => b.fields.relation_kind === "talent")
+      .sort(
+        (a, b) =>
+          Number(String(a.fields.source_slot).replace("Ability", "")) -
+          Number(String(b.fields.source_slot).replace("Ability", "")),
+      );
+    for (const b of owned) {
+      const id = String(b.fields.ability_internal_name);
+      const owner = owners.get(id) ?? { heroKey };
+      const talent = talents.indexOf(b);
+      if (talent >= 0) owner.talentLevel = 10 + 5 * Math.floor(talent / 2);
+      owners.set(id, owner);
+    }
+  }
+  const abilities = new Map(
+    (snapshot.groups.ability?.entities ?? []).map((a) => [a.key, a]),
   );
   const talentRows = new Map<string, ValueRow[]>();
-  for (const row of allValues)
-    for (const mod of row.modifiers ?? [])
-      if (mod.key.startsWith("special_bonus_")) {
-        const rows = talentRows.get(mod.key) ?? [];
-        rows.push(row);
-        talentRows.set(mod.key, rows);
-      }
-  for (const a of snapshot.groups.ability?.entities ?? []) {
+  for (const a of abilities.values()) {
+    for (const row of Object.values(a.fields.values ?? {}) as ValueRow[])
+      for (const mod of row.modifiers ?? [])
+        if (mod.key.startsWith("special_bonus_")) {
+          const rows = talentRows.get(mod.key) ?? [];
+          rows.push(row);
+          talentRows.set(mod.key, rows);
+        }
+  }
+  names.resolveAbility = (key) => {
+    const a = abilities.get(key);
+    if (!a) return;
     const loc = localizations.get(`ability:${a.key}:${lang}`);
     const rows = Object.values(a.fields.values ?? {}) as ValueRow[];
     const values = textValues(
@@ -207,7 +251,8 @@ function dictionary(
         ])
         .filter(([, v]) => v),
     );
-    names.abilities[a.key] = {
+    return {
+      ...owners.get(a.key),
       key: a.key,
       name: displayName(
         localized,
@@ -287,78 +332,118 @@ function dictionary(
       valueRows: Object.fromEntries(rows.map((row) => [row.value_key, row])),
       href: withRelease(`/abilities/${a.key}`, snapshot.version),
     };
-  }
-  const bindings =
-    snapshot.groups.relation?.entities.filter(
-      (r) => r.key.startsWith("hero-ability:") && r.fields.is_current,
-    ) ?? [];
-  for (const heroKey of Object.values(names.heroIds)) {
-    const heroId = Object.entries(names.heroIds).find(
-      ([, k]) => k === heroKey,
-    )![0];
-    const owned = bindings.filter((b) => String(b.fields.hero_id) === heroId);
-    const talents = owned
-      .filter((b) => b.fields.relation_kind === "talent")
-      .sort(
-        (a, b) =>
-          Number(String(a.fields.source_slot).replace("Ability", "")) -
-          Number(String(b.fields.source_slot).replace("Ability", "")),
-      );
-    for (const b of owned) {
-      const ability = names.abilities[String(b.fields.ability_internal_name)];
-      if (!ability) continue;
-      ability.heroKey ??= heroKey;
-      const talent = talents.indexOf(b);
-      if (talent >= 0) ability.talentLevel = 10 + 5 * Math.floor(talent / 2);
-    }
-  }
+  };
   return names;
 }
-export async function getReleaseChangesView(
+// Both releases have been admitted by the page. Labels and unit art do not
+// depend on which fields changed. Share these checks only in this render.
+export const readChangeLabels = cache(
+  async (release: ReleaseOption, locale: Locale) => {
+    const { catalogId, sourceCommit } = release;
+    const [tokens, portraits] = await Promise.all([
+      catalogId
+        ? getGameLocalization(catalogId, sourceCommit, gameLocale(locale))
+        : Promise.resolve<Record<string, string>>({}),
+      catalogId ? getUnitPortraits(catalogId) : {},
+    ]);
+    return { tokens, portraits };
+  },
+);
+export async function readChangeInputs(
   from: ReleaseOption,
   to: ReleaseOption,
   changes: EntityVersionChange[],
   locale: Locale = DEFAULT_LOCALE,
 ) {
-  const lang = gameLocale(locale);
-  const t = createTranslator(locale);
+  const editions = [patch741f];
+  const sourcePatch =
+    editions.find((edition) => matchesPatchBoundary(edition, from, to)) ?? null;
+  const measuredEdition =
+    sourcePatch ??
+    editions.find((edition) => matchesPatchBoundary(edition, to, from));
+  // The comparison covers many unrelated tables. Only reviewed item
+  // changes and direct item references need the two complete VPK shop lists.
+  const usesItems =
+    Boolean(measuredEdition) ||
+    changes.some((change) => change.entityKey.includes("item_"));
+  const overview = async (release: ReleaseOption) => {
+    if (!release.catalogId) return null;
+    if (usesItems) return getItemOverview(release.catalogId, false);
+    return {
+      meta: await getCatalogMeta(release.catalogId),
+      snapshot: null,
+      imageVersion: null,
+      missingIcons: [] as string[],
+    };
+  };
   const [
+    before,
+    after,
+    { tokens: beforeTokens, portraits: oldPortraits },
+    { tokens: afterTokens, portraits: newPortraits },
+    oldItems,
+    newItems,
+  ] = await Promise.all([
+    readEntityVersion(from.id),
+    readEntityVersion(to.id),
+    readChangeLabels(from, locale),
+    readChangeLabels(to, locale),
+    overview(from),
+    overview(to),
+  ]);
+  return {
+    from,
+    to,
+    changes,
+    locale,
+    sourcePatch,
+    measuredEdition,
     before,
     after,
     beforeTokens,
     afterTokens,
-    oldItems,
-    newItems,
     oldPortraits,
     newPortraits,
-  ] = await Promise.all([
-    readEntityVersion(from.id),
-    readEntityVersion(to.id),
-    from.catalogId
-      ? getGameLocalization(from.catalogId, from.sourceCommit, lang)
-      : Promise.resolve<Record<string, string>>({}),
-    to.catalogId
-      ? getGameLocalization(to.catalogId, to.sourceCommit, lang)
-      : Promise.resolve<Record<string, string>>({}),
-    from.catalogId ? getItemOverview(from.catalogId) : null,
-    to.catalogId ? getItemOverview(to.catalogId) : null,
-    from.catalogId ? getUnitPortraits(from.catalogId) : {},
-    to.catalogId ? getUnitPortraits(to.catalogId) : {},
-  ]);
+    oldItems,
+    newItems,
+  };
+}
+
+export type ChangeInputs = Awaited<ReturnType<typeof readChangeInputs>>;
+
+export async function getReleaseChangesView({
+  from,
+  to,
+  changes,
+  locale,
+  sourcePatch,
+  measuredEdition,
+  before,
+  after,
+  beforeTokens,
+  afterTokens,
+  oldPortraits,
+  newPortraits,
+  oldItems,
+  newItems,
+}: ChangeInputs) {
+  const lang = gameLocale(locale);
+  const t = createTranslator(locale);
   const oldNames = dictionary(
-      before,
-      beforeTokens,
-      locale,
-      oldItems?.meta?.assetDatasetVersionId,
-      oldPortraits,
-    ),
-    newNames = dictionary(
-      after,
-      afterTokens,
-      locale,
-      newItems?.meta?.assetDatasetVersionId,
-      newPortraits,
-    );
+    before,
+    beforeTokens,
+    locale,
+    oldItems?.meta?.assetDatasetVersionId,
+    oldPortraits,
+  );
+  await betweenBatches();
+  const newNames = dictionary(
+    after,
+    afterTokens,
+    locale,
+    newItems?.meta?.assetDatasetVersionId,
+    newPortraits,
+  );
   for (const [dict, overview, release] of [
     [oldNames, oldItems, from],
     [newNames, newItems, to],
@@ -405,29 +490,8 @@ export async function getReleaseChangesView(
       };
     }
   }
-  const names: ChangeDictionary = {
-    heroes: { ...oldNames.heroes, ...newNames.heroes },
-    units: { ...oldNames.units, ...newNames.units },
-    heroIds: { ...oldNames.heroIds, ...newNames.heroIds },
-    abilities: { ...oldNames.abilities, ...newNames.abilities },
-  };
-  for (const family of ["heroes", "abilities", "units"] as const) {
-    for (const [key, identity] of Object.entries(names[family] ?? {})) {
-      const before = oldNames[family]?.[key]?.preview,
-        after = identity.preview;
-      if (before && after && before.kind === after.kind)
-        after.searchNames = [
-          ...new Set([
-            before.name,
-            ...(before.searchNames ?? []),
-            ...(after.searchNames ?? []),
-          ]),
-        ];
-    }
-  }
-  const editions = [patch741f];
-  const sourcePatch =
-    editions.find((edition) => matchesPatchBoundary(edition, from, to)) ?? null;
+  await betweenBatches();
+  const names = mergeChangeNames(oldNames, newNames);
   const patch =
     sourcePatch && lang === "en"
       ? {
@@ -437,7 +501,7 @@ export async function getReleaseChangesView(
             ...hero,
             abilities: hero.abilities.map((ability) => ({
               ...ability,
-              name: names.abilities[ability.key]?.name ?? ability.key,
+              name: changeAbility(names, ability.key)?.name ?? ability.key,
             })),
           })),
           items: patch741fEnglish.items.map((item) => ({
@@ -452,9 +516,6 @@ export async function getReleaseChangesView(
           })),
         }
       : sourcePatch;
-  const measuredEdition =
-    sourcePatch ??
-    editions.find((edition) => matchesPatchBoundary(edition, to, from));
   const reversedItems = Boolean(measuredEdition && !patch);
   const itemChanges: EntityVersionChange[] = measuredEdition
     ? (measuredEdition.itemChanges as EntityVersionChange[]).map((change) =>
@@ -484,17 +545,20 @@ export async function getReleaseChangesView(
           fallback,
       );
       names.abilities[key] = {
-        ...names.abilities[key],
+        ...changeAbility(names, key),
         key,
         name: key.startsWith("item_recipe_") ? t("{name}图纸", { name }) : name,
       };
     }
-  const presented = readableChanges(
-    [...changes, ...itemChanges],
-    names,
-    oldNames,
-    locale,
+  const presented = await runChangeBatches(
+    readableChangeBatches(
+      [...changes, ...itemChanges],
+      names,
+      oldNames,
+      locale,
+    ),
   );
+  await betweenBatches();
   const groups = new Map<string, ChangeGroup>();
   const section = (
     identity: ChangeIdentity,
@@ -503,7 +567,7 @@ export async function getReleaseChangesView(
   ): ChangeSection => {
     const owner =
       names.heroes[groupKey] ??
-      names.abilities[groupKey] ??
+      changeAbility(names, groupKey) ??
       names.units?.[groupKey] ??
       identity;
     let group = groups.get(groupKey);
@@ -551,7 +615,7 @@ export async function getReleaseChangesView(
           "hero",
         ).notes = hero.talents;
       for (const ability of hero.abilities) {
-        const skill = names.abilities[ability.key] ?? {
+        const skill = changeAbility(names, ability.key) ?? {
           key: ability.key,
           name: displayName(ability.name),
         };
@@ -560,7 +624,7 @@ export async function getReleaseChangesView(
     }
     for (const item of patch.items)
       section(
-        names.abilities[item.key] ?? {
+        changeAbility(names, item.key) ?? {
           key: item.key,
           name: displayName(item.name),
         },
@@ -643,6 +707,7 @@ export async function getReleaseChangesView(
       ]),
     )
     .join("\n");
+  const seenNames = new Set<string>();
   const references = [
     ...Object.values(names.heroes).flatMap((identity) =>
       identity.preview ? [identity.preview] : [],
@@ -658,12 +723,11 @@ export async function getReleaseChangesView(
         Boolean(entity),
       ),
     ),
-  ].filter(
-    (entity, index, all) =>
-      entity.name.length >= 2 &&
-      referenceText.includes(entity.name) &&
-      all.findIndex((candidate) => candidate.name === entity.name) === index,
-  );
+  ].filter(({ name }) => {
+    if (name.length < 2 || seenNames.has(name)) return false;
+    seenNames.add(name);
+    return referenceText.includes(name);
+  });
   return {
     references,
     groups: [...groups.values()],

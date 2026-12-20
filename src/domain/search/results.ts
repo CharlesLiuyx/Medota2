@@ -13,6 +13,7 @@ export interface SearchHit {
   detail: string;
 }
 export interface SearchResults {
+  assetDatasetVersionId: string;
   release: string;
   hits: SearchHit[];
   missing: SearchKind[];

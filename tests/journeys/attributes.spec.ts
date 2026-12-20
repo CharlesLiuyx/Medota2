@@ -174,17 +174,22 @@ test("attributes: bidirectional armor links, calculation, search, language and h
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
-  await page.goto("/attributes/dispel-type?lang=zh-CN");
+  const dispel = await page.goto("/attributes/dispel-type?lang=zh-CN");
   await expect(page.locator("h1")).toHaveText("驱散类型");
   await expect(
     page.getByRole("heading", { name: "枚举值", exact: true }),
   ).toBeVisible();
+  // Check the streamed document too. A replacement section can have the
+  // same fragment IDs as its fallback before React removes the old nodes.
+  const html = await dispel!.text();
   for (const value of [
     "SPELL_DISPELLABLE_YES",
     "SPELL_DISPELLABLE_YES_STRONG",
     "SPELL_DISPELLABLE_NO",
-  ])
+  ]) {
+    expect(html.split(`id="${value}"`).length - 1).toBe(1);
     await expect(page.getByText(value, { exact: true })).toBeVisible();
+  }
   await page.getByRole("combobox", { name: "枚举值筛选", exact: true }).click();
   await page.getByRole("option", { name: "仅强驱散", exact: true }).click();
   const enumResults = page.getByRole("list", { name: "属性关联结果" });
@@ -364,6 +369,7 @@ test("attributes: complete damage phrases navigate to pinned enum explanations",
         exact: true,
       });
       await expect(magical).toBeVisible();
+      await expect(magical.locator("svg.lucide-zap")).toBeVisible();
       await expect(magical).toHaveAttribute(
         "data-attribute-reference",
         "damage-type",
@@ -383,6 +389,16 @@ test("attributes: complete damage phrases navigate to pinned enum explanations",
       expect(new URL(page.url()).searchParams.get("lang")).toBe(locale);
       expect(new URL(page.url()).hash).toBe("#DAMAGE_TYPE_MAGICAL");
       await expect(page.locator("#DAMAGE_TYPE_MAGICAL")).toBeInViewport();
+      for (const [type, icon] of [
+        ["PHYSICAL", "sword"],
+        ["MAGICAL", "zap"],
+        ["PURE", "diamond"],
+        ["NONE", "circle-off"],
+      ]) {
+        await expect(
+          page.locator(`#DAMAGE_TYPE_${type} dt svg.lucide-${icon}`),
+        ).toBeVisible();
+      }
       for (const [value, name] of [
         ["DAMAGE_TYPE_PHYSICAL", locale === "en" ? "Physical" : "物理"],
         ["DAMAGE_TYPE_PURE", locale === "en" ? "Pure" : "纯粹"],

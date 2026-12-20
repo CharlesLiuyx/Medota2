@@ -1,5 +1,6 @@
 "use client";
 import { preload } from "react-dom";
+import { usePageResource } from "../use-page-resource";
 import { loadMapRaster } from "./raster-cache";
 import { preparedRoutingGrid } from "./prepared-routing";
 import { useMapVisionResource } from "./use-map-vision-resource";
@@ -65,12 +66,8 @@ import {
   laneWave,
   type BarracksState,
 } from "@/domain/map/economy";
-import {
-  MAP_LAYERS,
-  type MapLayer,
-  type MapPoint,
-  type MapViewData,
-} from "@/domain/map/schema";
+import { MAP_LAYERS, type MapLayer } from "@/domain/map/layers";
+import type { MapPoint, MapViewData } from "@/domain/map/schema";
 import {
   fitScale,
   distanceToPath,
@@ -92,6 +89,34 @@ type MapControls = {
   focus(point: MapPoint): void;
   hover(point: MapPoint | null): void;
 };
+function prepareCurrentLayer(data: MapViewData, grid: NavGrid) {
+  const paths = data.routing?.currents;
+  if (!paths?.length) return null;
+  const routing = preparedRoutingGrid(data.routing, data.points);
+  if (!routing) return null;
+  const field = currentField(routing, paths);
+  const cells = [];
+  const arrows = [];
+  for (let i = 0; i < field.bonus.length; i++) {
+    if (!(field.bonus[i] > 0)) continue;
+    cells.push(i);
+    const col = i % grid.width;
+    const row = Math.floor(i / grid.width);
+    if (col % 3 === 0 && row % 3 === 0)
+      arrows.push({
+        x: grid.x + (col + 0.5) * grid.cell,
+        y: grid.y + (row + 0.5) * grid.cell,
+        angle: Math.atan2(-field.y[i], field.x[i]),
+      });
+  }
+  return { paint: prepareGridPaint(grid, cells), arrows };
+}
+function prepareNoWardLayer(grid: NavGrid) {
+  const mask = grid.noWard ?? "";
+  const cells = [];
+  for (let i = 0; i < mask.length; i++) if (mask[i] === "1") cells.push(i);
+  return prepareGridPaint(grid, cells);
+}
 const layerOrder: MapLayer[] = [
   "tree",
   "camp",
@@ -138,10 +163,17 @@ const MapImageHints = memo(function MapImageHints({
 }: {
   data: MapViewData;
 }) {
+  // Match the destination of the bitmap decoder. A preload tagged as an
+  // image cannot satisfy fetch(), causing the same raster to be read twice.
+  const bitmap = { as: "fetch", crossOrigin: "anonymous" } as const;
   if (data.imageUrl)
-    preload(data.imageUrl, { as: "image", fetchPriority: "high" });
+    preload(data.overviewUrl ?? data.imageUrl, {
+      ...bitmap,
+      fetchPriority: "high",
+    });
   for (const layer of data.rasterLayers ?? [])
-    preload(layer.url, { as: "image" });
+    if (!layer.base64)
+      preload(layer.url, layer.id === "height" ? { as: "image" } : bitmap);
   if (data.mapIcons) {
     const used = new Set(Object.values(data.mapIcons.points));
     for (const icon of data.mapIcons.icons)
@@ -151,14 +183,22 @@ const MapImageHints = memo(function MapImageHints({
 });
 export function MapViewer({
   data: initialData,
+  catalogRequest,
   versionControls,
 }: {
-  data: MapViewData;
+  data: MapViewData | string;
+  catalogRequest?: Promise<
+    Pick<MapViewData, "unitNames" | "visionPresets"> | { unavailable: true }
+  >;
   versionControls?: ReactNode;
 }) {
   // The parent keys this immutable payload by map revision and Catalog. A locale
   // navigation must not rebuild routing inputs or discard the Worker cache.
-  const [baseData] = useState(initialData);
+  // One plain JSON payload avoids visiting thousands of points and their
+  // properties individually in the React server stream.
+  const [baseData] = useState<MapViewData>(() =>
+    typeof initialData === "string" ? JSON.parse(initialData) : initialData,
+  );
   const visionResource = useMapVisionResource(baseData);
   const {
     scene: visionScene,
@@ -171,12 +211,23 @@ export function MapViewer({
     sceneRef.current = visionScene;
   }, [visionScene]);
   const data = baseData;
+  // Preserve the map and route planner identities even if the catalog arrives
+  // in the middle of a gesture. Only panels that use names or presets update.
+  const [catalogSource] = useState(catalogRequest);
+  const catalog = usePageResource(catalogSource);
+  const panelData = useMemo(
+    () =>
+      catalog && !("unavailable" in catalog)
+        ? { ...baseData, ...catalog }
+        : baseData,
+    [baseData, catalog],
+  );
   const visionData = useMemo(
     () =>
       visionResource.scene
-        ? { ...baseData, visionScene: visionResource.scene }
-        : baseData,
-    [baseData, visionResource.scene],
+        ? { ...panelData, visionScene: visionResource.scene }
+        : panelData,
+    [panelData, visionResource.scene],
   );
   const visionIntent = useRef(false);
   const [visionWaiting, setVisionWaiting] = useState(false);
@@ -269,10 +320,11 @@ export function MapViewer({
   const laneHover = useRef<string[]>([]);
   const [includeChildren, setIncludeChildren] = useState(true);
   const [imageError, setImageError] = useState(false);
-  const texture = useRef<HTMLImageElement | null>(null);
-  const overlayTextures = useRef(
-    new Map<string, HTMLImageElement | HTMLCanvasElement>(),
-  );
+  type Raster = Awaited<ReturnType<typeof loadMapRaster>>;
+  const overview = useRef<Raster | null>(null);
+  const original = useRef<Raster | null>(null);
+  const requestOriginal = useRef<() => void>(() => {});
+  const overlayTextures = useRef(new Map<string, Raster["image"]>());
   const markerTextures = useRef(new Map<string, HTMLImageElement>());
   const [markerImageError, setMarkerImageError] = useState(false);
   const [terrainLayer, setTerrainLayer] = useState<string>("");
@@ -447,16 +499,6 @@ export function MapViewer({
       },
     [data.routing, data.bounds],
   );
-  const currents = useMemo(
-    () =>
-      data.routing?.currents?.length && data.routing.grid
-        ? currentField(
-            preparedRoutingGrid(data.routing, data.points)!,
-            data.routing.currents,
-          )
-        : null,
-    [data.routing, data.points],
-  );
   const treeBlocks = useMemo(
     () =>
       treeCells(
@@ -563,27 +605,47 @@ export function MapViewer({
     live.current = drawState;
     redraw.current();
   }, [drawState]);
-  useEffect(() => {
-    texture.current = null;
-    if (!data.imageUrl) return;
+  // Arm the camera, input handlers and image requests at commit. Leave
+  // decoding and painting asynchronous, so the first usable frame need not
+  // wait for a second frame just to subscribe to the canvas.
+  const { imageUrl, overviewUrl } = data;
+  useLayoutEffect(() => {
+    overview.current = original.current = null;
+    if (!imageUrl) return;
     let disposed = false;
-    const img = new Image();
-    img.onload = () => {
-      if (!disposed) {
-        texture.current = img;
-        setImageError(false);
-        redraw.current();
-      }
+    let started = false;
+    // Keep drawing at the current scale while a larger texture decodes.
+    const loadOriginal = () => {
+      if (started || disposed) return;
+      started = true;
+      void loadMapRaster(imageUrl)
+        .then((raster) => {
+          if (disposed) return;
+          original.current = raster;
+          setImageError(false);
+          redraw.current();
+        })
+        .catch(() => {
+          if (!disposed) setImageError(true);
+        });
     };
-    img.onerror = () => {
-      if (!disposed) setImageError(true);
-    };
-    img.src = data.imageUrl;
+    requestOriginal.current = loadOriginal;
+    if (overviewUrl) {
+      void loadMapRaster(overviewUrl)
+        .then((raster) => {
+          if (disposed) return;
+          overview.current = raster;
+          setImageError(false);
+          redraw.current();
+        })
+        .catch(loadOriginal);
+    } else loadOriginal();
     return () => {
       disposed = true;
+      requestOriginal.current = () => {};
     };
-  }, [data.imageUrl]);
-  useEffect(() => {
+  }, [imageUrl, overviewUrl]);
+  useLayoutEffect(() => {
     const assets = data.mapIcons;
     if (!assets) return;
     let disposed = false;
@@ -592,6 +654,7 @@ export function MapViewer({
       const icon = assets.icons.find((i) => i.key === key);
       if (!icon) continue;
       const image = new Image();
+      image.decoding = "async";
       images.push(image);
       image.onload = () => {
         if (disposed) return;
@@ -612,13 +675,15 @@ export function MapViewer({
     };
   }, [data.mapIcons]);
   const heightPaletteKey = HEIGHT_PALETTE_KEY;
-  useEffect(() => {
+  useLayoutEffect(() => {
     let disposed = false;
     overlayTextures.current.clear();
     for (const layer of data.rasterLayers ?? []) {
       void loadMapRaster(
         layer.url,
         layer.id === "height" ? heightPaletteKey : undefined,
+        "auto",
+        layer.base64,
       )
         .then((raster) => {
           if (disposed) return;
@@ -639,7 +704,7 @@ export function MapViewer({
       disposed = true;
     };
   }, [heightPaletteKey, data.rasterLayers]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current,
       host = surfaceRef.current;
     if (!canvas || !host) return;
@@ -661,8 +726,8 @@ export function MapViewer({
     const clearModifiers = () => {
       controlHeld = false;
     };
-    let backgroundImage: HTMLImageElement | null = null;
-    let backgroundRaster: HTMLImageElement | HTMLCanvasElement | undefined;
+    let backgroundImage: Raster["image"] | null = null;
+    let backgroundRaster: Raster["image"] | undefined;
     let backgroundLabels: typeof live.current.campLabels | null = null;
     let highGround:
       | {
@@ -695,27 +760,12 @@ export function MapViewer({
           treesAtCell.set(cell, bin);
         }
       }
-    const noWardCells = Array.from(treeGrid.noWard ?? "").flatMap(
-      (flag, index) => (flag === "1" ? [index] : []),
-    );
-    const noWardPaint = prepareGridPaint(treeGrid, noWardCells);
+    // These overlays are off on first visit. Prepare each once on demand,
+    // keeping the captured scene stable while toggling or moving the camera.
+    let noWardPaint: ReturnType<typeof prepareGridPaint> | undefined;
+    let currentLayer: ReturnType<typeof prepareCurrentLayer> | undefined;
     const treePaint = prepareGridPaint(treeGrid, treeBlocks);
     const buildingPaint = prepareGridPaint(treeGrid, buildingBlocks);
-    const currentCells = currents
-      ? Array.from(currents.bonus.keys()).filter((i) => currents.bonus[i] > 0)
-      : [];
-    const currentPaint = prepareGridPaint(treeGrid, currentCells);
-    const currentArrows = currentCells
-      .filter(
-        (i) =>
-          (i % treeGrid.width) % 3 === 0 &&
-          Math.floor(i / treeGrid.width) % 3 === 0,
-      )
-      .map((i) => ({
-        x: treeGrid.x + ((i % treeGrid.width) + 0.5) * treeGrid.cell,
-        y: treeGrid.y + (Math.floor(i / treeGrid.width) + 0.5) * treeGrid.cell,
-        angle: Math.atan2(-currents!.y[i], currents!.x[i]),
-      }));
     const pinchAcceleration = createPinchAcceleration();
     const touchAcceleration = createPinchAcceleration();
     // Cache glyph metrics rather than measure identical labels on every frame.
@@ -1195,17 +1245,34 @@ export function MapViewer({
         sightFrame.current.sight.enabled,
       ].join("|");
       const rasterImage = overlayTextures.current.get(terrainLayer);
+      const fit = overview.current;
+      const needOriginal =
+        fit &&
+        ((data.bounds.maxX - data.bounds.minX) *
+          scale *
+          camera.current.zoom *
+          dpr >
+          fit.width ||
+          (data.bounds.maxY - data.bounds.minY) *
+            scale *
+            camera.current.zoom *
+            dpr >
+            fit.height);
+      if (needOriginal && !original.current) requestOriginal.current();
+      const texture =
+        ((needOriginal ? original.current : fit) ?? fit ?? original.current)
+          ?.image ?? null;
       if (
         key !== backgroundKey ||
         Math.abs(offset.x) > backgroundPadding ||
         Math.abs(offset.y) > backgroundPadding ||
-        texture.current !== backgroundImage ||
+        texture !== backgroundImage ||
         rasterImage !== backgroundRaster ||
         campLabels !== backgroundLabels
       ) {
         backgroundKey = key;
         backgroundLabels = campLabels;
-        backgroundImage = texture.current;
+        backgroundImage = texture;
         backgroundRaster = rasterImage;
         backgroundBuilds++;
         backgroundCamera = { ...camera.current };
@@ -1229,11 +1296,11 @@ export function MapViewer({
           x: data.bounds.maxX,
           y: data.bounds.minY,
         });
-        if (texture.current) {
+        if (texture) {
           ctx.imageSmoothingEnabled = true;
           ctx.imageSmoothingQuality = "high";
           ctx.drawImage(
-            texture.current,
+            texture,
             topLeft.x,
             topLeft.y,
             bottomRight.x - topLeft.x,
@@ -1301,10 +1368,12 @@ export function MapViewer({
           }
           ctx.restore();
         }
-        if (showCurrents && currents) {
+        if (showCurrents && currentLayer === undefined)
+          currentLayer = prepareCurrentLayer(data, treeGrid);
+        if (showCurrents && currentLayer) {
           paintGrid(
             ctx,
-            currentPaint,
+            currentLayer.paint,
             treeGrid,
             camera.current,
             {
@@ -1329,7 +1398,7 @@ export function MapViewer({
             3,
             Math.min(7, treeGrid.cell * scale * camera.current.zoom * 0.7),
           );
-          for (const arrow of currentArrows) {
+          for (const arrow of currentLayer.arrows) {
             const p = screen(arrow);
             if (
               p.x < -size - padding ||
@@ -1408,16 +1477,18 @@ export function MapViewer({
           scale,
           dpr,
         };
+        if (showHighGround) noWardPaint ??= prepareNoWardLayer(treeGrid);
         canvas.dataset.noWard =
-          showHighGround && noWardCells.length ? "visible" : "hidden";
-        const noWardTilesDrawn = showHighGround
-          ? paintGrid(ctx, noWardPaint, treeGrid, camera.current, viewport, {
-              fill: "#e25bb780",
-              border: "#fca5e1",
-              width: 0.65,
-              innerAlpha: 0.1,
-            })
-          : 0;
+          showHighGround && noWardPaint?.size ? "visible" : "hidden";
+        const noWardTilesDrawn =
+          showHighGround && noWardPaint
+            ? paintGrid(ctx, noWardPaint, treeGrid, camera.current, viewport, {
+                fill: "#e25bb780",
+                border: "#fca5e1",
+                width: 0.65,
+                innerAlpha: 0.1,
+              })
+            : 0;
         const treeTilesDrawn = paintGrid(
           ctx,
           treePaint,
@@ -1719,11 +1790,13 @@ export function MapViewer({
         delete canvas.dataset.pickCell;
       }
       canvas.dataset.paints = String(++paints);
+      canvas.dataset.textureWidth = String(texture?.width ?? 0);
       canvas.dataset.backgroundBuilds = String(backgroundBuilds);
       // Resource arrival legitimately rebuilds the background; hover checks start
       // only after this paint has consumed the base image, markers and rasters.
       canvas.dataset.backgroundReady = String(
-        (!data.imageUrl || texture.current !== null) &&
+        (!data.imageUrl || texture !== null) &&
+          (!needOriginal || original.current !== null) &&
           expectedMarkerKeys.every((key) => markerTextures.current.has(key)) &&
           (data.rasterLayers ?? []).every((layer) =>
             overlayTextures.current.has(layer.id),
@@ -2357,16 +2430,7 @@ export function MapViewer({
       window.removeEventListener("scroll", invalidateRect, true);
       canvas.removeEventListener("keydown", key);
     };
-  }, [
-    data,
-    visible,
-    buildingBlocks,
-    treeBlocks,
-    treeGrid,
-    currents,
-    t,
-    locale,
-  ]);
+  }, [data, visible, buildingBlocks, treeBlocks, treeGrid, t, locale]);
   const pointRows = useMemo(
     () =>
       visible.slice(0, 80).map((p) => (
@@ -2975,6 +3039,9 @@ export function MapViewer({
         </div>
         <aside
           aria-label={t("选中对象属性与操作")}
+          data-catalog-ready={
+            !catalogSource || Boolean(catalog && !("unavailable" in catalog))
+          }
           className="relative min-w-0 text-xs"
         >
           {!planner.enabled &&
@@ -2983,7 +3050,7 @@ export function MapViewer({
             hovered.id !== selected?.id && (
               <div className="pointer-events-none absolute inset-x-0 top-0 z-20">
                 <CampHoverCard
-                  data={data}
+                  data={panelData}
                   point={hovered}
                   time={time}
                   includeChildren={includeChildren}
@@ -3162,7 +3229,7 @@ export function MapViewer({
                   }
                 >
                   <CampHoverCard
-                    data={data}
+                    data={panelData}
                     point={selected}
                     time={time}
                     includeChildren={includeChildren}
@@ -3357,7 +3424,7 @@ export function MapViewer({
         </aside>
       </div>
       <MemoEconomyPanel
-        data={data}
+        data={panelData}
         time={time}
         onTime={setTime}
         selected={selected}
@@ -3368,6 +3435,11 @@ export function MapViewer({
         includeChildren={includeChildren}
         onIncludeChildren={setIncludeChildren}
       />
+      {catalog && "unavailable" in catalog && (
+        <p role="status" className="mt-2 text-xs text-amber-200">
+          {t("视野资料加载失败。")}
+        </p>
+      )}
       {markerImageError && (
         <p role="status" className="mt-2 text-xs text-amber-200">
           {t("部分地图图标加载失败，请刷新重试。")}

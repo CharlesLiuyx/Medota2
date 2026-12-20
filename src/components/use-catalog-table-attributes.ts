@@ -1,13 +1,24 @@
 "use client";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  startTransition,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   readPersistentResource,
   persistResource,
 } from "@/browser/persistent-resources";
 import { useSearchParams } from "next/navigation";
+import { PURPOSE_REVISION } from "@/domain/ability-purpose/taxonomy";
+import { isCalculatedColumn } from "@/domain/ability-purpose/ratings";
+import type { CalculationBasis } from "@/domain/ability-purpose/benchmark";
+import type { StrengthLevel } from "@/domain/ability-purpose/strength";
 import type { AttributeOwnerKind } from "@/domain/attributes";
 import type {
   CatalogAttributeManifest,
+  CatalogColumnValue,
   CatalogAttributeValues,
 } from "@/presentation/catalog-table-columns";
 import {
@@ -43,7 +54,7 @@ export function useCatalogTableAttributes(kind: AttributeOwnerKind) {
   const scope = useResourceScope();
   const key =
     scope && release
-      ? `${scope}:${JSON.stringify(["attribute-manifest/2", release, kind])}`
+      ? `${scope}:${JSON.stringify(kind === "ability" ? ["attribute-manifest/2", release, kind, PURPOSE_REVISION.presentation, PURPOSE_REVISION.calculations] : ["attribute-manifest/2", release, kind])}`
       : undefined;
   const [attempt, setAttempt] = useState(0);
   const snapshot = useMemo(
@@ -89,7 +100,8 @@ export function useCatalogTableAttributes(kind: AttributeOwnerKind) {
         "foreground",
         60_000,
       );
-      if (!disposed) setResult({ key, data });
+      // Keep the current rows interactive as the table reconciles incoming columns.
+      if (!disposed) startTransition(() => setResult({ key, data }));
     };
     void load().catch(() => {
       if (!disposed) setResult({ key, failed: true });
@@ -111,16 +123,31 @@ export function useCatalogTableAttributes(kind: AttributeOwnerKind) {
   };
 }
 
-type ColumnValues = Record<string, string[]>;
+type ColumnValues = Record<string, CatalogColumnValue>;
+function columnKey(
+  scope: string | undefined,
+  resourceId: string,
+  column: string,
+  level: StrengthLevel,
+  basis: CalculationBasis | undefined,
+) {
+  return `${scope}:${JSON.stringify(isCalculatedColumn(column) ? [resourceId, column, level, basis] : [resourceId, column])}`;
+}
 export function useCatalogAttributeValues(
   manifest: CatalogAttributeManifest | undefined,
   columns: string[],
+  calculationLevel: StrengthLevel = "max",
+  calculationBasis: CalculationBasis = "standard",
 ) {
   const selection = JSON.stringify([...columns].sort());
+  const withScores = columns.some(isCalculatedColumn);
+  const level = withScores ? calculationLevel : "max";
+  const basis =
+    withScores && manifest?.benchmark ? calculationBasis : undefined;
   const scope = useResourceScope();
   const key =
     scope && manifest
-      ? `${scope}:${JSON.stringify([manifest.resourceId])}`
+      ? `${scope}:${JSON.stringify([manifest.resourceId, level, basis])}`
       : undefined;
   const [result, setResult] = useState<{
     key: string;
@@ -136,7 +163,7 @@ export function useCatalogAttributeValues(
     const loaded = new Set<string>();
     for (const column of JSON.parse(selection) as string[]) {
       const value = browserResources.peek(
-        `${scope}:${JSON.stringify([manifest.resourceId, column])}`,
+        columnKey(scope, manifest.resourceId, column, level, basis),
       ) as ColumnValues | undefined;
       if (value !== undefined) {
         values[column] = value;
@@ -144,7 +171,7 @@ export function useCatalogAttributeValues(
       }
     }
     return { key, attempt, values, loaded };
-  }, [scope, key, manifest, selection, attempt]);
+  }, [scope, key, manifest, selection, attempt, level, basis]);
   const allCached = Boolean(cached && cached.loaded.size === columns.length);
   useEffect(() => {
     if (!manifest || !key || allCached) return;
@@ -152,7 +179,7 @@ export function useCatalogAttributeValues(
     const selected = JSON.parse(selection) as string[];
     const load = async () => {
       const keyFor = (column: string) =>
-        `${scope}:${JSON.stringify([manifest.resourceId, column])}`;
+        columnKey(scope, manifest.resourceId, column, level, basis);
       const missing = selected.filter(
         (column) => !browserResources.has(keyFor(column)),
       );
@@ -169,11 +196,12 @@ export function useCatalogAttributeValues(
       let batch: Promise<CatalogAttributeValues> | undefined;
       const fetchBatch = () =>
         (batch ??= resourceScheduler.schedule(
-          `${scope}:${JSON.stringify([manifest.resourceId, missing])}`,
+          `${scope}:${JSON.stringify([manifest.resourceId, missing, level, basis])}`,
           "foreground",
           async () => {
             const stored = await persisted;
             const requested = missing.filter((column) => !stored.get(column));
+            const calculated = requested.some(isCalculatedColumn);
             const response = await fetch(
               endpoint(manifest.release, manifest.kind),
               {
@@ -182,6 +210,9 @@ export function useCatalogAttributeValues(
                 body: JSON.stringify({
                   resourceId: manifest.resourceId,
                   columns: requested,
+                  ...(calculated
+                    ? { calculationLevel: level, calculationBasis: basis }
+                    : {}),
                 }),
                 signal: AbortSignal.timeout(20_000),
               },
@@ -193,6 +224,9 @@ export function useCatalogAttributeValues(
               !response.ok ||
               data.version !== 2 ||
               data.resourceId !== manifest.resourceId ||
+              (calculated &&
+                (data.calculationLevel !== level ||
+                  data.calculationBasis !== basis)) ||
               !data.values ||
               !Array.isArray(data.loadedColumns) ||
               requested.some((column) => !data.loadedColumns.includes(column))
@@ -217,7 +251,7 @@ export function useCatalogAttributeValues(
               );
               void persistResource(
                 keyFor(column),
-                `${scope}:${JSON.stringify(["attribute-column/2", manifest.kind, column])}`,
+                `${scope}:${JSON.stringify(["attribute-column/2", manifest.kind, column, ...(isCalculatedColumn(column) ? [level, basis] : [])])}`,
                 value,
               );
               return value;
@@ -227,13 +261,15 @@ export function useCatalogAttributeValues(
         }),
       );
       if (!disposed) {
-        setResult({
-          key,
-          values: Object.fromEntries(values),
-          loaded: new Set(selected),
+        startTransition(() => {
+          setResult({
+            key,
+            values: Object.fromEntries(values),
+            loaded: new Set(selected),
+          });
+          setFailed(undefined);
+          setStale(undefined);
         });
-        setFailed(undefined);
-        setStale(undefined);
       }
     };
     void load().catch((error) => {
@@ -245,7 +281,7 @@ export function useCatalogAttributeValues(
     return () => {
       disposed = true;
     };
-  }, [scope, manifest, key, selection, attempt, allCached]);
+  }, [scope, manifest, key, selection, attempt, allCached, level, basis]);
   const current = useMemo(() => {
     if (allCached || result?.key !== key) return cached;
     if (!result || !cached) return result;

@@ -1,6 +1,36 @@
 import type { ReleaseIndex } from "@/domain/releases";
 import { expect, test } from "../e2e/test-fixture";
 
+for (const [route, name, term, hint] of [
+  ["heroes", "搜索英雄", "am", "别称 AM"],
+  ["abilities", "搜索技能", "blink", "驱散等机制"],
+] as const) {
+  test(`${route}: keep the search field in place while typing`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1546, height: 900 });
+    await page.goto(`/${route}?lang=zh-CN`);
+    await expect(page.getByRole("button", { name: "网格视图" })).toBeEnabled();
+    const field = page.getByRole("textbox", { name, exact: true });
+    await field.focus();
+    const before = await field.boundingBox();
+    expect(before).not.toBeNull();
+    await field.fill(term);
+    await expect(page.locator("[data-live-results]")).toHaveAttribute(
+      "aria-busy",
+      "false",
+    );
+    await expect(page.locator("form").getByText(hint)).toBeVisible();
+    await expect(field).toBeFocused();
+    expect(await field.boundingBox()).toEqual(before);
+    await page.getByRole("button", { name: /^清除(?: 1|全部)$/ }).click();
+    await expect(field).toHaveValue("");
+    await expect(page.locator("form").getByText(hint)).toBeHidden();
+    await expect(field).toBeFocused();
+    expect(await field.boundingBox()).toEqual(before);
+  });
+}
+
 // Read-only journeys work against the user's current data. Fixed numerical
 // fixture checks are added by CI / --fixture without resetting development data.
 for (const entity of ["heroes", "abilities"] as const) {
@@ -159,7 +189,7 @@ test("heroes: adjustable levels, overview layout and introduction tooltip", asyn
   const cooldown = blink.getByRole("link", { name: /^冷却 / });
   const manaCost = blink.getByRole("link", { name: /^魔法消耗 / });
   await expect(cooldown.locator("svg")).toHaveCount(1);
-  await expect(cooldown.locator("svg.lucide-clock")).toBeVisible();
+  await expect(cooldown.locator("svg.lucide-timer-reset")).toBeVisible();
   await expect(manaCost.locator("svg")).toHaveCount(1);
   await expect(manaCost.locator("svg.lucide-droplet")).toBeVisible();
   for (const cost of [cooldown, manaCost]) {
@@ -265,6 +295,19 @@ test("heroes: scrolling skills reveals the current shortcut in both directions",
   const last = rail.getByRole("link").last();
   await expect(first).toBeInViewport();
   await expect(last).not.toBeInViewport();
+  for (let index = 0; index < 3; index++) {
+    const shortcut = rail.getByRole("link").nth(index);
+    const hash = await shortcut.getAttribute("href");
+    const thumbnail = shortcut.locator("img");
+    const card = page.locator(`${hash} [data-ability-header] img`);
+    await expect(thumbnail).toHaveAttribute("loading", "eager");
+    await expect(card).toHaveAttribute("loading", "eager");
+    const source = (img: HTMLImageElement) =>
+      img.complete && img.naturalWidth ? img.currentSrc : "";
+    await expect.poll(() => thumbnail.evaluate(source)).not.toBe("");
+    const url = await thumbnail.evaluate(source);
+    await expect.poll(() => card.evaluate(source)).toBe(url);
+  }
   const facets = nav.locator('a[href="#facets"]');
   const x = (await facets.boundingBox())!.x;
   for (const shortcut of [first, last, first]) {
@@ -335,7 +378,28 @@ test("heroes: real talent selection raises level and changes the correct stats",
     "每点力量加 22 生命上限、0.1 生命恢复/秒",
   );
   await page.keyboard.press("Escape");
+  const behavior = page
+    .locator(
+      '#skill-axe_berserkers_call a[href*="/attributes/ability-behavior"]',
+    )
+    .first();
+  await expect(behavior).toHaveText("施放方式与行为");
+  await behavior.hover();
+  await expect(page.getByRole("tooltip").locator("strong").first()).toHaveText(
+    "施放方式与行为",
+  );
+  await page.keyboard.press("Escape");
   const facet = page.locator("#facets");
+  const removed = facet.locator("details .facet-panel").first();
+  const toggle = facet.locator("summary");
+  await expect(toggle).toBeVisible();
+  await expect(removed).toBeHidden();
+  await toggle.click();
+  await expect(removed).toBeVisible();
+  await toggle.press("Space");
+  await expect(removed).toBeHidden();
+  await toggle.press("Enter");
+  await expect(removed).toBeVisible();
   await facet.getByRole("link", { name: "护甲", exact: true }).first().hover();
   await expect(page.getByRole("tooltip")).toContainText("负护甲会增伤");
   await page.keyboard.press("Escape");
@@ -346,6 +410,7 @@ test("heroes: real talent selection raises level and changes the correct stats",
   await expect(page.getByRole("tooltip")).toContainText(
     "斧王嘲讽附近的敌方单位",
   );
+  await expect(page.getByRole("tooltip")).toHaveCSS("width", "500px");
   await facetAbility.press("Enter");
   await expect(page).toHaveURL(/#skill-axe_berserkers_call$/);
   await page.keyboard.press("Escape");
@@ -438,6 +503,263 @@ test("heroes: talent modifiers follow skill level and revert on deselection", as
   ).toBe(true);
 });
 
+test("heroes and abilities: inline skill and object previews follow the same patch", async ({
+  page,
+  request,
+}) => {
+  const index: ReleaseIndex = await (await request.get("/api/releases")).json();
+  const release = index.releases.find((r) => r.patch === "7.42a");
+  test.skip(!release, "Requires Earthshaker's 7.42a spellbook.");
+  const query = "?lang=zh-CN&release=" + release!.id;
+  await page.goto("/heroes/earthshaker" + query);
+  const facets = page.locator('nav a[href="#facets"]');
+  await expect(facets).toHaveAccessibleDescription("当前版本无生效命石");
+  await expect(facets).toHaveCSS("color", "rgb(116, 118, 125)");
+  await facets.click();
+  await expect(facets).toHaveAttribute("aria-current", "location");
+  await expect(facets).toHaveCSS("color", "rgb(116, 118, 125)");
+  await expect(page.locator("#facets summary")).toBeInViewport();
+  const icons = page.locator(
+    "#skill-earthshaker_slugger .game-description a img",
+  );
+  await expect(icons).toHaveCount(2);
+  for (const width of [1530, 390]) {
+    await page.setViewportSize({ width, height: 850 });
+    const [skill, hero] = await icons.evaluateAll((images) =>
+      images.map((image) => {
+        const icon = image.getBoundingClientRect();
+        const link = image.closest("a")!;
+        const name = document.createRange();
+        name.selectNodeContents(
+          document.createTreeWalker(link, NodeFilter.SHOW_TEXT).nextNode()!,
+        );
+        const text = name.getClientRects()[0];
+        return {
+          height: icon.height,
+          width: icon.width,
+          top: icon.top,
+          fontSize: parseFloat(getComputedStyle(link).fontSize),
+          offset: icon.top + icon.height / 2 - text.top - text.height / 2,
+        };
+      }),
+    );
+    expect(hero.height).toBeCloseTo(hero.fontSize, 1);
+    expect(hero.width).toBeGreaterThan(hero.height);
+    expect(hero.height).toBeCloseTo(skill.height, 1);
+    expect(hero.top).toBeCloseTo(skill.top, 1);
+    expect(Math.abs(hero.offset)).toBeLessThan(1);
+  }
+  await page.setViewportSize({ width: 1530, height: 850 });
+  const fissure = page.locator("#skill-earthshaker_fissure");
+  const shard = fissure.locator('[data-upgrade-effect="shard"]');
+  const popup = page.getByRole("tooltip");
+  const trigger = shard.locator('a[href="#skill-earthshaker_fissure"]').first();
+  await trigger.hover();
+  await expect(popup).toHaveCSS("width", "500px");
+  await expect(
+    popup.getByRole("heading", { name: "沟壑", exact: true }),
+  ).toBeVisible();
+  const self = popup
+    .first()
+    .locator('.game-description a[href="#skill-earthshaker_fissure"]')
+    .first();
+  await self.focus();
+  await expect(popup).toHaveCount(1);
+  await popup
+    .first()
+    .locator('a[href="#skill-earthshaker_aftershock"]')
+    .first()
+    .focus();
+  await expect(popup).toHaveCount(2);
+  await expect(
+    popup.last().getByRole("heading", { name: "余震", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  for (const [scope, href, name] of [
+    [shard, "/heroes/earthshaker", "撼地者"],
+    [shard, "/attributes/cooldown", "冷却时间"],
+    [fissure, "/items/item_sphere", "林肯法球"],
+    [
+      page.locator("#skill-earthshaker_slugger"),
+      "#skill-earthshaker_enchant_totem",
+      "强化图腾",
+    ],
+  ] as const) {
+    const link = scope.locator(`a[href^="${href}"]`).first();
+    await link.hover();
+    await expect(popup).toContainText(name);
+    await page.keyboard.press("Escape");
+  }
+  await page.setViewportSize({ width: 390, height: 810 });
+  await page.goto("/abilities/earthshaker_fissure" + query);
+  const related = shard
+    .locator('a[href^="/abilities/earthshaker_aftershock"]')
+    .first();
+  await expect(related).toHaveAttribute("data-interactive-ready", "true");
+  await related.focus();
+  await expect(popup).toHaveCSS("width", "374px");
+  await expect(
+    popup.getByRole("heading", { name: "余震", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator("a a, button a")).toHaveCount(0);
+});
+
+test("abilities: grid and table share the same responsive preview", async ({
+  page,
+}) => {
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    let summary: string | undefined;
+    for (const view of ["grid", "table"]) {
+      await page.goto("/abilities?lang=zh-CN&q=blink&view=" + view);
+      const link = page
+        .locator('a[href^="/abilities/antimage_blink?"]')
+        .first();
+      await expect(link).toHaveAttribute("data-interactive-ready", "true");
+      await link.focus();
+      const popup = page.getByRole("tooltip");
+      await expect(popup).toHaveCSS("width", Math.min(500, width - 16) + "px");
+      await expect(popup.locator("[data-ability-hover]")).toContainText("闪烁");
+      await expect(popup).toContainText("冷却");
+      if (summary) expect(await popup.innerText()).toBe(summary);
+      summary = await popup.innerText();
+      expect(
+        await popup.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await page.keyboard.press("Escape");
+    }
+  }
+});
+
+test("heroes and abilities: skill previews keep their width and scroll within the viewport", async ({
+  page,
+  request,
+}) => {
+  const index: ReleaseIndex = await (await request.get("/api/releases")).json();
+  const release = index.releases.find((r) => r.patch === "7.42a");
+  test.skip(!release, "Requires Bex's 7.42a talents.");
+  await page.goto("/heroes/bex?lang=zh-CN&release=" + release!.id);
+  const popup = page.getByRole("tooltip");
+  const title = popup.getByRole("heading", { name: "神嚎之沌", exact: true });
+  for (const width of [1530, 390, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    for (const scope of ["#talents", "nav", "[data-hero-upgrade]"]) {
+      const link = page
+        .locator(scope + ' a[href="#skill-bex_howling_mass"]')
+        .first();
+      await expect(link).toHaveAttribute("data-interactive-ready", "true");
+      await link.scrollIntoViewIfNeeded();
+      if (width === 1530) await link.hover();
+      else await link.focus();
+      await expect(title).toBeInViewport();
+      await expect(popup).toHaveCSS("width", Math.min(500, width - 16) + "px");
+      const rect = (await popup.boundingBox())!;
+      expect(rect.x).toBeGreaterThanOrEqual(8);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(width - 8);
+      expect(rect.y).toBeGreaterThanOrEqual(8);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(712);
+      expect((await title.boundingBox())!.height).toBeLessThan(30);
+      const card = popup.locator("article");
+      expect(
+        await card.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      if (scope === "#talents") {
+        const atBottom = await popup.evaluate(async (el) => {
+          el.scrollTop = el.scrollHeight;
+          // Scroll schedules repositioning on the next animation frame.
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          );
+          return (
+            el.scrollTop > 0 &&
+            el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+          );
+        });
+        expect(atBottom).toBe(true);
+      }
+      await page.keyboard.press("Escape");
+      await expect(popup).toHaveCount(0);
+      await page.mouse.move(1, 1);
+    }
+  }
+});
+
+test("heroes and abilities: inline names use the linked skill's pinned image", async ({
+  page,
+  request,
+}) => {
+  const index: ReleaseIndex = await (await request.get("/api/releases")).json();
+  const release = index.releases.find((r) => r.patch === "7.42a");
+  test.skip(!release, "Requires Bex's 7.42a upgrades.");
+  const query = "?lang=zh-CN&release=" + release!.id;
+  await page.goto("/heroes/bex" + query);
+  const links = page.locator('[data-hero-upgrade] > a[href^="#skill-"]');
+  await expect(links).toHaveCount(3);
+  for (const link of await links.all()) {
+    const hash = (await link.getAttribute("href"))!;
+    const icon = link.locator("img");
+    await link.scrollIntoViewIfNeeded();
+    await expect(icon).toHaveAttribute("alt", "");
+    await expect
+      .poll(() => icon.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    const src = await icon.getAttribute("src");
+    const card = page.locator(hash).locator("[data-ability-header] img");
+    await card.scrollIntoViewIfNeeded();
+    const target = await card.getAttribute("src");
+    expect(src!.split("&width=")[0]).toBe(target!.split("&width=")[0]);
+    expect(
+      await icon.evaluate((img) => img.getBoundingClientRect().height),
+    ).toBeLessThanOrEqual(14);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await links.getByText("寰宇魔物").click();
+  await expect(page).toHaveURL(/#skill-bex_cosmic_horrors$/);
+  await expect(
+    page.locator('#talents a[href="#skill-bex_cosmic_horrors"] img').first(),
+  ).toBeVisible();
+  await page.goto("/abilities/bex_shriek" + query);
+  await expect(
+    page
+      .locator('.game-description img[src*="/ability/bex_howling_mass?"]')
+      .first(),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+});
+
+test("heroes and abilities: align skill labels and values in wide and narrow cards", async ({
+  page,
+}) => {
+  test.skip(
+    process.env.MEDOTA2_SHARED_WEB !== "1",
+    "Uses Alchemist's Acid Spray.",
+  );
+  await page.goto("/heroes/alchemist?lang=zh-CN");
+  const fields = page.locator("#skill-alchemist_acid_spray dl").first();
+  for (const width of [1530, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const rows = await fields.locator("dt").evaluateAll((labels) =>
+      labels.map((label) => {
+        const text = (
+          label.querySelector("a") ?? label
+        ).getBoundingClientRect();
+        const value = label.nextElementSibling!.getBoundingClientRect();
+        return { labelTop: text.top, top: value.top, left: value.left };
+      }),
+    );
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    for (const row of rows) expect(row.labelTop).toBeCloseTo(row.top, 1);
+    expect(rows[2]!.left).toBeCloseTo(rows[0]!.left, 1);
+    if (width === 390) expect(rows[1]!.left).toBeCloseTo(rows[0]!.left, 1);
+    else expect(rows[1]!.top).toBeCloseTo(rows[0]!.top, 1);
+  }
+});
+
 test("heroes and abilities: readable tooltips and mobile layout", async ({
   page,
 }) => {
@@ -474,6 +796,29 @@ test("heroes and abilities: readable tooltips and mobile layout", async ({
   ]) {
     await page.goto(route);
     await expect(page.locator("h1")).toBeVisible();
+    if (route === "/abilities") {
+      const cards = page.locator(
+        '.ability-catalog-grid a[href^="/abilities/"]',
+      );
+      await expect(cards.first()).toBeVisible();
+      const clipped = await cards.evaluateAll((links) =>
+        links
+          .filter((link) => {
+            const box = link.getBoundingClientRect();
+            const text = link
+              .querySelector("h2")
+              ?.parentElement?.getBoundingClientRect();
+            return (
+              !text ||
+              box.height !== 62 ||
+              text.top < box.top ||
+              text.bottom > box.bottom
+            );
+          })
+          .map((link) => link.getAttribute("href")),
+      );
+      expect(clipped).toEqual([]);
+    }
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -642,6 +987,79 @@ test("viewport: prewarms first-screen images before tab navigation and keeps sea
   });
 });
 
+test("viewport: the hero grid fills a wide screen without waiting for the search replica", async ({
+  page,
+  request,
+}) => {
+  const response = await request.get("/api/catalog/heroes");
+  expect(response.ok()).toBe(true);
+  const first = await response.json();
+  expect(first.items).toHaveLength(Math.min(48, first.total));
+  const cursors: string[] = [];
+  await page.setViewportSize({ width: 1546, height: 900 });
+  await page.route("**/api/catalog/replica", (route) => route.abort());
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname === "/api/catalog/heroes")
+      cursors.push(r.url());
+  });
+  await page.goto("/heroes?lang=zh-CN");
+  const links = page.locator(
+    'main a[href^="/heroes/"][data-interactive-ready=true]',
+  );
+  if (first.total <= 192) {
+    await expect(links).toHaveCount(first.total);
+    expect(cursors).toEqual([]);
+  } else {
+    await expect(links.nth(48)).toBeVisible();
+    expect(cursors.some((url) => new URL(url).searchParams.has("after"))).toBe(
+      true,
+    );
+  }
+  const target = links.nth(Math.min(85, first.total - 1));
+  const path = new URL(
+    await target.evaluate((link) => (link as HTMLAnchorElement).href),
+  ).pathname;
+  await target.click();
+  await expect(
+    page.locator(".hero-overview input[type=range]").first(),
+  ).toBeEnabled();
+  expect(new URL(page.url()).pathname).toBe(path);
+});
+
+test("viewport: an immediate return restores only the matching list when the replica is unavailable", async ({
+  page,
+}) => {
+  await page.route("**/api/catalog/replica", (route) => route.abort());
+  await page.goto("/heroes?lang=zh-CN&q=antimage");
+  const row = page.locator('main a[href^="/heroes/antimage?"]').first();
+  await expect(row).toHaveAttribute("data-interactive-ready", "true");
+  const documents: string[] = [];
+  page.on("request", (r) => {
+    if (r.isNavigationRequest() && r.resourceType() === "document")
+      documents.push(r.url());
+  });
+  await row.click();
+  await expect(
+    page.locator(".hero-overview input[type=range]").first(),
+  ).toBeEnabled();
+  await page.goBack();
+  await expect(row).toBeVisible();
+  const query = page.getByRole("textbox", { name: "搜索英雄", exact: true });
+  await expect(query).toHaveValue("antimage");
+  await expect(page.locator('main a[href^="/heroes/"]')).toHaveCount(1);
+  expect(documents).toEqual([]);
+  await row.click();
+  await expect(
+    page.locator(".hero-overview input[type=range]").first(),
+  ).toBeEnabled();
+  await page
+    .getByRole("navigation", { name: "图鉴分类" })
+    .getByRole("link", { name: "英雄", exact: true })
+    .click();
+  await expect(query).toHaveValue("");
+  await expect(page.locator('main a[href^="/heroes/"]').nth(1)).toBeVisible();
+});
+
 test("viewport: cached hero return keeps URL, filters, details and history usable without a route request", async ({
   page,
 }) => {
@@ -653,7 +1071,10 @@ test("viewport: cached hero return keeps URL, filters, details and history usabl
     page.getByRole("heading", { name: "技能图鉴", exact: true }),
   ).toBeVisible();
   const routeRequests: string[] = [];
+  const documents: string[] = [];
   page.on("request", (request) => {
+    if (request.resourceType() === "document" && request.isNavigationRequest())
+      documents.push(request.url());
     if (new URL(request.url()).pathname === "/heroes" && request.headers().rsc)
       routeRequests.push(request.url());
   });
@@ -669,9 +1090,11 @@ test("viewport: cached hero return keeps URL, filters, details and history usabl
   await expect(page).toHaveURL(/q=antimage/);
   await page.locator('main a[href^="/heroes/antimage?"]').click();
   await expect(page).toHaveURL(/\/heroes\/antimage\?/);
+  const level = page.locator(".hero-overview input[type=range]").first();
+  await expect(level).toBeEnabled();
+  await level.press("ArrowRight");
+  await expect(level).toHaveValue("2");
   await page.goBack();
-  // A detail opens a new document; wait for its returned catalog to hydrate
-  // before traversing the history again.
   await expect(
     page.getByRole("button", { name: "网格视图", exact: true }),
   ).toBeEnabled();
@@ -683,6 +1106,12 @@ test("viewport: cached hero return keeps URL, filters, details and history usabl
   ).toBeVisible();
   await page.goForward();
   await expect(search).toHaveValue("antimage");
+  await expect(page.locator("main")).toHaveCount(1);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/heroes\/antimage\?/);
+  await expect(level).toBeEnabled();
+  await expect(page.locator("main")).toHaveCount(1);
+  expect(documents).toEqual([]);
 });
 
 test("viewport: cached hero tabs reset filters and preserve language across reload", async ({
@@ -1074,12 +1503,13 @@ test("heroes: calculated values link to sources and item actions appear on hover
   await attackTime.focus();
   const attackCard = page.locator('[data-calculation-card="baseAttackTime"]');
   await expect(attackCard).toHaveText(/= 1.7/);
-  await expect(attackCard.locator("details")).not.toHaveAttribute("open");
+  const inputs = attackCard.locator("[data-calculation-inputs]");
+  await expect(inputs).not.toHaveAttribute("open");
   await expect(attackCard).toContainText("基础攻击间隔 = 1.7", {
     useInnerText: true,
   });
   await expect(attackCard).not.toContainText("0 ÷ 100", { useInnerText: true });
-  await attackCard.locator("summary").click();
+  await inputs.locator("summary").click();
   await expect(attackCard).toContainText("0 ÷ 100", { useInnerText: true });
   await expect(
     page.locator('[data-stat-source="attack_rate"]'),
@@ -1153,6 +1583,7 @@ test("heroes: every panel value ranks against the same-level Catalog and shows g
   await page.goto(await reviewedHeroUrl(request, "legion_commander"));
   const stats = page.locator("#stats");
   const health = stats.locator('[data-hero-stat="health"] button');
+  await expect(health).toHaveAttribute("data-interactive-ready", "true");
   await health.hover();
   const card = page.locator('[data-hero-ranking="health"]');
   await expect(card).toContainText("同版本 · 1级");
@@ -1252,6 +1683,9 @@ test("heroes: search provider states, configure levels and remove their contribu
   await page.goto(await reviewedHeroUrl(request, "axe"));
   const speed = page.locator('[data-hero-stat="attackSpeed"]');
   await expect(speed).toHaveText("118");
+  await expect(
+    speed.locator("[data-interactive-ready=true]").first(),
+  ).toBeAttached();
   await page.getByRole("button", { name: "添加状态", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "添加状态", exact: true });
   const search = panel.getByRole("textbox", { name: "搜索状态或提供方" });
@@ -1356,6 +1790,9 @@ test("heroes: 7.42a equipment, consumed Moon Shard and grouped neutral pools", a
   const health = page.locator('[data-hero-stat="health"]');
   const speed = page.locator('[data-hero-stat="attackSpeed"]');
   await expect(health).toHaveText("700");
+  await expect(
+    health.locator("[data-interactive-ready=true]").first(),
+  ).toBeAttached();
   const equip = async (slot: number, id: string) => {
     await page
       .locator(`[data-inventory-slot="${slot}"] button[aria-haspopup="dialog"]`)
@@ -1404,5 +1841,169 @@ test("heroes: 7.42a equipment, consumed Moon Shard and grouped neutral pools", a
   ).toBeVisible();
   await expect(
     page.getByText("传说中这片大陆上来去如风的刺客使用的匕首。"),
+  ).toBeVisible();
+});
+
+test("heroes: every visible skill lights its shortcut across rows and the title fits its icon", async ({
+  page,
+  request,
+}) => {
+  const index: ReleaseIndex = await (await request.get("/api/releases")).json();
+  const release = index.releases.find((r) => r.patch === "7.42a");
+  test.skip(!release, "Uses Earthshaker's pinned 7.42a data");
+  await page.setViewportSize({ width: 1530, height: 680 });
+  await page.goto("/heroes/earthshaker?lang=zh-CN&release=" + release!.id);
+  const rail = page.locator(".hero-skill-shortcuts");
+  const lit = rail.locator("a.is-in-viewport");
+  const first = page.locator("#skill-earthshaker_fissure");
+  await first.evaluate((el) => el.scrollIntoView());
+  await expect(lit).toHaveCount(3);
+  await expect(lit.first().locator("span").first()).toHaveCSS(
+    "outline-width",
+    "2px",
+  );
+  const headers = page.locator("#abilities [data-ability-title]");
+  await expect(headers).toHaveCount(5);
+  expect(
+    await headers.evaluateAll((nodes) =>
+      nodes.every((title) => {
+        const rect = title.getBoundingClientRect();
+        const icon = title.previousElementSibling!.getBoundingClientRect();
+        return (
+          title.firstElementChild?.tagName === "H3" &&
+          title.lastElementChild?.tagName === "P" &&
+          rect.height === icon.height &&
+          rect.top === icon.top
+        );
+      }),
+    ),
+  ).toBe(true);
+  await page
+    .locator("#skill-earthshaker_echo_slam")
+    .evaluate((el) =>
+      window.scrollBy(0, el.getBoundingClientRect().top - innerHeight + 3),
+    );
+  await expect(lit).toHaveCount(5);
+  await page
+    .locator("#skill-earthshaker_aftershock")
+    .evaluate((el) =>
+      window.scrollBy(
+        0,
+        el.getBoundingClientRect().bottom -
+          document.querySelector(".game-tabs")!.getBoundingClientRect().bottom +
+          1,
+      ),
+    );
+  await expect(lit).toHaveCount(4);
+  await expect(
+    rail.locator('a[href="#skill-earthshaker_aftershock"]'),
+  ).not.toHaveClass(/is-in-viewport/);
+  await page.setViewportSize({ width: 1530, height: 440 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(lit).toHaveCount(0);
+});
+
+test("heroes: value effects and reachable bounds use the pinned build and distinguish skill types", async ({
+  page,
+  request,
+}) => {
+  const index: ReleaseIndex = await (await request.get("/api/releases")).json();
+  const release = index.releases.find((r) => r.patch === "7.42a");
+  test.skip(!release, "Uses Fissure's pinned 7.42a data");
+  await page.goto("/heroes/earthshaker?lang=zh-CN&release=" + release!.id);
+  const skill = page.locator("#skill-earthshaker_fissure");
+  await expect(skill.locator("[data-boolean=false]")).toHaveAccessibleName(
+    "不无视减益免疫",
+  );
+  await expect(page.locator("#skill-earthshaker_echo_slam h3")).toHaveCSS(
+    "color",
+    "rgb(255, 224, 161)",
+  );
+  await expect(
+    page.locator('#skill-earthshaker_aftershock [data-ability-type="passive"]'),
+  ).toHaveText("被动技能");
+  await expect(skill.locator('[data-ability-type="passive"]')).toHaveCount(0);
+  const shock = page.locator("#skill-earthshaker_aftershock");
+  await expect(
+    shock.locator('[data-damage-type="DAMAGE_TYPE_MAGICAL"] svg.lucide-zap'),
+  ).toBeVisible();
+  await expect(
+    shock.locator('[data-skill-metric="area"] svg.lucide-target'),
+  ).toBeVisible();
+  await expect(
+    shock.locator('[data-skill-metric="damage"] svg.lucide-swords'),
+  ).toBeVisible();
+  await expect(
+    skill.locator(':scope > dl [data-ability-value="AbilityCooldown"]'),
+  ).toHaveCount(0);
+  await expect(skill.locator('span[data-skill-metric="cooldown"]')).toHaveCount(
+    1,
+  );
+  await expect(
+    skill.locator("[data-upgrade-effect=shard] [data-skill-metric=cooldown]"),
+  ).toContainText("16");
+  for (const ability of [skill, shock]) {
+    const sizes = await ability
+      .locator(
+        ".skill-values dt, .skill-values dd, [data-value-level], [data-skill-metric] a",
+      )
+      .evaluateAll((nodes) =>
+        nodes.map((node) => getComputedStyle(node).fontSize),
+      );
+    expect(new Set(sizes).size).toBe(1);
+  }
+  await expect(
+    skill.locator('[data-interactive-ready="true"]').first(),
+  ).toBeAttached();
+  const range = skill.locator('[data-value-field="AbilityCastRange"]').first();
+  await range.hover();
+  const card = page.locator('[data-value-card="AbilityCastRange"]');
+  await expect(card.locator("[data-value-result]")).toHaveText("1600");
+  await expect(card.locator("[data-bound=high] summary")).toContainText(
+    "英雄等级 15",
+  );
+  await card.locator("[data-bound=high] summary").click();
+  await expect(card.locator("[data-bound=high]")).toContainText("以太透镜");
+  await page.keyboard.press("Escape");
+  await page
+    .getByRole("button", { name: "+200 沟壑距离", exact: true })
+    .press("Enter");
+  for (const i of [0, 1]) {
+    await page
+      .locator(`[data-inventory-slot="${i}"] button[aria-haspopup="dialog"]`)
+      .click();
+    await page
+      .getByRole("textbox", { name: "搜索并装备物品" })
+      .fill("aether_lens");
+    await page.locator('[data-equip-item="item_aether_lens"]').click();
+  }
+  await range.locator("..").focus();
+  await expect(card.locator("[data-value-result]")).toHaveText("2000 (+400)");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "添加状态", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "搜索状态或提供方" })
+    .fill("bane enfeeble");
+  await page
+    .locator(
+      '[data-status-result$=":modifier_bane_enfeeble_effect"] button[aria-label^="添加状态"]',
+    )
+    .click();
+  await page.keyboard.press("Escape");
+  await range.hover();
+  await expect(card.locator("[data-value-result]")).toHaveText("1400 (-200)");
+  await expect(card.locator("[data-bound=low]")).toContainText("480");
+  await page.keyboard.press("Escape");
+  await skill
+    .locator('[data-upgrade-effect=shard] [data-value-field="AbilityCooldown"]')
+    .first()
+    .hover();
+  await expect(
+    page.locator('[data-value-card="AbilityCooldown"] [data-value-result]'),
+  ).toContainText("16 秒");
+  await page.keyboard.press("Escape");
+  await page.locator('[data-hero-stat="mana"] button').first().hover();
+  await expect(
+    page.locator('[data-hero-ranking="mana"] [data-value-bounds]'),
   ).toBeVisible();
 });

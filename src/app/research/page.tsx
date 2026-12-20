@@ -5,7 +5,7 @@ import { getRequestLocale, getTranslations } from "@/i18n/server";
 import { HEROES_PATH } from "@/importers/dota-vpk/hero-source";
 import type { MapInput } from "@/domain/research/studies";
 import { isEnvironmentConnectionError } from "@/server/environment/policy";
-import { readMapPackage } from "@/server/map/store";
+import { readMapPackage } from "@/server/map/collection";
 import {
   getCatalogMeta,
   getHeroRankingRows,

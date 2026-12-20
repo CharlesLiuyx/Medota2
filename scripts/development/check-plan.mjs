@@ -30,7 +30,7 @@ const sharedUi =
 // The two visual contracts cover the hero catalog and ability detail, including
 // their shared chrome. Keep unrelated map/unit changes on their own journeys.
 const visualScope =
-  /^(?:public\/brand\/|src\/app\/(?:layout\.tsx|globals\.css|heroes\/page\.tsx|abilities\/\[[^/]+\]\/page\.tsx)$|src\/components\/(?:ui\/|(?:app-shell|hero-tab-cache|release-navigation|language-switcher|hero-card|hero-crest|hero-filter-form|infinite-hero-catalog|live-catalog|use-live-catalog|catalog-header|catalog-view-switch|infinite-list|ability-tooltip|ability-icon|attribute-link|attribute-icon|entity-reference|owner-attribute-list|version-link)(?:[./]|$)))/;
+  /^(?:public\/brand\/|src\/app\/(?:layout\.tsx|globals\.css|heroes\/page\.tsx|abilities\/\[[^/]+\]\/page\.tsx)$|src\/components\/(?:ui\/|(?:app-shell|hero-tab-cache|release-navigation|language-switcher|hero-card|hero-crest|hero-filter-form|infinite-hero-catalog|live-catalog|use-live-catalog|catalog-header|catalog-view-switch|infinite-list|ability-tooltip|ability-type-label|damage-type|value-bounds|value-effects|ability-icon|attribute-link|attribute-icon|entity-reference|owner-attribute-list|version-link)(?:[./]|$)))/;
 // Reviewed leaf components/resources have existing tests and no navigation or
 // product-service responsibility. Missing sources/tests fall back to broad rules.
 const focusedUnitScopes = new Map([
@@ -127,6 +127,7 @@ for (const [sources, tests] of [
       "src/development/browser-shards.ts",
       "src/development/browser-batch.ts",
       "src/development/warm-browser.ts",
+      "src/development/warm-catalog.ts",
       "src/workers/run-shared-tests.ts",
     ],
     [
@@ -277,6 +278,113 @@ const unitTests = ["unit-adapter", "unit-source", "unit-assets"].map(
 const moduleChecks = [
   {
     paths: [
+      "src/presentation/ability-table-columns.ts",
+      "src/domain/ability-purpose/ratings.ts",
+      "src/components/ability-impact.tsx",
+      "src/domain/ability-purpose/impact.ts",
+      "src/server/services/ability-scenarios/impact/common.ts",
+      "src/server/services/ability-scenarios/impact/disable.ts",
+      "src/server/services/ability-scenarios/impact/empower.ts",
+      "src/server/services/ability-scenarios/impact/forces.ts",
+      "src/server/services/ability-scenarios/impact/growth.ts",
+      "src/server/services/ability-scenarios/impact/index.ts",
+      "src/server/services/ability-scenarios/impact/intel.ts",
+      "src/server/services/ability-scenarios/impact/mobility.ts",
+      "src/server/services/ability-scenarios/impact/protect.ts",
+      "src/domain/ability-purpose/output.ts",
+      "src/domain/ability-purpose/benchmark.ts",
+      "src/server/services/ability-scenarios/formula.ts",
+      "src/server/services/ability-scenarios/source.ts",
+      "src/server/services/ability-scenarios/damage.ts",
+      "src/server/services/ability-scenarios/mitigation.ts",
+      "src/server/services/ability-scenarios/output.ts",
+      "src/server/services/ability-scenarios/output-delivery.ts",
+      "src/server/services/ability-scenarios/index.ts",
+      "src/server/services/ability-scenarios/effects.ts",
+      "src/components/ability-rating.tsx",
+      "src/server/services/ability-damage.ts",
+      "src/server/services/ability-rating-parameters.ts",
+      "src/server/services/ability-table-ratings.ts",
+      "src/components/ability-table-stat.tsx",
+      "src/server/services/ability-table-parameters.ts",
+      "src/server/services/ability-table-values.ts",
+      "src/app/api/catalog/table-attributes/route.ts",
+    ],
+    tests: [
+      "ability-table-columns.test.ts",
+      "ability-ratings.test.ts",
+      "ability-scenarios.test.ts",
+      "ability-dps.test.ts",
+      "ability-output.test.ts",
+      "ability-impact.test.ts",
+      "ability-purpose.test.ts",
+      "catalog-table.test.ts",
+      "grouped-table.test.tsx",
+      "resource-loading.test.tsx",
+    ],
+    journeys: ["abilities", "heroes", "items", "units", "tooltips", "locale"],
+  },
+  {
+    paths: [
+      "src/components/ability-purpose-filters.tsx",
+      "src/components/ability-purpose.tsx",
+      "src/data/ability-purposes/6918.ts",
+      "src/data/ability-purposes/6944.ts",
+      "src/data/ability-purposes/6993.ts",
+      "src/data/ability-purposes/7028.ts",
+      "src/data/ability-purposes/definitions.ts",
+      "src/data/ability-purposes/index.ts",
+      "src/data/ability-purposes/reviews/baseline.ts",
+      "src/data/ability-purposes/reviews/index.ts",
+      "src/data/ability-purposes/reviews/types.ts",
+      "src/domain/ability-purpose/filter.ts",
+      "src/domain/ability-purpose/model.ts",
+      "src/domain/ability-purpose/query.ts",
+      "src/domain/ability-purpose/strength.ts",
+      "src/domain/ability-purpose/taxonomy.ts",
+      "src/server/ability-purpose/baseline.ts",
+      "src/server/ability-purpose/dependencies.ts",
+      "src/server/ability-purpose/notices.ts",
+      "src/server/ability-purpose/queue.ts",
+      "src/server/ability-purpose/review.ts",
+      "src/server/ability-purpose/snapshot.ts",
+      "src/server/ability-purpose/validate.ts",
+      "src/server/catalog-version-snapshot.ts",
+      "src/server/release-readiness.ts",
+      "src/server/services/ability-filters.ts",
+      "src/server/services/entity-version-diff.ts",
+      "src/workers/import-catalog.ts",
+      "src/workers/purpose-report.ts",
+      "src/workers/refresh-catalog.ts",
+      "src/workers/review-ability-purposes.ts",
+    ],
+    tests: [
+      "ability-purpose.test.ts",
+      "ability-purpose-review.test.ts",
+      "ability-scenarios.test.ts",
+      "ability-dps.test.ts",
+      "ability-output.test.ts",
+      "ability-impact.test.ts",
+      "ability-table-columns.test.ts",
+      "release-readiness.test.ts",
+      "ability-filters.test.ts",
+      "catalog-replica.test.ts",
+      "catalog-table.test.ts",
+      "entity-version-diff.test.ts",
+      "catalog-cursor.test.ts",
+    ],
+    journeys: [
+      "abilities",
+      "heroes",
+      "tooltips",
+      "changes",
+      "releases",
+      "locale",
+    ],
+    database: true,
+  },
+  {
+    paths: [
       "src/importers/valve-assets/extraction-manifest.ts",
       "src/workers/extract-vpk-assets.ts",
       "src/workers/refresh-catalog.ts",
@@ -322,6 +430,7 @@ const moduleChecks = [
       "src/presentation/ability-upgrades.ts",
       "src/presentation/ability-levels.ts",
       "src/components/hero-build-provider.tsx",
+      "src/components/shadowraze-card.tsx",
       "src/presentation/hero-stats-expression.ts",
       "src/presentation/hero-talents.ts",
       "src/presentation/hero-ability-stats.ts",
@@ -373,6 +482,20 @@ const moduleChecks = [
   },
   {
     paths: [
+      "src/server/repositories/assets.ts",
+      "src/server/repositories/item-icon-groups.ts",
+    ],
+    tests: [
+      "catalog-assets.test.ts",
+      "asset-route.test.ts",
+      "item-icon-groups.test.ts",
+      "hero-inventory-resource.test.ts",
+    ],
+    journeys: ["heroes", "abilities", "units", "items", "tooltips"],
+    database: true,
+  },
+  {
+    paths: [
       // HERO_STATS_FIELDS is also consumed by the hero repository's SQL projection.
       "src/presentation/hero-stats.ts",
       "src/domain/hero-stats.ts",
@@ -381,10 +504,13 @@ const moduleChecks = [
       "src/importers/dota-vpk/neutral-pool.ts",
       "src/importers/dota-vpk/hero-status-adapter.ts",
       "src/server/services/hero-inventory.ts",
+      "src/app/api/catalog/hero-inventory/route.ts",
       "src/server/services/hero-status-catalog.ts",
     ],
     tests: [
       "hero-inventory.test.ts",
+      "hero-inventory-resource.test.ts",
+      "item-icon-groups.test.ts",
       "hero-status-catalog.test.ts",
       "hero-levels.test.tsx",
       "shadowraze-card.test.tsx",
@@ -582,7 +708,7 @@ export function createPlan(inputPaths, { extended = false } = {}) {
       ],
     );
   const viewportPreload = flowPaths.some((path) =>
-    /viewport-assets|catalog-viewport|hero-tab-cache|tab-preload|api\/catalog\/viewport|ui\/entity-tabs|infinite-list|infinite-hero-catalog|use-live-catalog|browser\/catalog-replica|app\/units\/loading/.test(
+    /viewport-assets|catalog-viewport|catalog-image|valve-asset-image-loader|inline-ability-name|hero-crest|unit-portrait|ability-icon|item-icon|hero-tab-cache|hero-detail-controls|tab-preload|release-navigation|api\/catalog\/viewport|ui\/entity-tabs|infinite-list|infinite-hero-catalog|use-live-catalog|browser\/catalog-replica|app\/units\/loading/.test(
       path,
     ),
   );
@@ -635,7 +761,10 @@ export function createPlan(inputPaths, { extended = false } = {}) {
         "hero-inventory",
       ])
         unitFiles.add("tests/unit/" + test + ".test.ts");
-    if (viewportPreload) unitFiles.add("tests/unit/viewport-assets.test.ts");
+    if (viewportPreload) {
+      unitFiles.add("tests/unit/viewport-assets.test.ts");
+      unitFiles.add("tests/unit/valve-asset-image-loader.test.ts");
+    }
     if (hasUi || hasMap || hasUnits) {
       unitFiles.add("tests/unit/i18n.test.ts");
       unitFiles.add("tests/unit/i18n-resources.test.ts");
@@ -678,6 +807,41 @@ export function createPlan(inputPaths, { extended = false } = {}) {
       );
     if (
       affects(
+        /value-effects|value-bounds|inventory-bounds|ability-value-audit|audit-catalog|ability-type-label|ability-tooltip|hero-inventory|inventory-adapter|hero-status-adapter|hero-stats|hero-talents|hero-ability-stats|attribute-rules|patch-notes\/.*manifest\.json/,
+      )
+    )
+      include("value-effects.test.ts");
+    if (affects(/hero-inventory|hero-build-provider/))
+      include("hero-inventory-resource.test.ts", "resource-loading.test.tsx");
+    if (
+      affects(
+        /catalog-table-column-settings|catalog-table-columns|entity-catalog-table/,
+      )
+    )
+      include(
+        "ability-table-columns.test.ts",
+        "catalog-search.test.ts",
+        "catalog-table-source.test.ts",
+        "catalog-table.test.ts",
+        "grouped-table.test.tsx",
+      );
+    if (affects(/catalog-replica|repositories\/abilities\.ts/))
+      include("catalog-replica.test.ts", "catalog-search.test.ts");
+    if (
+      affects(
+        /app\/(?:units|items)\/page\.tsx|components\/(?:unit|item)-catalog\.tsx|catalog-projections|dota-vpk\/(?:unit|item)-adapter/,
+      )
+    )
+      include(
+        "unit-adapter.test.ts",
+        "item-adapter.test.ts",
+        "entity-names.test.ts",
+        "game-localization.test.ts",
+        "catalog-search.test.ts",
+        "catalog-table.test.ts",
+      );
+    if (
+      affects(
         /changes|change-impact|change-notes|entity-reference|entity-preview/,
       )
     )
@@ -688,11 +852,104 @@ export function createPlan(inputPaths, { extended = false } = {}) {
       )
     )
       include("grouped-table.test.tsx", "detail-infinite-lists.test.tsx");
-    if (affects(/infinite/)) include("infinite-list.test.tsx");
+    if (
+      viewportPreload ||
+      catalogSearch ||
+      affects(
+        /attribute-catalog|catalog-view-switch|deferred-resource|entity-catalog-table|owner-attribute-list|api\/attributes\/(?:owner|route)|app\/attributes\/|use-page-resource|use-catalog-table-attributes/,
+      )
+    )
+      include("resource-loading.test.tsx");
+    if (
+      affects(
+        /owner-attribute-list|api\/attributes\/(?:owner|route)|services\/attribute-catalog|app\/attributes\//,
+      )
+    )
+      include("attributes.test.ts", "owner-attributes.test.ts");
+    if (
+      affects(
+        /hero-(?:build|inventory|section-nav|stat|overview|abilities|detail-controls)|hero-reference-text|inline-ability-name|ability-text|ability-hover-card|ability-references|ability-tooltip|damage-type|hover-tooltip|use-page-resource/,
+      )
+    )
+      include("hero-levels.test.tsx");
+    if (affects(/hover-tooltip/)) include("hover-tooltip.test.tsx");
+    if (affects(/hero-facet-section|app\/heroes\/\[slug\]\/page/))
+      include("hero-facet-section.test.tsx");
+    if (
+      affects(
+        /repositories\/(?:catalog-database|heroes|abilities)\.ts|services\/releases\.ts|app\/abilities\/page\.tsx/,
+      )
+    )
+      include("catalog-database.test.ts");
+    if (affects(/gameplay-version|services\/releases\.ts/))
+      include("gameplay-version.test.ts");
+    if (
+      affects(
+        /app\/changes\/page|changes-filters|changes-results|data-unavailable/,
+      )
+    )
+      include("changes-availability.test.tsx");
+    if (
+      affects(
+        /map\/(?:overview|raster-cache|map-viewer|assets|store|collection|packages)|api\/catalog\/viewport/,
+      )
+    )
+      include("map-versions.test.ts", "map-viewer.test.tsx");
+    if (
+      affects(
+        /dota-vpk\/(?:source-cache|item-snapshot|unit-snapshot)|game-localization/,
+      )
+    )
+      include(
+        "game-localization.test.ts",
+        "item-adapter.test.ts",
+        "unit-adapter.test.ts",
+        "item-source.test.ts",
+        "unit-source.test.ts",
+        "vpk-source-cache.test.ts",
+      );
+    if (
+      affects(
+        /hero-catalog-warmup|app\/heroes\/page\.tsx|repositories\/units|dota-vpk\/(?:source-cache|unit-snapshot)/,
+      )
+    )
+      include("hero-catalog-warmup.test.ts");
+    if (
+      affects(
+        /entity-version-diff|entity-changes|projection-size|release-changes|change-resource|changes?-audit|changes-table|app\/changes\/page|game-localization|repositories\/(?:units|items)/,
+      )
+    )
+      include("change-resources.test.ts", "changes-availability.test.tsx");
+    if (
+      affects(
+        /entity-version-diff|change-resource|change-priority|resource-scope|app\/changes\/page/,
+      )
+    )
+      include("change-process-cache.test.ts");
+    if (
+      affects(
+        /change-priority|entity-version-diff|entity-changes|release-changes|change-resource|projection-size|catalog-version-snapshot|services\/releases|app\/changes\/page/,
+      )
+    )
+      include("change-priority.test.ts");
+    if (
+      affects(
+        /entity-version-diff|entity-changes|projection-size|release-changes/,
+      )
+    )
+      include("entity-version-diff.test.ts", "entity-changes.test.ts");
+    if (affects(/infinite|live-catalog|hover-tooltip|changes-audit/))
+      include("infinite-list.test.tsx");
+    if (affects(/components\/development-workbench/))
+      include("development-workbench.test.tsx");
     if (affects(/hero-minimap|hero-icons|vision-presets/))
       include("hero-minimap-assets.test.ts");
-    if (affects(/assets|asset-route|valve-asset/))
-      include("catalog-assets.test.ts", "asset-route.test.ts");
+    if (affects(/assets|asset-route|valve-asset|item-icon-groups/))
+      include(
+        "catalog-assets.test.ts",
+        "asset-route.test.ts",
+        "item-icon-groups.test.ts",
+      );
     if (
       affects(
         /map-package-assets|map-unit-bindings|package-icons|map-template|import-map-icons/,
@@ -926,17 +1183,17 @@ function addDiagnostics(
     wide ||
     sharedResources ||
     affects(
-      /hero-minimap|hero-map-assets|vision-presets|hero-icons|^src\/(?:components\/map\/|server\/map\/(?:store|vision)\.ts|app\/(?:api\/)?map\/)/,
+      /hero-minimap|hero-map-assets|vision-presets|hero-icons|^src\/(?:components\/map\/|server\/map\/(?:store|collection|vision)\.ts|app\/(?:api\/)?map\/)/,
     )
   )
     include("map");
   if (viewportPreload) include("viewport");
   if (hasUnits) include("units");
-  if (hasUi && affects(/abilit/)) include("abilities");
+  if (hasUi && affects(/abilit|damage-type/)) include("abilities");
   if (
     (hasUi && affects(/hero/)) ||
     affects(
-      /hero-status|hero-inventory|inventory-adapter|ability-upgrades|neutral-pool/,
+      /hero-status|hero-inventory|inventory-adapter|ability-upgrades|neutral-pool|value-effects|value-bounds|inventory-bounds|ability-type-label|damage-type|ability-tooltip/,
     )
   )
     include("heroes");
@@ -945,19 +1202,25 @@ function addDiagnostics(
     include("map", "items", "releases");
   if (
     affects(
-      /attribute|item-adapter|item-parameter|unit-adapter|ability-tooltip|unit-stats/,
+      /attribute|item-adapter|item-parameter|unit-adapter|damage-type|ability-tooltip|unit-stats/,
     )
   )
     include("attributes");
   if (affects(/releases?|version-link/)) include("releases");
   if (
     affects(
-      /changes|change-impact|change-notes|entity-reference|entity-preview|entity-version-diff|patch-notes|data-unavailable/,
+      /changes|change-audit|change-resource|change-priority|hover-tooltip|change-impact|change-notes|entity-reference|entity-preview|entity-version-diff|patch-notes|data-unavailable/,
     )
   )
     include("changes");
   if (affects(/entity-names/)) include("names");
   if (hasUi && !journeys.size) include("heroes", "abilities");
+  if (
+    affects(
+      /inline-ability-name|ability-text|ability-hover-card|ability-references|hero-reference-text/,
+    )
+  )
+    include("heroes", "abilities", "attributes", "changes");
   if (journeys.has("heroes") || journeys.has("abilities")) include("tooltips");
 
   // Editing a journey must execute the test even if its title is new or renamed.
@@ -1012,11 +1275,17 @@ function addDiagnostics(
         path,
       ),
     );
-  const heroNavigationChanged = flowPaths.includes(
-    "src/components/hero-section-nav.tsx",
+  const heroNavigationChanged = flowPaths.some(
+    (path) =>
+      path === "src/components/hero-section-nav.tsx" ||
+      path === "src/components/hero-detail-controls.ts",
+  );
+  const abilityCardChanged = flowPaths.includes(
+    "src/components/ability-card.tsx",
   );
   const e2eChanged =
     heroNavigationChanged ||
+    abilityCardChanged ||
     checkExecution ||
     replicaChanged ||
     paths.some((path) => path.startsWith("tests/e2e/"));
@@ -1024,6 +1293,7 @@ function addDiagnostics(
     existing.filter((path) => /^tests\/e2e\/.*\.spec\.[jt]sx?$/.test(path)),
   );
   if (heroNavigationChanged) e2eSpecs.add("tests/e2e/heroes.spec.ts");
+  if (abilityCardChanged) e2eSpecs.add("tests/e2e/abilities.spec.ts");
   if (replicaChanged) e2eSpecs.add("tests/e2e/local-catalog.spec.ts");
   for (const path of paths) {
     const owner = path.match(

@@ -9,7 +9,7 @@ import {
 import { createSearchIndex } from "@/domain/search";
 import { parseHeroFilters } from "@/server/services/hero-filters";
 
-it("updates only one content bucket for an edited hero and reuses all blocks on an asset-only update", () => {
+it("updates only one content bucket for an edited hero and reuses all blocks on an asset-only update", async () => {
   const identity: ReplicaIdentity = {
     entity: "heroes",
     locale: "zh-CN",
@@ -41,15 +41,15 @@ it("updates only one content bucket for an edited hero and reuses all blocks on 
       roles: [{ role: "carry", level: 3 }],
     },
   })) satisfies ReplicaEntry[];
-  const original = partitionReplica(identity, entries);
-  const assetOnly = partitionReplica(
+  const original = await partitionReplica(identity, entries);
+  const assetOnly = await partitionReplica(
     { ...identity, assetDatasetVersionId: "assets-two" },
     entries,
   );
   expect(assetOnly.manifest.hashes).toEqual(original.manifest.hashes);
   const edited = structuredClone(entries);
   edited[0].row.movementSpeed = "315";
-  const next = partitionReplica(
+  const next = await partitionReplica(
     { ...identity, datasetVersionId: "catalog-two" },
     edited,
   );
@@ -69,4 +69,34 @@ it("updates only one content bucket for an edited hero and reuses all blocks on 
   expect(
     queryReplica(original, parseHeroFilters({ q: "AM" }).filters).items[0],
   ).toMatchObject({ movementSpeed: "310" });
+});
+
+it("lets another request run while producing identical ordered blocks", async () => {
+  const identity: ReplicaIdentity = {
+    entity: "abilities",
+    locale: "zh-CN",
+    datasetVersionId: "catalog-one",
+    assetDatasetVersionId: "icons-one",
+  };
+  const search = createSearchIndex(
+    Array.from({ length: 256 }, (_, i) => ({
+      id: String(i),
+      names: ["ability" + i],
+    })),
+  );
+  const entries = search.documents.map((entry) => ({
+    id: entry.id,
+    search: entry,
+    row: { internalName: entry.id },
+  })) as ReplicaEntry[];
+  let ready = false;
+  setImmediate(() => {
+    ready = true;
+  });
+  const original = await partitionReplica(identity, entries);
+  expect(ready).toBe(true);
+  const reversed = await partitionReplica(identity, entries.toReversed());
+  expect(original).toEqual(reversed);
+  expect(original.manifest.total).toBe(entries.length);
+  expect(Object.values(original.blocks).flat()).toHaveLength(entries.length);
 });

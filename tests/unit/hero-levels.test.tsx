@@ -1,4 +1,6 @@
 import {
+  packHeroRankings,
+  unpackHeroRankings,
   projectRankingHero,
   rankHeroValue,
   rankingNumber,
@@ -9,6 +11,7 @@ import {
 } from "@/components/hero-reference-text";
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -16,9 +19,15 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { AbilityText } from "@/components/ability-text";
 import { AbilityTooltip } from "@/components/ability-tooltip";
+import { abilityMetric } from "@/components/attribute-icon";
 import { HeroOverview as Overview } from "@/components/hero-overview";
+import { HeroSectionNav, HeroSkillGrid } from "@/components/hero-section-nav";
+import { renderToString } from "react-dom/server";
 import { HeroBuildProvider } from "@/components/hero-build-provider";
+import { adaptItems } from "@/importers/dota-vpk/item-adapter";
+import { adaptInventory } from "@/importers/dota-vpk/inventory-adapter";
 import { abilityWithTalents } from "@/presentation/ability-talents";
 import { heroStatsAtLevel } from "@/presentation/hero-stats";
 import { adaptHeroTalents } from "@/presentation/hero-talents";
@@ -47,8 +56,13 @@ vi.mock("@/components/attribute-link", () => ({
   AttributeLink: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("@/components/version-link", () => ({
-  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
-    <a href={href} {...props}>
+  default: ({
+    children,
+    href,
+    prefetch,
+    ...props
+  }: React.ComponentProps<"a"> & { prefetch?: boolean }) => (
+    <a href={href} data-prefetch={prefetch} {...props}>
       {children}
     </a>
   ),
@@ -58,6 +72,38 @@ Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
   value: vi.fn(),
 });
 afterEach(cleanup);
+it("keeps all skills in direct HTML and promotes lower cards on an immediate shortcut", () => {
+  const grid = (
+    <HeroSkillGrid>
+      {[1, 2, 3, 4, 5].map((index) => (
+        <article key={index} id={`skill-${index}`}>
+          {index}
+        </article>
+      ))}
+    </HeroSkillGrid>
+  );
+  expect(renderToString(grid)).toContain('id="skill-5"');
+  const view = render(
+    <>
+      <a href="#skill-5" onClick={(event) => event.preventDefault()}>
+        jump
+      </a>
+      {grid}
+    </>,
+  );
+  expect(screen.getAllByRole("article")).toHaveLength(3);
+  fireEvent.click(screen.getByText("jump"));
+  expect(screen.getAllByRole("article")).toHaveLength(5);
+  view.unmount();
+  const url = window.location.href;
+  window.history.replaceState(null, "", "#skill-5");
+  try {
+    render(grid);
+    expect(document.getElementById("skill-5")).not.toBeNull();
+  } finally {
+    window.history.replaceState(null, "", url);
+  }
+});
 const sourceCommit = "f4c45719314754567cb4ef4fe343bbc790a311f4";
 const sven = {
   internal_name: "npc_dota_hero_sven",
@@ -200,6 +246,77 @@ it("propagates selected strength to health, regen and damage, and stacks resista
       { kind: "flat", stat: "manaRegen", amount: 1.5 },
     ]).manaRegen,
   ).toBe(2.3);
+});
+
+it("keeps the hero level, chosen slot and item query when the equipment source is still loading", async () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const catalog = adaptInventory(
+    adaptItems(
+      '"DOTAAbilities" { "item_bracer" { "ItemCost" "505" "AbilityValues" { "bonus_strength" "5" } } }',
+      {},
+      {},
+    ),
+    {
+      repository: "dota_vpk_updates",
+      commit: sourceCommit,
+      clientVersion: "6944",
+      path: "scripts/npc/items.txt",
+    },
+  );
+  const result = { catalogJson: JSON.stringify(catalog), imageVersion: null };
+  let finish!: (value: typeof result) => void;
+  const request = new Promise<typeof result>((resolve) => {
+    finish = resolve;
+  });
+  try {
+    const view = render(
+      <HeroBuildProvider
+        talents={buildTalents}
+        sourceCommit={sourceCommit}
+        inventoryRequest={request}
+      >
+        <Overview
+          intro={<h1>斯温</h1>}
+          stats={<p>基础属性</p>}
+          hero={sven}
+          sourceCommit={sourceCommit}
+        />
+      </HeroBuildProvider>,
+    );
+    const level = screen.getByRole<HTMLInputElement>("slider", {
+      name: "英雄等级",
+    });
+    fireEvent.change(level, { target: { value: "10" } });
+    fireEvent.click(
+      view.container.querySelector(
+        '[data-inventory-slot="2"] button[aria-haspopup="dialog"]',
+      )!,
+    );
+    const input = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "搜索并装备物品",
+    });
+    fireEvent.change(input, { target: { value: "item_bracer" } });
+    expect(view.container.querySelector("[data-upgrade-controls]")).toBeNull();
+    await act(async () => finish(result));
+    expect(level.value).toBe("10");
+    expect(input.value).toBe("item_bracer");
+    expect(document.activeElement).toBe(input);
+    fireEvent.click(document.querySelector("[data-equip-item=item_bracer]")!);
+    expect(
+      view.container.querySelector(
+        '[data-inventory-slot="2"] button[aria-label^="移除"]',
+      ),
+    ).not.toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("updates the visible panel when a talent is selected, replaced, deselected or invalidated by level", () => {
@@ -916,6 +1033,112 @@ it("explains calculated attack time on focus and clears linked source highlighti
   expect(container.querySelector("[data-related]")).toBeNull();
 });
 
+it("marks only the facet shortcut when no facet is active and keeps its link", () => {
+  const nav = (hasActiveFacets: boolean) => {
+    const root = document.createElement("div");
+    root.innerHTML = renderToString(
+      <HeroSectionNav
+        skills={[]}
+        assetVersion="fixture"
+        hasActiveFacets={hasActiveFacets}
+      />,
+    );
+    return root;
+  };
+  expect(nav(true).querySelector("[data-inactive]")).toBeNull();
+  const inactive = nav(false);
+  expect(inactive.querySelectorAll("[data-inactive]")).toHaveLength(1);
+  expect(inactive.querySelector("[data-inactive]")?.getAttribute("href")).toBe(
+    "#facets",
+  );
+});
+
+it("pins inline skill images, preserves prose and avoids uncertain matches", () => {
+  const skills = [
+    { ...ability, internal_name: "fire", display_name: "Fire" },
+    { ...ability, internal_name: "fire_blast", display_name: "Fire Blast" },
+    { ...ability, internal_name: "wave", display_name: "波浪" },
+    { ...ability, internal_name: "wave_2", display_name: "波浪" },
+  ];
+  const text = "Wildfire, Fire Blast, 波浪";
+  const content = (version: string) => (
+    <HeroReferenceProvider
+      abilities={skills}
+      tokens={{}}
+      assetVersion={version}
+      firstSkillSources={["/valve-assets/ability/fire_blast?v=first"]}
+    >
+      <AbilityText text={text} />
+    </HeroReferenceProvider>
+  );
+  const { container, rerender } = render(content("first"));
+  expect(container.textContent).toBe(text);
+  expect(container.querySelectorAll("img")).toHaveLength(1);
+  const image = container.querySelector("img")!;
+  expect(image.getAttribute("src")).toContain("/ability/fire_blast?v=first");
+  expect(image.sizes).toBe("56px");
+  expect(image.alt).toBe("");
+  fireEvent.error(image);
+  expect(container.querySelector("img")).toBeNull();
+  expect(container.textContent).toBe(text);
+  rerender(content("second"));
+  expect(container.querySelector("img")?.src).toContain(
+    "/ability/fire_blast?v=second",
+  );
+  expect(container.querySelector("img")?.sizes).toBe("16px");
+});
+
+it("renders the skill before item references and drops stale links as soon as the request changes", async () => {
+  const references = (version: string) => [
+    {
+      kind: "item" as const,
+      name: "静谧之靴",
+      key: "item_tranquil_boots",
+      href: `/items/item_tranquil_boots?release=${version}`,
+    },
+  ];
+  type Items = ReturnType<typeof references>;
+  function request() {
+    let resolve!: (items: Items) => void;
+    const result = new Promise<Items>((done) => {
+      resolve = done;
+    });
+    return { result, resolve };
+  }
+  const first = request(),
+    slow = request(),
+    latest = request();
+  const content = (items: Promise<Items>) => (
+    <HeroReferenceProvider
+      abilities={[]}
+      tokens={{}}
+      assetVersion="fixture"
+      itemReferences={items}
+    >
+      <input aria-label="Level" defaultValue="1" />
+      <HeroReferenceText text="静谧之靴增加力量" />
+    </HeroReferenceProvider>
+  );
+  const { rerender, container } = render(content(first.result));
+  const level = screen.getByLabelText("Level");
+  level.focus();
+  fireEvent.change(level, { target: { value: "2" } });
+  const item = () => container.querySelector('a[href^="/items/"]');
+  expect(screen.getByRole("link", { name: "力量" })).toBeTruthy();
+  expect(container.textContent).toContain("静谧之靴增加力量");
+  expect(item()).toBeNull();
+  await act(async () => first.resolve(references("first")));
+  expect(item()?.getAttribute("href")).toContain("release=first");
+  rerender(content(slow.result));
+  expect(item()).toBeNull();
+  rerender(content(latest.result));
+  await act(async () => latest.resolve(references("latest")));
+  await act(async () => slow.resolve(references("slow")));
+  expect(item()?.getAttribute("href")).toContain("release=latest");
+  expect(document.activeElement).toBe(level);
+  expect((level as HTMLInputElement).value).toBe("2");
+});
+
 it("keeps talent reference terms intact and leaves ambiguous skill names unlinked", () => {
   const first = {
     ...ability,
@@ -934,6 +1157,12 @@ it("keeps talent reference terms intact and leaves ambiguous skill names unlinke
   expect(
     screen.getByRole("link", { name: "力量打击" }).getAttribute("href"),
   ).toBe("#skill-strength_strike");
+  expect(
+    screen.getByRole("link", { name: "力量打击" }).querySelector("img")?.src,
+  ).toContain("/ability/strength_strike?v=fixture");
+  expect(
+    screen.getByRole("link", { name: "力量" }).querySelector("img"),
+  ).toBeNull();
   expect(screen.getByRole("link", { name: "力量" }).getAttribute("href")).toBe(
     "/attributes/strength",
   );
@@ -974,6 +1203,20 @@ it("ranks same-level values with tied endpoints, missing values and one current 
   expect(rankingNumber(" ")).toBeNull();
   expect(rankingNumber("-1")).toBe(-1);
   const hero = { ...sven, name: "Sven" };
+  const peers = packHeroRankings([
+    hero,
+    { ...hero, name: "Other", base_armor: null, attack_rate: "1.500" },
+  ]);
+  const [unpacked, other] = unpackHeroRankings(peers);
+  expect(peers.count).toBe(2);
+  expect(other).toMatchObject({
+    name: "Other",
+    base_armor: null,
+    attack_rate: "1.500",
+  });
+  expect(projectRankingHero(unpacked, 20, sourceCommit).values.health).toBe(
+    2111,
+  );
   const initial = projectRankingHero(hero, 1, sourceCommit);
   const later = projectRankingHero(hero, 20, sourceCommit);
   expect(initial.values.health).toBe(648);
@@ -989,4 +1232,35 @@ it("ranks same-level values with tied endpoints, missing values and one current 
   ]);
   expect(equipped.values.health! - later.values.health!).toBe(220);
   expect(equipped.growth.health).toBe(77);
+});
+
+it("distinguishes skill metrics from targeting, modifiers and metadata by field", () => {
+  expect(abilityMetric("AbilityCooldown")).toBe("cooldown");
+  for (const key of [
+    "aftershock_range",
+    "echo_slam_damage_range",
+    "radius",
+    "area_of_effect",
+  ])
+    expect(abilityMetric(key)).toBe("area");
+  for (const key of [
+    "damage_per_second",
+    "fissure_damage",
+    "AbilityDamage",
+    "splash_pct",
+    "damage_per_second_tooltip",
+  ])
+    expect(abilityMetric(key)).toBe("damage");
+  for (const key of [
+    "AbilityUnitDamageType",
+    "damage_delay",
+    "does_damage",
+    "cooldown_reduction",
+    "attack_range",
+    "AbilityCastRange",
+    "totem_damage_percentage",
+    "vision_radius",
+    "stun_duration",
+  ])
+    expect(abilityMetric(key)).toBeUndefined();
 });

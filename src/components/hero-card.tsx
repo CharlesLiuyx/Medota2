@@ -9,10 +9,12 @@ import { HeroCrest } from "./hero-crest";
 import { HoverTooltip } from "./ui/hover-tooltip";
 export const HeroCard = memo(function HeroCard({
   hero,
+  deferPortrait,
   assetVersion,
   lang = "zh-CN",
 }: {
   hero: HeroCardRow;
+  deferPortrait?: boolean;
   assetVersion: string;
   lang?: "zh-CN" | "en";
 }) {
@@ -37,6 +39,7 @@ export const HeroCard = memo(function HeroCard({
           name={hero.enName}
           attribute={hero.primaryAttribute}
           portrait
+          defer={deferPortrait}
           src={`/valve-assets/hero/${hero.internalName}?v=${encodeURIComponent(assetVersion)}`}
         />
         <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/50 to-transparent px-1 pb-0.5 pt-3">

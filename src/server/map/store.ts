@@ -2,123 +2,195 @@ import { peerPreview } from "@/config/peer-preview";
 import { readUnitSnapshot } from "@/server/repositories/units";
 import { pinnedVpkRoots } from "@/importers/dota-vpk/source-roots";
 import "server-only";
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { insideFile } from "@/importers/dota-map/files";
+import { sha256 } from "@/importers/dota-map/files";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { VISION_SCENE_FORMAT } from "@/domain/map/vision";
 import { readVisionPresets } from "./vision-presets";
-import { mapDisplayIcons } from "./package-icons";
+import { mapDisplayIcons, readMarkerAvailability } from "./package-icons";
+import { isDatasetVersionId } from "@/domain/dataset-version";
 import { readRoutingData } from "./navigation";
-import { loadLocalEnv } from "@/config/env";
+import { mapCollection, readMapPackage } from "./collection";
 import { templateCampTitle } from "@/importers/dota-map/economy";
 import { parseOverview } from "@/importers/dota-map/adapter";
 import { getCatalogMeta } from "@/server/repositories/heroes";
-import { getGameplayVersion } from "@/server/services/gameplay-version";
+import { setImmediate as yieldToRequests } from "node:timers/promises";
 import { getWebDatabase } from "@/server/db/client";
-import { loadMapAsset, loadMapPackage, readCollection } from "./packages";
+import {
+  loadMapAsset,
+  loadMapPackage,
+  readCollection,
+  smallRasterBytes,
+} from "./packages";
+import {
+  fitMapOverview,
+  fittedOverviewUrl,
+  hasFittedOverview,
+} from "./overview";
+import type { MapViewData } from "@/domain/map/schema";
+import type { ViewportManifest } from "@/domain/viewport-assets";
 const exec = promisify(execFile);
-export const mapSha = (bytes: string | Buffer) =>
-  createHash("sha256").update(bytes).digest("hex");
 
-// A local map can use a newer client than the Catalog. The peer manifest
-// and its coverage must continue to describe only the exchangeable files.
-async function mapCollection() {
-  const preview = await peerPreview();
-  if (!preview) return process.env.DOTA_MAP_COLLECTION_PATH;
-  const pointer = await insideFile(preview.root, "local-map.json").catch(
-    (e: NodeJS.ErrnoException) => {
-      if (e.code === "ENOENT") return null;
-      throw e;
-    },
-  );
-  if (!pointer) return preview.collection;
-  const { base, index } = JSON.parse(await readFile(pointer, "utf8"));
-  if (base !== preview.index) return preview.collection;
-  if (typeof index !== "string" || !/^[a-f0-9]{64}$/.test(index))
-    throw Error("Invalid local map index");
-  const path = await insideFile(preview.root, "maps-" + index + ".json");
-  if (mapSha(await readFile(path)) !== index)
-    throw Error("Damaged local map index");
-  return path;
+/** Prepare the selected map's fit and routing projection. Map visits still
+ * check the collection and all source bytes before reusing either result. */
+export async function warmMapOverview(id: string) {
+  try {
+    const path = await mapCollection();
+    if (!path) return;
+    const collection = await readCollection(path);
+    const entry = collection.versions.find((v) => v.id === id);
+    if (!entry || hasFittedOverview(entry.revision)) return;
+    await Promise.allSettled([
+      loadMapAsset(path, undefined, id, "overview.webp", entry.revision).then(
+        (image) => image && fitMapOverview(image),
+      ),
+      loadMapPackage(path, undefined, id).then(
+        (pkg) => pkg && readRoutingData(pkg.root, pkg.map),
+      ),
+    ]);
+  } catch {
+    // An unavailable map never affects the roster. A map visit retries.
+  }
 }
 
-export async function readMapPackage(id?: string) {
-  loadLocalEnv();
-  return loadMapPackage(
-    await mapCollection(),
-    process.env.DOTA_MAP_DATA_PATH,
-    id,
-  );
-}
-export async function readMapImage(
-  id?: string,
-  name = "overview.webp",
-  revision: string | null = null,
+function mapImages(
+  pkg: NonNullable<Awaited<ReturnType<typeof readMapPackage>>>,
 ) {
-  loadLocalEnv();
-  return loadMapAsset(
-    await mapCollection(),
-    process.env.DOTA_MAP_DATA_PATH,
-    id,
-    name,
-    revision,
-  );
-}
-export async function getMapVersions() {
-  loadLocalEnv();
-  const path = await mapCollection();
-  if (!path) return null;
-  const collection = await readCollection(path);
+  const assetUrl = (name: string) =>
+    `/map/assets/${name}?v=${pkg.revision}${pkg.id ? `&version=${encodeURIComponent(pkg.id)}` : ""}`;
   return {
-    defaultVersion: collection.defaultVersion,
-    versions: collection.versions.map(({ id, patch, clientVersion }) => ({
-      id,
-      patch,
-      clientVersion,
+    imageUrl: assetUrl("overview.webp"),
+    overviewUrl: fittedOverviewUrl(pkg.revision, pkg.id),
+    rasterLayers: pkg.map.rasterLayers.map((layer) => ({
+      ...layer,
+      url: assetUrl(layer.file),
     })),
   };
 }
-export async function getMapPageData(id?: string, catalogId?: string | null) {
+
+/** Only textures and marker keys actually used by this map. No vision data,
+ * hero portraits, full-size zoom texture or icon library. */
+export async function getMapViewport(
+  id: string,
+  limit: number,
+): Promise<ViewportManifest> {
+  const pkg = await readMapPackage(id);
+  if (!pkg) return { assets: [] };
+  const { overviewUrl, rasterLayers } = mapImages(pkg);
+  const icons = await mapDisplayIcons(pkg.root, pkg.map, pkg.revision);
+  const used = new Set(Object.values(icons.points));
+  return {
+    assets: icons.icons
+      .filter((icon) => used.has(icon.key))
+      .slice(0, limit)
+      .map((icon) => ({
+        src: icon.url,
+        sizes: "native",
+        unoptimized: true,
+      })),
+    rasters: [
+      { url: overviewUrl },
+      ...rasterLayers.map((layer) => ({
+        url: layer.url,
+        heightPalette: layer.id === "height",
+      })),
+    ],
+  };
+}
+
+async function readMapCatalog(
+  meta: NonNullable<Awaited<ReturnType<typeof getCatalogMeta>>>,
+  icons: MapViewData["mapIcons"],
+  economyClient?: string | null,
+) {
   try {
+    // Let Next flush the interactive scene before preparing unit and item
+    // catalogs. Those cold file reads can otherwise stall chunk requests.
+    await yieldToRequests();
+    const [units, visionPresets] = await Promise.all([
+      meta.clientVersion === economyClient
+        ? readUnitSnapshot(meta).catch(() => null)
+        : null,
+      readVisionPresets(meta, icons),
+    ]);
+    const unitNames = units
+      ? Object.fromEntries(
+          units.units.map((unit) => [
+            unit.internalName,
+            { "zh-CN": unit.zhName, en: unit.enName },
+          ]),
+        )
+      : undefined;
+    return { unitNames, visionPresets };
+  } catch (error) {
+    console.error(
+      "Map catalog rejected",
+      error instanceof Error ? error.message : "Invalid catalog",
+    );
+    return { unavailable: true as const };
+  }
+}
+
+// Overlap the visible catalog and fixed marker provider checks with the
+// release index. Neither determines which map the visitor may actually see.
+export function prepareMapSources(release: string | string[] | undefined) {
+  if (
+    typeof release !== "string" ||
+    !release.startsWith("c:") ||
+    !isDatasetVersionId(release.slice(2)) ||
+    process.env.MEDOTA2_WORKBENCH_MAPS_ONLY === "1"
+  )
+    return;
+  const catalogId = release.slice(2);
+  return {
+    catalogId,
+    catalog: getCatalogMeta(catalogId).catch(() => null),
+    markers: readMarkerAvailability(),
+  };
+}
+
+export async function getMapPageData(
+  id?: string,
+  catalogId?: string | null,
+  prepared?: ReturnType<typeof prepareMapSources>,
+) {
+  try {
+    const sources = prepared?.catalogId === catalogId ? prepared : undefined;
     const pkg = await readMapPackage(id);
     if (pkg) {
-      const { watcherRules, visions, ...routing } = await readRoutingData(
-        pkg.root,
-        pkg.map,
-      );
-      const meta =
-        catalogId === null
-          ? null
-          : await getCatalogMeta(catalogId).catch(() => null);
-      const catalogPatch = meta
-        ? await getGameplayVersion(
-            meta.datasetVersionId,
-            meta.sourceCommit,
-          ).catch(() => null)
-        : null;
-      const unitSnapshot =
-        meta && meta.clientVersion === pkg.map.economy?.clientVersion
-          ? await readUnitSnapshot(meta).catch(() => null)
-          : null;
-      const unitNames = unitSnapshot
-        ? Object.fromEntries(
-            unitSnapshot.units.map((unit) => [
-              unit.internalName,
-              { "zh-CN": unit.zhName, en: unit.enName },
-            ]),
-          )
+      const images = mapImages(pkg);
+      const [
+        { watcherRules, visions, ...routing },
+        meta,
+        mapIcons,
+        rasterLayers,
+      ] = await Promise.all([
+        readRoutingData(pkg.root, pkg.map),
+        sources?.catalog ??
+          (catalogId === null
+            ? null
+            : getCatalogMeta(catalogId).catch(() => null)),
+        mapDisplayIcons(pkg.root, pkg.map, pkg.revision, sources?.markers),
+        Promise.all(
+          images.rasterLayers.map(async (layer) => ({
+            ...layer,
+            base64: await smallRasterBytes(pkg.root, layer).catch(
+              () => undefined,
+            ),
+          })),
+        ),
+      ]);
+      // The camera, routing grid and overlays do not depend on a VPK
+      // lookup for unit names or the definitions of potential vision sources.
+      const catalogRequest = meta
+        ? readMapCatalog(meta, mapIcons, pkg.map.economy?.clientVersion)
         : undefined;
-      const mapIcons = await mapDisplayIcons(pkg.root, pkg.map, pkg.revision);
-      const assetUrl = (name: string) =>
-        `/map/assets/${name}?v=${pkg.revision}${pkg.id ? `&version=${encodeURIComponent(pkg.id)}` : ""}`;
       return {
         revision: pkg.revision,
         id: pkg.id,
         image: pkg.map.image,
         provenance: pkg.map.provenance,
-        catalogPatch,
+        catalogRequest,
         catalogClient: meta?.clientVersion ?? null,
         data: {
           mapVersion:
@@ -127,14 +199,10 @@ export async function getMapPageData(id?: string, catalogId?: string | null) {
             pkg.map.provenance.client_version ??
             pkg.revision.slice(0, 12),
           mapIcons,
-          visionPresets: meta
-            ? await readVisionPresets(meta, mapIcons)
-            : undefined,
           visionResource: {
             url: `/api/map/vision?${new URLSearchParams({ version: pkg.id ?? "", revision: pkg.revision, format: VISION_SCENE_FORMAT })}`,
             datasetRevision: pkg.revision,
           },
-          unitNames,
           campTitles: pkg.map.economy?.rosterBuild
             ? Object.fromEntries(
                 pkg.map.economy.groups.flatMap((group) => {
@@ -166,11 +234,8 @@ export async function getMapPageData(id?: string, catalogId?: string | null) {
                 "",
             },
           })),
-          imageUrl: assetUrl("overview.webp"),
-          rasterLayers: pkg.map.rasterLayers.map((layer) => ({
-            ...layer,
-            url: assetUrl(layer.file),
-          })),
+          ...images,
+          rasterLayers,
           clientVersion: pkg.map.provenance.client_version,
           coverage: pkg.map.coverage,
         },
@@ -209,7 +274,7 @@ export async function getMapPageData(id?: string, catalogId?: string | null) {
             { timeout: 5000, maxBuffer: 1024 * 1024 },
           )
         ).stdout;
-      if (mapSha(await read("steam.inf")) !== record.raw_sha256) continue;
+      if (sha256(await read("steam.inf")) !== record.raw_sha256) continue;
       const overview = parseOverview(await read("resource/overviews/dota.txt"));
       return {
         data: {

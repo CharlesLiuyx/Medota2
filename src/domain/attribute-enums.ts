@@ -184,7 +184,7 @@ export const ENUM_ATTRIBUTES: Array<{
   },
   {
     id: "ability-behavior",
-    zh: "技能类型",
+    zh: "施放方式与行为",
     en: "Ability behavior",
     unit: "多选标记",
     valueType: "flags",

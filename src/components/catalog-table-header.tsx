@@ -9,8 +9,10 @@ import styles from "./catalog-table-header.module.css";
 export function CatalogTableHeader({
   columnKey,
   name,
+  compactName,
   active,
   direction,
+  descendingFirst = false,
   ready,
   numeric,
   frozen,
@@ -27,8 +29,10 @@ export function CatalogTableHeader({
 }: {
   columnKey: string;
   name: string;
+  compactName?: string;
   active: boolean;
   direction: "asc" | "desc";
+  descendingFirst?: boolean;
   ready: boolean;
   numeric: boolean;
   frozen: boolean;
@@ -219,6 +223,7 @@ export function CatalogTableHeader({
     if (!cancelled && state.active && target && target !== columnKey)
       onReorder(target, state.after);
   };
+  const nextDescending = active ? direction === "asc" : descendingFirst;
   const Icon = active
     ? direction === "asc"
       ? ArrowUp
@@ -241,7 +246,7 @@ export function CatalogTableHeader({
         title={t("长按拖动可调整列顺序")}
         aria-label={t("按{name}{direction}排序", {
           name,
-          direction: active && direction === "asc" ? t("降序") : t("升序"),
+          direction: nextDescending ? t("降序") : t("升序"),
         })}
         onClick={(event) => {
           if (suppressClick.current) {
@@ -249,10 +254,22 @@ export function CatalogTableHeader({
             suppressClick.current = false;
             return;
           }
-          onSort(active && direction === "asc" ? "desc" : "asc");
+          onSort(nextDescending ? "desc" : "asc");
         }}
       >
-        <span>{name}</span>
+        {compactName ? (
+          <>
+            <span className="hidden sm:inline">{name}</span>
+            <span
+              aria-hidden
+              className="shrink-0 whitespace-nowrap tracking-tight sm:hidden"
+            >
+              {compactName}
+            </span>
+          </>
+        ) : (
+          <span>{name}</span>
+        )}
         <Icon
           aria-hidden
           className={`size-3 shrink-0 ${active ? "" : "opacity-40"}`}

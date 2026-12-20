@@ -48,6 +48,8 @@ export function HeroInventoryPanel({ children }: { children?: ReactNode }) {
   const {
     inventory,
     inventoryCatalog: catalog,
+    inventoryPending,
+    inventoryFailure,
     itemImageVersion: imageVersion,
     inventoryProjection: projection,
     inventoryDispatch: dispatch,
@@ -149,7 +151,8 @@ export function HeroInventoryPanel({ children }: { children?: ReactNode }) {
           <span className="sr-only">{t("重置")}</span>
         </button>
       </div>
-      {!catalog?.supported ? (
+      {inventoryFailure}
+      {!inventoryPending && !catalog?.supported ? (
         <p role="status" className="text-xs text-[var(--text-secondary)]">
           {catalog
             ? t("物品资料已收录，配装效果待核对。")
@@ -339,6 +342,7 @@ export function HeroInventoryPanel({ children }: { children?: ReactNode }) {
             >
               <ItemPicker
                 items={items}
+                pending={inventoryPending}
                 imageVersion={imageVersion}
                 inputRef={search}
                 onEquip={(item) => {
@@ -393,7 +397,7 @@ export function HeroInventoryPanel({ children }: { children?: ReactNode }) {
             <div className="mb-1.5 flex items-baseline justify-between gap-2">
               <div className="flex items-center gap-1">
                 <h3 className="text-xs text-[#d8c49a]">{t("当前状态")}</h3>
-                <HeroStatusPicker key={resetVersion} />
+                {!inventoryPending && <HeroStatusPicker key={resetVersion} />}
               </div>
               <span className="text-[10px] text-[var(--text-muted)]">
                 {t("含消耗总价值")}{" "}
@@ -662,6 +666,7 @@ function ItemBrief({
 
 const ItemPicker = memo(function ItemPicker({
   items,
+  pending = false,
   imageVersion,
   onEquip,
   inputRef,
@@ -670,6 +675,7 @@ const ItemPicker = memo(function ItemPicker({
   catalogKey = label,
 }: {
   items: InventoryItem[];
+  pending?: boolean;
   imageVersion: string | null;
   onEquip: (id: string) => void;
   inputRef: React.RefObject<HTMLInputElement | null>;
@@ -748,9 +754,11 @@ const ItemPicker = memo(function ItemPicker({
             role="status"
             className="px-1 pb-1 text-[10px] text-[var(--text-muted)]"
           >
-            {t("{count} 件物品 · 点击装备", { count: filtered.length })}
+            {pending
+              ? t("正在读取记录…")
+              : t("{count} 件物品 · 点击装备", { count: filtered.length })}
           </p>
-          {!filtered.length ? (
+          {pending ? null : !filtered.length ? (
             <p className="p-3 text-xs text-[var(--text-secondary)]">
               {t("没有匹配的物品")}
             </p>
@@ -874,6 +882,15 @@ function NeutralInventory({ children }: { children: ReactNode }) {
   const tier = catalog?.neutralTiers.find(
     (t) => t.tier === inventory.neutralTier,
   );
+  if (context.inventoryPending)
+    return (
+      <p
+        className="col-start-2 row-span-2 self-center text-[11px] text-[var(--text-muted)]"
+        role="status"
+      >
+        {t("正在加载资料…")}
+      </p>
+    );
   if (!tier)
     return (
       <div className="col-start-2 row-span-2 row-start-1 min-w-0">

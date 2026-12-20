@@ -120,6 +120,18 @@ export function numbers(
     )
     .join(" / ");
 }
+export const abilityValueFields: Record<string, string> = {
+  abilitycooldown: "cooldown",
+  abilitymanacost: "mana_cost",
+  abilitycastrange: "cast_range",
+  abilitycastpoint: "cast_point",
+  abilitychanneltime: "channel_time",
+  abilitydamage: "damage",
+  abilityduration: "duration",
+  abilityhealthcost: "health_cost",
+  abilitycharges: "charges",
+  abilitychargerestoretime: "charge_restore_time",
+};
 export function textValues(
   values: ValueRow[],
   ability: Record<string, unknown> = {},
@@ -131,18 +143,7 @@ export function textValues(
       row.level_values.length ? row.level_values : row.scalar_value,
       locale,
     );
-  for (const [token, key] of Object.entries({
-    abilitycastrange: "cast_range",
-    abilityduration: "duration",
-    abilitychanneltime: "channel_time",
-    abilitydamage: "damage",
-    abilityhealthcost: "health_cost",
-    abilitycharges: "charges",
-    abilitychargerestoretime: "charge_restore_time",
-    abilitycooldown: "cooldown",
-    abilitymanacost: "mana_cost",
-    abilitycastpoint: "cast_point",
-  })) {
+  for (const [token, key] of Object.entries(abilityValueFields)) {
     if (ability[key] != null && result[token] === undefined)
       result[token] = numbers(ability[key], locale);
   }
@@ -264,6 +265,14 @@ export function tooltipValue(
     formatted.includes(translate(locale, "（数值待补充）"))
   )
     return formatted;
+  if (isPercentageValue(row, localized))
+    return formatted.includes("%") ? formatted : `${formatted}%`;
+  const type = row.modifiers?.find((m) => m.key === "display_type")?.value;
+  if (type === "kDuration" || type === "kDebuffDuration")
+    return translate(locale, "{value0} 秒", { value0: formatted });
+  return formatted;
+}
+export function isPercentageValue(row: ValueRow, localized?: string) {
   const type = row.modifiers?.find((m) => m.key === "display_type")?.value;
   const percentages = [
     "kBuffPercentage",
@@ -273,11 +282,7 @@ export function tooltipValue(
     "kMagicalDamagePercentage",
     "kManaPercentage",
   ];
-  if (localized?.startsWith("%") || percentages.includes(String(type)))
-    return formatted.includes("%") ? formatted : `${formatted}%`;
-  if (type === "kDuration" || type === "kDebuffDuration")
-    return translate(locale, "{value0} 秒", { value0: formatted });
-  return formatted;
+  return localized?.startsWith("%") || percentages.includes(String(type));
 }
 export function relationLabel(
   value: string,
@@ -308,20 +313,8 @@ export function effectiveAbility<
     )
       (result as Record<string, unknown>)[field] = entry.value;
   }
-  const fields: Record<string, string> = {
-    abilitycooldown: "cooldown",
-    abilitymanacost: "mana_cost",
-    abilitycastrange: "cast_range",
-    abilitycastpoint: "cast_point",
-    abilitychanneltime: "channel_time",
-    abilitydamage: "damage",
-    abilityduration: "duration",
-    abilityhealthcost: "health_cost",
-    abilitycharges: "charges",
-    abilitychargerestoretime: "charge_restore_time",
-  };
   for (const row of ability.values) {
-    const field = fields[row.value_key.toLowerCase()];
+    const field = abilityValueFields[row.value_key.toLowerCase()];
     if (field)
       (result as Record<string, unknown>)[field] = row.level_values.length
         ? row.level_values.join(" ")
@@ -426,6 +419,7 @@ export function abilitySourceField(
 }
 
 export interface TooltipAbility {
+  purpose?: import("@/domain/ability-purpose/model").AbilityPurpose;
   sourceLocales?: Partial<
     Record<
       | "display_name"

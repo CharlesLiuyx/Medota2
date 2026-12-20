@@ -1,5 +1,6 @@
 import {
   VIEWPORT_CATALOGS,
+  MAX_VIEWPORT_ITEMS,
   HERO_PORTRAIT_SIZES,
   type ViewportAsset,
   type ViewportCatalog,
@@ -11,8 +12,9 @@ import {
 } from "@/server/environment/contract";
 import { getHeroCatalogSlice } from "@/server/repositories/heroes";
 import { getAbilityCatalogSlice } from "@/server/repositories/abilities";
-import { getUnitOverview, getUnitPortraits } from "@/server/repositories/units";
+import { getUnitOverview } from "@/server/repositories/units";
 import { getItemOverview } from "@/server/repositories/items";
+import { getMapViewport } from "@/server/map/store";
 import { parseHeroFilters } from "@/server/services/hero-filters";
 import { parseAbilityFilters } from "@/server/services/ability-filters";
 import { ListRequestError } from "@/server/services/catalog-cursor";
@@ -34,21 +36,32 @@ export async function GET(request: Request) {
       )
         throw new ListRequestError("首屏预热参数无效。");
     }
-    const entity = url.searchParams.get("entity") as ViewportCatalog;
+    const entity = url.searchParams.get("entity") as ViewportCatalog | "map";
     const limit = Number(url.searchParams.get("limit"));
     if (
-      !VIEWPORT_CATALOGS.includes(entity) ||
+      (entity !== "map" && !VIEWPORT_CATALOGS.includes(entity)) ||
       !Number.isInteger(limit) ||
       limit < 1 ||
-      limit > 192 ||
+      limit > MAX_VIEWPORT_ITEMS ||
       !url.searchParams.get("release")
     )
       throw new ListRequestError("首屏预热参数无效。");
     url.searchParams.delete("entity");
     url.searchParams.delete("limit");
-    const { params, sliceRequest } = await resolveListRouteRequest(url);
+    const { params, sliceRequest, release } =
+      await resolveListRouteRequest(url);
     const db = await getWebDatabase();
     const identity = toPublicEnvironmentIdentity(await db.verifyIdentity());
+    if (entity === "map") {
+      if (parseHeroFilters(params).errors.length)
+        throw new ListRequestError("首屏预热语言无效。");
+      return catalogJsonResponse(
+        release?.mapId
+          ? await getMapViewport(release.mapId, limit)
+          : { assets: [] },
+        identity,
+      );
+    }
     const assets: ViewportAsset[] = [];
     if (entity === "heroes" || entity === "abilities") {
       const heroFilters = parseHeroFilters(params);
@@ -77,12 +90,9 @@ export async function GET(request: Request) {
         after = slice.nextCursor ?? undefined;
       } while (after && assets.length < limit);
     } else if (entity === "units") {
-      const { meta, snapshot } = await getUnitOverview(
+      const { snapshot, portraits } = await getUnitOverview(
         sliceRequest.catalogDatasetVersionId,
       );
-      const portraits = meta
-        ? await getUnitPortraits(meta.datasetVersionId)
-        : {};
       for (const unit of snapshot?.units.slice(0, limit) ?? []) {
         const portrait = portraits[unit.internalName];
         if (portrait && portrait.resolution !== "unavailable")

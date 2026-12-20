@@ -1,13 +1,8 @@
 "use client";
-import Image from "next/image";
-import {
-  isViewportAssetReady,
-  rememberViewportAsset,
-} from "@/browser/viewport-assets";
+import { CatalogImage } from "./catalog-image";
 import { ImageOff } from "lucide-react";
 import { useState } from "react";
 import { useTranslations } from "@/i18n/provider";
-import valveAssetImageLoader from "./valve-asset-image-loader";
 export function ItemIcon({
   itemKey,
   version,
@@ -26,17 +21,11 @@ export function ItemIcon({
       className={`relative inline-grid shrink-0 place-items-center overflow-hidden bg-white/[0.035] ${large ? "h-16 w-[88px]" : "h-8 w-11"}`}
     >
       {src && failed !== src ? (
-        <Image
-          loader={valveAssetImageLoader}
+        <CatalogImage
+          large={large}
           src={src}
           alt=""
-          fill
           sizes={sizes}
-          loading={large || isViewportAssetReady(src, sizes) ? "eager" : "lazy"}
-          decoding="sync"
-          onLoad={(event) =>
-            rememberViewportAsset({ src, sizes }, event.currentTarget)
-          }
           className="object-contain"
           onError={() => setFailed(src)}
         />

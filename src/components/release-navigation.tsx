@@ -1,6 +1,12 @@
 "use client";
+import { useLocalePreview } from "@/i18n/locale-preview";
 import { releaseLabel } from "@/presentation/releases";
-import { Message, useLocale, useTranslations } from "@/i18n/provider";
+import {
+  LanguageSwitcher,
+  Message,
+  useLocale,
+  useTranslations,
+} from "@/i18n/provider";
 
 import Link from "next/link";
 
@@ -8,11 +14,12 @@ import { withLocale, isLocale } from "@/i18n/locale";
 import {
   createContext,
   useContext,
-  useTransition,
+  useOptimistic,
+  startTransition,
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { ReleaseIndex } from "@/domain/releases";
 import { canonicalReleaseId, withRelease } from "@/domain/releases";
 import { CompactSelect } from "./ui/compact-select";
@@ -51,6 +58,7 @@ export function VersionLink({ href, ...props }: ComponentProps<typeof Link>) {
         : (href.query ?? {});
   return (
     <Link
+      prefetch={false}
       {...props}
       href={
         typeof href === "string"
@@ -73,49 +81,64 @@ export function VersionLink({ href, ...props }: ComponentProps<typeof Link>) {
     />
   );
 }
-export function ReleaseSwitcher({ index }: { index: ReleaseIndex }) {
+/** Keep the controls responsive while the page, links and saved language
+ * continue to describe the last committed route. A second choice supersedes
+ * the first navigation, including edits to the other selector. */
+export function PageSelectors({ index }: { index: ReleaseIndex }) {
   const t = useTranslations();
-  const locale = useLocale();
-  const selected = useRelease();
-  const router = useRouter(),
-    pathname = usePathname(),
-    params = useSearchParams();
-  const [pending, startTransition] = useTransition();
-  const options = index.releases;
-  if (!index.releases.length)
-    return (
-      <span className="text-[10px] text-[var(--text-muted)]">
-        {t("版本未收录")}
-      </span>
-    );
+  const lang = useLocale();
+  const release = useRelease();
+  const router = useRouter();
+  useLocalePreview(router);
+  const [selection, setSelection] = useOptimistic({ lang, release });
+  const change = (next: typeof selection) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("lang", next.lang);
+    if (next.release && next.release !== release) {
+      url.searchParams.set("release", next.release);
+      url.searchParams.delete("version");
+    }
+    startTransition(() => {
+      setSelection(next);
+      router.push(url.pathname + url.search + url.hash, {
+        scroll: next.release !== release,
+      });
+    });
+  };
   return (
-    <div className="shrink-0" aria-busy={pending}>
-      <CompactSelect
-        label={t("全局版本")}
-        hideLabel
-        className="release-select"
-        value={selected ?? ""}
-        disabled={pending}
-        onValueChange={(value) => {
-          const query = new URLSearchParams(params.toString());
-          query.set("release", value);
-          query.set("lang", locale);
-          query.delete("version");
-          startTransition(() => router.push(`${pathname}?${query}`));
-        }}
-      >
-        {!index.releases.some((r) => r.id === selected) && (
-          <option value={selected ?? ""} disabled>
-            {t("版本无效")}
-          </option>
-        )}
-        {options.map((r) => (
-          <option key={r.id} value={r.id}>
-            {releaseLabel(r, locale)}
-          </option>
-        ))}
-      </CompactSelect>
-    </div>
+    <>
+      <LanguageSwitcher
+        value={selection.lang}
+        pending={selection.lang !== lang}
+        onChange={(lang) => change({ ...selection, lang })}
+      />
+      {!index.releases.length ? (
+        <span className="text-[10px] text-[var(--text-muted)]">
+          {t("版本未收录")}
+        </span>
+      ) : (
+        <div className="shrink-0" aria-busy={selection.release !== release}>
+          <CompactSelect
+            label={t("全局版本")}
+            hideLabel
+            className="release-select"
+            value={release ?? ""}
+            onValueChange={(release) => change({ ...selection, release })}
+          >
+            {!index.releases.some((r) => r.id === release) && (
+              <option value={release ?? ""} disabled>
+                {t("版本无效")}
+              </option>
+            )}
+            {index.releases.map((r) => (
+              <option key={r.id} value={r.id}>
+                {releaseLabel(r, lang)}
+              </option>
+            ))}
+          </CompactSelect>
+        </div>
+      )}
+    </>
   );
 }
 export function MissingReleaseCoverage({

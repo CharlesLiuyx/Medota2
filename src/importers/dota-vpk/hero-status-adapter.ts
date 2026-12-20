@@ -4,7 +4,7 @@ import type {
 } from "@/domain/hero-inventory";
 import type { StatusProvider } from "@/domain/hero-status-catalog";
 import {
-  supportsHeroModifiers,
+  supportsValueEffects,
   supportsInventory,
 } from "@/domain/attribute-rules";
 
@@ -26,15 +26,95 @@ export interface StatusSource {
 type FieldEffect = {
   field: string;
   kind: InventoryEffect["kind"];
-  stat: string;
+  stat: InventoryEffect["stat"];
+  negative?: boolean;
   group?: string;
 };
 // Explicit recipient bonuses, not a generic interpretation of AbilityValues.
-// Checked against the pinned 7.41e/f definitions AND modifier descriptions.
+// Recipient fields are pinned to the source ability and modifier description.
 const rules: Record<
   string,
   { source?: string; duration?: string; effects: FieldEffect[] }
 > = {
+  modifier_bane_enfeeble_effect: {
+    source: "bane_enfeeble",
+    duration: "duration",
+    effects: [
+      {
+        field: "cast_reduction",
+        kind: "flat",
+        stat: "castRangePercent",
+        negative: true,
+      },
+    ],
+  },
+  modifier_tinker_warp_grenade: {
+    source: "tinker_warp_grenade",
+    duration: "debuff_duration",
+    effects: [
+      {
+        field: "range_reduction",
+        kind: "flat",
+        stat: "castRangePercent",
+        negative: true,
+      },
+    ],
+  },
+  modifier_item_mage_slayer_debuff: {
+    source: "item_mage_slayer",
+    duration: "duration",
+    effects: [
+      {
+        field: "spell_amp_debuff",
+        kind: "flat",
+        stat: "spellAmplification",
+        negative: true,
+      },
+    ],
+  },
+  modifier_wisp_overcharge: {
+    source: "wisp_overcharge",
+    duration: "duration",
+    effects: [
+      { field: "bonus_spell_amp", kind: "flat", stat: "spellAmplification" },
+      { field: "hp_regen", kind: "percent", stat: "maxHealthRegen" },
+      { field: "bonus_attack_speed", kind: "flat", stat: "attackSpeed" },
+    ],
+  },
+  modifier_lina_flame_cloak: {
+    source: "lina_flame_cloak",
+    duration: "flame_cloak_duration",
+    effects: [
+      { field: "spell_amp", kind: "flat", stat: "spellAmplification" },
+      {
+        field: "magic_resistance",
+        kind: "resistance",
+        stat: "magicResistance",
+      },
+    ],
+  },
+  modifier_oracle_diviners_deck_death: {
+    source: "oracle_diviners_deck",
+    duration: "duration",
+    effects: [
+      {
+        field: "spell_amplification",
+        kind: "flat",
+        stat: "spellAmplification",
+      },
+    ],
+  },
+  modifier_largo_croak_of_genius_buff: {
+    source: "largo_croak_of_genius",
+    duration: "duration",
+    effects: [
+      { field: "mana_cost_reduction", kind: "flat", stat: "manaCostReduction" },
+    ],
+  },
+  modifier_frostbitten_golem_time_warp_aura_bonus: {
+    source: "frostbitten_golem_time_warp_aura",
+    effects: [{ field: "bonus_cdr", kind: "flat", stat: "cooldownReduction" }],
+  },
   modifier_ogre_magi_bloodlust: {
     duration: "duration",
     effects: [
@@ -265,7 +345,7 @@ export function adaptHeroStatuses(
       effects: (
         source.kind === "item"
           ? supportsInventory(commit)
-          : supportsHeroModifiers(commit)
+          : supportsValueEffects(commit)
       )
         ? (rule?.effects ?? []).flatMap((effect) => {
             const amount = value(effect.field, i + 1);
@@ -274,7 +354,7 @@ export function adaptHeroStatuses(
               : [
                   {
                     ...effect,
-                    amount,
+                    amount: effect.negative ? -Math.abs(amount) : amount,
                     group: effect.group ?? `external:${modifier}`,
                   } as InventoryEffect,
                 ];
@@ -305,6 +385,9 @@ export function adaptHeroStatuses(
         duration: levels[0].duration,
         cost: 0,
         sourceModifier: modifier,
+        selfScepter:
+          modifier === "modifier_lina_flame_cloak" ||
+          modifier === "modifier_oracle_diviners_deck_death",
         sourceFields: rule?.effects.map((e) => e.field) ?? [],
         sourcePaths: source.paths ?? [],
         levels,

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { Profiler } from "react";
+import * as currents from "@/domain/map/currents";
 import { visionPresets } from "../fixtures/map-vision-presets";
 import { LocaleProvider } from "@/i18n/provider";
 import { VisionClient } from "@/components/map/vision-client";
@@ -15,6 +16,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { MapViewer } from "@/components/map/map-viewer";
+import * as rasters from "@/components/map/raster-cache";
 import type { MapPoint } from "@/domain/map/schema";
 import type { MapEconomy } from "@/domain/map/economy-schema";
 
@@ -28,7 +30,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("coalesces dense-map pointer input, reuses the scene, and keeps the canvas intact across state changes", () => {
+it("coalesces dense-map pointer input and preserves the scene across catalog arrival and state changes", async () => {
   const frames = new Map<number, FrameRequestCallback>();
   let nextFrame = 0;
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
@@ -107,9 +109,15 @@ it("coalesces dense-map pointer input, reuses the scene, and keeps the canvas in
     clientVersion: "6944",
     coverage: null,
   };
+  let finish!: () => void;
+  const catalog = new Promise<{ visionPresets: typeof visionPresets }>(
+    (resolve) => {
+      finish = () => resolve({ visionPresets });
+    },
+  );
   const { unmount, rerender } = render(
     <LocaleProvider initialLocale="zh-CN">
-      <MapViewer data={payload} />
+      <MapViewer data={payload} catalogRequest={catalog} />
     </LocaleProvider>,
   );
   const canvas = screen.getByLabelText(/交互地图/) as HTMLCanvasElement;
@@ -181,6 +189,13 @@ it("coalesces dense-map pointer input, reuses the scene, and keeps the canvas in
   flush();
   fireEvent.click(screen.getByRole("button", { name: "寻路" }));
   flush();
+  const panel = screen.getByLabelText("选中对象属性与操作");
+  expect(panel.getAttribute("data-catalog-ready")).toBe("false");
+  await act(async () => finish());
+  flush();
+  expect(panel.getAttribute("data-catalog-ready")).toBe("true");
+  expect(screen.getByLabelText(/交互地图/)).toBe(canvas);
+  expect(dispose).not.toHaveBeenCalled();
   expect(widthWrites).not.toHaveBeenCalled();
   expect(heightWrites).not.toHaveBeenCalled();
   rerender(
@@ -852,6 +867,7 @@ it("creates and selects routes, recalculates travel time, and protects editing f
 });
 
 it("toggles currents independently of terrain, invalidates the scene, and resets zoom from its number", () => {
+  const field = vi.spyOn(currents, "currentField");
   const frames = new Map<number, FrameRequestCallback>();
   let nextFrame = 0;
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
@@ -972,11 +988,13 @@ it("toggles currents independently of terrain, invalidates the scene, and resets
     name: "湍流",
   }) as HTMLInputElement;
   expect(currentSwitch.checked).toBe(false);
+  expect(field).not.toHaveBeenCalled();
   paint.length = 0;
   const builds = Number(canvas.dataset.backgroundBuilds);
   fireEvent.click(currentSwitch);
   flush();
   expect(currentSwitch.checked).toBe(true);
+  expect(field).toHaveBeenCalledOnce();
   expect(
     screen
       .getByRole("button", { name: "导航栅格" })
@@ -990,6 +1008,11 @@ it("toggles currents independently of terrain, invalidates the scene, and resets
   flush();
   expect(paint).not.toContain("set:fillStyle:#38bfc950");
   expect(Number(canvas.dataset.backgroundBuilds)).toBe(builds + 2);
+  fireEvent.click(currentSwitch);
+  flush();
+  expect(field).toHaveBeenCalledOnce();
+  fireEvent.click(currentSwitch);
+  flush();
   fireEvent.keyDown(document, { key: "Escape" });
   flush();
   expect(
@@ -1537,7 +1560,7 @@ it("draws native point artwork after asynchronous loading and reuses its backgro
   expect(Number(canvas.dataset.backgroundBuilds)).toBe(before + 1);
 });
 
-it("pans both scroll axes, anchors accelerated pinch, and coalesces camera paints without React commits", () => {
+function setupCamera() {
   const frames = new Map<number, FrameRequestCallback>();
   let sequence = 0;
   vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => {
@@ -1569,6 +1592,73 @@ it("pans both scroll axes, anchors accelerated pinch, and coalesces camera paint
       },
     ) as CanvasRenderingContext2D,
   );
+  return { frames, flush };
+}
+
+it("keeps the overview interactive until the zoomed image has actually painted", async () => {
+  const { flush } = setupCamera();
+  const raster = (size: number) => ({
+    image: new Image(size, size),
+    width: size,
+    height: size,
+    changed: 0,
+  });
+  const fitted = Promise.resolve(raster(600));
+  let finish!: (value: ReturnType<typeof raster>) => void;
+  const original = new Promise<ReturnType<typeof raster>>((resolve) => {
+    finish = resolve;
+  });
+  const load = vi
+    .spyOn(rasters, "loadMapRaster")
+    .mockReturnValueOnce(fitted)
+    .mockReturnValueOnce(original);
+  render(
+    <MapViewer
+      data={{
+        bounds: { minX: -1000, maxX: 1000, minY: -1000, maxY: 1000 },
+        points: [],
+        imageUrl: "/large.webp",
+        overviewUrl: "/fit.webp",
+        clientVersion: "fixture",
+        coverage: null,
+      }}
+    />,
+  );
+  const canvas = screen.getByLabelText(/交互地图/) as HTMLCanvasElement;
+  await act(async () => {
+    await fitted;
+  });
+  flush();
+  expect(load).toHaveBeenCalledExactlyOnceWith("/fit.webp");
+  expect(canvas.dataset.backgroundReady).toBe("true");
+  fireEvent.wheel(canvas, {
+    ctrlKey: true,
+    deltaY: -10,
+    clientX: 300,
+    clientY: 300,
+  });
+  flush();
+  expect(load).toHaveBeenLastCalledWith("/large.webp");
+  expect(Number(canvas.dataset.zoom)).toBeGreaterThan(1);
+  expect(canvas.dataset.textureWidth).toBe("600");
+  expect(canvas.dataset.backgroundReady).toBe("false");
+  const before = canvas.dataset.cameraX;
+  fireEvent.wheel(canvas, { deltaX: 20 });
+  flush();
+  expect(canvas.dataset.cameraX).not.toBe(before);
+  expect(load).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    finish(raster(4096));
+    await original;
+  });
+  expect(canvas.dataset.backgroundReady).toBe("false");
+  flush();
+  expect(canvas.dataset.textureWidth).toBe("4096");
+  expect(canvas.dataset.backgroundReady).toBe("true");
+});
+
+it("pans both scroll axes, anchors accelerated pinch, and coalesces camera paints without React commits", () => {
+  const { frames, flush } = setupCamera();
   const commits = vi.fn();
   render(
     <Profiler id="map" onRender={commits}>

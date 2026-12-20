@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -44,16 +45,155 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each(["pointerDown", "click", "keyDown", "input"] as const)(
+  "defers offscreen roster cells on %s and fills the viewport on the next frame",
+  (event) => {
+    const pending = new Map<number, FrameRequestCallback>();
+    let id = 0;
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      pending.set(++id, callback);
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (frame: number) =>
+      pending.delete(frame),
+    );
+    const frame = () =>
+      act(() => {
+        const callbacks = [...pending.values()];
+        pending.clear();
+        for (const callback of callbacks) callback(0);
+      });
+    const rows = Array.from({ length: 48 }, (_, i) => String(i));
+    const display = vi.fn((key: string) => key);
+    const { container } = render(
+      <GroupedTable
+        liveBlock
+        groups={[{ key: "heroes", rows }]}
+        columns={[{ key: "name", header: "Name", render: display }]}
+        label="Roster"
+        identity="roster"
+        rowKey={(row: string) => row}
+      />,
+    );
+    const boundary = container.querySelector<HTMLElement>(
+      '[data-infinite-list-sentinel="after"]',
+    )!;
+    const position = vi.spyOn(boundary, "getBoundingClientRect");
+    position.mockReturnValue({ top: window.innerHeight + 100 } as DOMRect);
+    fireEvent[event](screen.getByRole("table"));
+    frame();
+    expect(screen.getAllByRole("cell")).toHaveLength(32);
+    expect(display.mock.calls.some(([key]) => key === "47")).toBe(false);
+    position.mockReturnValue({ top: window.innerHeight - 10 } as DOMRect);
+    fireEvent.scroll(window);
+    frame();
+    expect(screen.getAllByRole("cell")).toHaveLength(48);
+    expect(screen.getByRole("cell", { name: "47" })).toBeTruthy();
+  },
+);
+
+it("refreshes a matching prefix in place and starts fresh for a changed query or order", async () => {
+  const table = (revision: string, keys: string[], query = "role") => (
+    <GroupedTable
+      groups={keys.map((key) => ({ key, rows: [key] }))}
+      columns={[
+        {
+          key: "name",
+          header: "Name",
+          render: (row: string) => <button>{row + revision}</button>,
+        },
+      ]}
+      identity={revision}
+      windowIdentity={query}
+      label="Abilities"
+      rowKey={(row: string) => row}
+    />
+  );
+  const { rerender } = render(table("1", ["a", "b"]));
+  const first = screen.getByText("a1");
+  const second = await screen.findByText("b1");
+  second.focus();
+  rerender(table("2", ["a", "b", "c"]));
+  expect(screen.getByText("b2")).toBe(second);
+  expect(document.activeElement).toBe(second);
+  expect(await screen.findByText("c2")).toBeTruthy();
+  expect(screen.queryByText("b1")).toBeNull();
+
+  rerender(table("3", ["a", "c", "b"]));
+  const reordered = screen.getByText("a3");
+  expect(reordered).not.toBe(first);
+  expect(screen.queryByText("b2")).toBeNull();
+  rerender(table("4", ["a", "c", "b"], "another role"));
+  expect(screen.getByText("a4")).not.toBe(reordered);
+});
+
+it("restores wide row heights without measuring each row during unmount", () => {
+  const observers = new Map<Element, ResizeObserverCallback>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(node: Element) {
+        observers.set(node, this.callback);
+      }
+      unobserve(node: Element) {
+        observers.delete(node);
+      }
+      disconnect() {}
+    },
+  );
+  const table = (identity: string) => (
+    <GroupedTable
+      windowColumns
+      groups={[{ key: "items", rows: [identity] }]}
+      columns={Array.from({ length: 70 }, (_, i) => ({
+        key: String(i),
+        header: String(i),
+        render: (row: string) => row,
+      }))}
+      identity={identity}
+      rowHeightIdentity="items"
+      label="Items"
+      rowKey={(row: string) => row}
+    />
+  );
+  const { container, rerender } = render(table("item1"));
+  const first = container.querySelector<HTMLTableRowElement>(
+    "tr[data-height-key]",
+  )!;
+  const measure = vi.spyOn(first, "getBoundingClientRect");
+  observers.get(first)!(
+    [
+      {
+        target: first,
+        borderBoxSize: [{ blockSize: 57.3 }],
+      } as unknown as ResizeObserverEntry,
+    ],
+    {} as ResizeObserver,
+  );
+  rerender(table("item2"));
+  expect(measure).not.toHaveBeenCalled();
+  expect(observers.has(first)).toBe(false);
+  rerender(table("item1"));
+  expect(
+    container.querySelector<HTMLTableRowElement>("tr[data-height-key]")!.style
+      .height,
+  ).toBe("58px");
+});
+
 it("windows wide catalog columns while preserving frozen cells and clipped horizontal merges", async () => {
   type Row = { key: string };
   type Group = { key: string; rows: Row[] };
+  const renderHeader = vi.fn((index: number) => `Column ${index}`);
+  const mergeKey = vi.fn((index: number) => (index < 99 ? "empty" : undefined));
   const columns: GroupedTableColumn<Group, Row>[] = Array.from(
     { length: 100 },
     (_, index) => ({
       key: `c${index}`,
-      header: `Column ${index}`,
+      header: `Label ${index}`,
+      renderHeader: () => renderHeader(index),
       width: 100,
-      mergeKey: () => (index > 0 && index < 99 ? "empty" : undefined),
+      mergeKey: () => mergeKey(index),
       render: () =>
         index === 0 ? "Frozen object" : index === 99 ? "Last value" : "—",
     }),
@@ -72,6 +212,10 @@ it("windows wide catalog columns while preserving frozen cells and clipped horiz
   const table = screen.getByRole("table");
   expect(table.getAttribute("aria-colcount")).toBe("100");
   expect(screen.queryByRole("columnheader", { name: "Column 99" })).toBeNull();
+  expect(renderHeader).not.toHaveBeenCalledWith(99);
+  expect(mergeKey).not.toHaveBeenCalledWith(99);
+  expect(screen.getByText("—")).toBeTruthy();
+  expect(renderHeader).toHaveBeenCalledWith(0);
   expect(screen.getByText("Frozen object")).toBeTruthy();
   const scroll = container.querySelector<HTMLElement>("[data-column-window]")!;
   scroll.scrollLeft = 9800;
@@ -82,6 +226,8 @@ it("windows wide catalog columns while preserving frozen cells and clipped horiz
     ).toBeTruthy(),
   );
   expect(screen.getByText("Last value")).toBeTruthy();
+  expect(renderHeader).toHaveBeenCalledWith(99);
+  expect(mergeKey).toHaveBeenCalledWith(99);
   expect(screen.getByText("Frozen object")).toBeTruthy();
   expect(screen.getAllByRole("columnheader").length).toBeLessThan(20);
   const row = table.querySelector<HTMLTableRowElement>(

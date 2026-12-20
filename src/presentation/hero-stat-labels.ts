@@ -57,6 +57,8 @@ export const heroStatLabels: Record<string, string> = {
   goldPerMinute: "每分钟金钱加成",
   healingAmplification: "治疗增强",
   outgoingDamage: "造成伤害增加",
+  castRangePercent: "施法距离调整",
+  spellAreaBonus: "技能范围固定加成",
   spellArea: "技能范围增加",
   castRangeBonus: "施法距离加成",
 };

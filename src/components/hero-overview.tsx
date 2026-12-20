@@ -1,7 +1,10 @@
 "use client";
 
 import { HeroRankValue, HeroRankingScope } from "./hero-stat-rankings";
-import type { HeroRankingRow } from "@/presentation/hero-stat-rankings";
+import {
+  packHeroRankings,
+  type HeroRankingTable,
+} from "@/presentation/hero-stat-rankings";
 import { useId, useMemo, type ReactNode } from "react";
 import { useLocale, useTranslations } from "@/i18n/provider";
 import { selectedHeroTalents } from "@/domain/hero-build";
@@ -22,7 +25,7 @@ import {
 } from "./hero-stats-relations";
 import { PageInfoTooltip } from "./ui/page-info-tooltip";
 
-const noRankingHeroes: readonly HeroRankingRow[] = [];
+const noRankingHeroes = packHeroRankings([]);
 
 export function HeroOverview({
   intro,
@@ -36,12 +39,12 @@ export function HeroOverview({
   stats: ReactNode;
   hero: Record<string, unknown>;
   sourceCommit?: string | null;
-  rankingHeroes?: readonly HeroRankingRow[];
+  rankingHeroes?: HeroRankingTable;
   heroName?: string;
 }) {
   const context = useHeroBuild();
   if (!context) throw new Error("HeroOverview requires HeroBuildProvider");
-  const { build, talents, dispatch } = context;
+  const { build, talents, dispatch, statStages, initialSources } = context;
   const { level } = build;
   const selectedTalents = selectedHeroTalents(build, talents);
   const modifiers = [
@@ -49,17 +52,36 @@ export function HeroOverview({
     ...(context.inventoryProjection?.modifiers ?? []),
     ...context.abilityProjection.modifiers,
   ];
-  const contributions = useMemo(
-    () =>
-      heroStatContributions(
-        hero,
-        level,
-        sourceCommit,
-        selectedHeroTalents(build, talents).flatMap((talent) => talent.effects),
-        context.statStages,
-      ),
-    [hero, level, sourceCommit, build, talents, context.statStages],
-  );
+  const contributions = useMemo(() => {
+    const selected = selectedHeroTalents(build, talents);
+    const initial = [
+      ...selected.map((t) => ({
+        id: t.id,
+        name: t.name,
+        modifiers: t.effects,
+      })),
+      ...initialSources,
+    ];
+    const modifiers: (typeof statStages)[number]["modifiers"] = [];
+    const talentEffects = selected.flatMap((t) => t.effects);
+    return heroStatContributions(
+      hero,
+      level,
+      sourceCommit,
+      [],
+      [
+        { source: null, modifiers: [] },
+        ...initial.map((source) => {
+          modifiers.push(...source.modifiers);
+          return { source, modifiers: [...modifiers] };
+        }),
+        ...statStages.slice(1).map((stage) => ({
+          ...stage,
+          modifiers: [...talentEffects, ...stage.modifiers],
+        })),
+      ],
+    );
+  }, [hero, level, sourceCommit, build, talents, statStages, initialSources]);
   const levelId = useId();
   const locale = useLocale();
   const t = useTranslations();
@@ -76,6 +98,7 @@ export function HeroOverview({
   );
   return (
     <HeroCalculationScope
+      hero={hero}
       calculations={current.calculations}
       contributions={contributions}
     >
@@ -386,6 +409,8 @@ export function HeroOverview({
                   ["goldPerMinute", "每分钟金钱加成", ""],
                   ["healingAmplification", "治疗增强", "%"],
                   ["outgoingDamage", "造成伤害增加", "%"],
+                  ["castRangePercent", "施法距离调整", "%"],
+                  ["spellAreaBonus", "技能范围固定加成", ""],
                   ["spellArea", "技能范围增加", "%"],
                 ] as const
               )

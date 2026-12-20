@@ -10,19 +10,15 @@ import {
   getEnvironmentTitlePrefix,
 } from "@/i18n/environment";
 export { getEnvironmentTitlePrefix } from "@/i18n/environment";
-import { LanguageSwitcher, LocalizedText } from "@/i18n/provider";
+import { LocalizedText } from "@/i18n/provider";
 import Link from "./version-link";
 
-import { ReleaseSwitcher } from "./release-navigation";
+import { PageSelectors, useRelease } from "./release-navigation";
 import type { ReleaseIndex } from "@/domain/releases";
 import Image from "next/image";
-import type { ReactNode, ComponentProps } from "react";
+import type { ReactNode } from "react";
 import type { PublicEnvironmentIdentity } from "@/domain/environment";
-import {
-  HeroTabCache,
-  HeroTabOutlet,
-  useHeroTabNavigation,
-} from "./hero-tab-cache";
+import { HeroTabCache, HeroTabOutlet, TabLink } from "./hero-tab-cache";
 import { CatalogSearch } from "./catalog-search";
 import { EntityTabs } from "./ui/entity-tabs";
 export function AppShell({
@@ -40,6 +36,10 @@ export function AppShell({
 }) {
   const t = useTranslations();
   const locale = useLocale();
+  const release = useRelease();
+  const mapOverviewUrl = releaseIndex.releases.find(
+    (option) => option.id === release,
+  )?.mapOverviewUrl;
   return (
     <HeroTabCache
       identity={JSON.stringify(environment)}
@@ -48,7 +48,7 @@ export function AppShell({
       <header className="sticky top-0 z-40 bg-[#0d141bef] backdrop-blur-xl">
         <div className="mx-auto flex max-w-[var(--content-max)] items-center justify-between gap-1 px-2 sm:gap-3 sm:px-6">
           <div className="flex h-7 min-w-0 items-stretch gap-2 sm:gap-5">
-            <HomeLink
+            <TabLink
               href={mapOnly ? "/map" : "/heroes"}
               className="flex shrink-0 items-center gap-1.5"
               aria-label={mapOnly ? t("Medota2 地图") : t("Medota2 英雄图鉴")}
@@ -64,19 +64,18 @@ export function AppShell({
               <strong className="hidden text-xs font-semibold tracking-wide sm:inline">
                 Medota2
               </strong>
-            </HomeLink>
+            </TabLink>
             {mapOnly ? (
               <Link href="/map" className="flex items-center text-xs">
                 <LocalizedText>地图</LocalizedText>
               </Link>
             ) : (
-              <EntityTabs />
+              <EntityTabs mapOverviewUrl={mapOverviewUrl} />
             )}
           </div>
           <div className="flex h-7 shrink-0 items-center justify-end gap-1 sm:gap-3">
             {!mapOnly && <CatalogSearch />}
-            <LanguageSwitcher />
-            <ReleaseSwitcher index={releaseIndex} />
+            <PageSelectors index={releaseIndex} />
             <div id="map-header-status" className="flex items-center" />
             {mapOnly ? (
               <aside className="text-[10px] text-[var(--text-muted)]">
@@ -145,18 +144,5 @@ export function EnvironmentStrip({
         </LocalizedText>
       </span>
     </aside>
-  );
-}
-
-function HomeLink(props: ComponentProps<typeof Link>) {
-  const navigateHero = useHeroTabNavigation();
-  return (
-    <Link
-      {...props}
-      onNavigate={(event) => {
-        if (props.href === "/heroes" && navigateHero?.())
-          event.preventDefault();
-      }}
-    />
   );
 }

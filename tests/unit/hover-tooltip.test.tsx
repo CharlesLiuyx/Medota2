@@ -97,6 +97,67 @@ it("prefetches only a settled active anchor and cancels a quick pass", () => {
   fireEvent.blur(second);
   expect(second.getAttribute("data-prefetch")).toBe("false");
   expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.focus(second);
+  act(() => vi.advanceTimersByTime(119));
+  expect(second.getAttribute("data-prefetch")).toBe("false");
+  act(() => vi.advanceTimersByTime(1));
+  expect(second.getAttribute("data-prefetch")).toBe("true");
+});
+
+it.each(["pointer", "enter", "click"])(
+  "drops the queued prefetch when %s activates the link, then allows a new visit",
+  (input) => {
+    vi.useFakeTimers();
+    const clicked = vi.fn();
+    render(
+      <HoverTooltip
+        href="/heroes/axe"
+        content="Details"
+        linkProps={{
+          onClick: (event) => {
+            event.preventDefault();
+            clicked();
+          },
+        }}
+      >
+        <span>Axe</span>
+      </HoverTooltip>,
+    );
+    const link = screen.getByRole("link");
+    fireEvent.focus(link);
+    act(() => vi.advanceTimersByTime(75));
+    if (input === "pointer") fireEvent.pointerDown(screen.getByText("Axe"));
+    if (input === "enter") fireEvent.keyDown(link, { key: "Enter" });
+    if (input === "click") {
+      fireEvent.click(screen.getByText("Axe"));
+      expect(clicked).toHaveBeenCalledOnce();
+    }
+    act(() => vi.advanceTimersByTime(850));
+    expect(link.getAttribute("data-prefetch")).toBe("false");
+    expect(screen.getByRole("tooltip").textContent).toBe("Details");
+    fireEvent.blur(link);
+    fireEvent.focus(link);
+    act(() => vi.advanceTimersByTime(120));
+    expect(link.getAttribute("data-prefetch")).toBe("true");
+  },
+);
+
+it("does not transfer dwell time to a replacement destination", () => {
+  vi.useFakeTimers();
+  const card = (href: string) => (
+    <HoverTooltip href={href} content="Details">
+      Hero
+    </HoverTooltip>
+  );
+  const { rerender } = render(card("/heroes/axe"));
+  const link = screen.getByRole("link");
+  fireEvent.focus(link);
+  act(() => vi.advanceTimersByTime(120));
+  expect(link.getAttribute("data-prefetch")).toBe("true");
+  rerender(card("/heroes/tiny"));
+  expect(link.getAttribute("data-prefetch")).toBe("false");
+  act(() => vi.advanceTimersByTime(120));
+  expect(link.getAttribute("data-prefetch")).toBe("true");
 });
 
 it("keeps the parent card mounted while navigating a nested attribute card and closes one layer per Escape", () => {
@@ -154,12 +215,13 @@ it("starts below the right edge and keeps a growing card inside the viewport", (
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
   let width = 120;
   let height = 100;
+  let triggerTop = 600;
   render(<HoverTooltip content="Asynchronous details">Details</HoverTooltip>);
   const anchor = screen.getByRole("button", { name: "Details" });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
       return this === anchor
-        ? new DOMRect(800, 600, 60, 20)
+        ? new DOMRect(800, triggerTop, 60, 20)
         : new DOMRect(0, 0, width, height);
     },
   );
@@ -182,6 +244,21 @@ it("starts below the right edge and keeps a growing card inside the viewport", (
   });
   expect(panel.style.left).toBe("516px");
   expect(panel.style.top).toBe("194px");
+  // Pinned evidence can arrive after the trigger has left either viewport edge.
+  triggerTop = -210;
+  height = 750;
+  act(() => {
+    resize();
+    vi.advanceTimersByTime(20);
+  });
+  expect(panel.style.top).toBe("8px");
+  triggerTop = 1020;
+  height = 300;
+  act(() => {
+    resize();
+    vi.advanceTimersByTime(20);
+  });
+  expect(panel.style.top).toBe("460px");
   fireEvent.keyDown(document, { key: "Escape" });
   expect(disconnect).toHaveBeenCalledOnce();
 });

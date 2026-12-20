@@ -19,15 +19,17 @@ export function unitTokens(text: string): Record<string, string> {
       : undefined;
   if (!tokens || typeof tokens === "string")
     throw new Error("Missing localization tokens");
-  const index: Record<string, string> = Object.fromEntries(
-    tokens.entries
-      .filter((e) => typeof e.value === "string")
-      .map((e) => [e.key.toLowerCase(), e.value as string]),
-  );
+  const index: Record<string, string> = Object.create(null);
+  const names: string[] = [];
+  for (const entry of tokens.entries) {
+    if (typeof entry.value !== "string") continue;
+    const key = entry.key.toLowerCase();
+    index[key] = entry.value;
+    if (key.endsWith(":n")) names.push(key);
+  }
   // Valve keeps some item display names under a suffixed name token.
   // Preserve the raw key and prefer an explicit unsuffixed token on conflicts.
-  for (const [key, value] of Object.entries(index))
-    if (key.endsWith(":n")) index[key.slice(0, -2)] ??= value;
+  for (const key of names) index[key.slice(0, -2)] ??= index[key];
   return index;
 }
 function scalar(object: KeyValuesObject): Record<string, string> {

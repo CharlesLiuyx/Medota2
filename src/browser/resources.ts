@@ -10,6 +10,23 @@ export const browserResources = new ResourceCache<unknown>({
 });
 export const resourceScheduler = new ResourceScheduler();
 
+// Cursor reads and complete replicas can both involve the same large catalog.
+// Only speculative callers consult this signal. A click never queues behind it.
+let reads = 0;
+let lastRead = -Infinity;
+export async function trackCatalogRead<T>(work: Promise<T>) {
+  reads++;
+  try {
+    return await work;
+  } finally {
+    reads--;
+    lastRead = performance.now();
+  }
+}
+export function catalogQuietAt(interval: number) {
+  return (reads ? performance.now() : lastRead) + interval;
+}
+
 export function browserScope() {
   const root = document.documentElement;
   if (root.dataset.environmentVerification !== "verified")

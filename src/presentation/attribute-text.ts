@@ -73,6 +73,14 @@ export function attributeTextParts(
   locale: "zh-CN" | "en",
   attributes: AttributeTextAttribute[],
 ): AttributeTextPart[] {
+  return createTextMatcher(locale, attributes)(text);
+}
+
+/** Build once for a page's spellbook and reuse for every paragraph and value fragment. */
+export function createTextMatcher(
+  locale: "zh-CN" | "en",
+  attributes: AttributeTextAttribute[],
+): (text: string) => AttributeTextPart[] {
   type Target = { attributeId: string; enumValue?: string };
   const names = new Map<string, Target | null>();
   const add = (name: string, target: Target) => {
@@ -100,7 +108,7 @@ export function attributeTextParts(
         add(name, { attributeId: attribute.id, enumValue: value.value });
   }
   const terms = [...names.keys()].sort((a, b) => b.length - a.length);
-  if (!terms.length) return [{ text }];
+  if (!terms.length) return (text) => [{ text }];
   // Apply Latin word boundaries before choosing an alternative so an invalid
   // longer match cannot hide a valid shorter one at the same position.
   const wordCharacter = "[\\p{L}\\p{N}_]";
@@ -115,17 +123,19 @@ export function attributeTextParts(
       .join("|"),
     "giu",
   );
-  const parts: AttributeTextPart[] = [];
-  let end = 0;
-  for (const match of text.matchAll(pattern)) {
-    const start = match.index,
-      word = match[0];
-    const target = names.get(word.toLocaleLowerCase("en"));
-    if (!target) continue;
-    if (start > end) parts.push({ text: text.slice(end, start) });
-    parts.push({ text: word, ...target });
-    end = start + word.length;
-  }
-  if (end < text.length) parts.push({ text: text.slice(end) });
-  return parts.length ? parts : [{ text }];
+  return (text) => {
+    const parts: AttributeTextPart[] = [];
+    let end = 0;
+    for (const match of text.matchAll(pattern)) {
+      const start = match.index,
+        word = match[0];
+      const target = names.get(word.toLocaleLowerCase("en"));
+      if (!target) continue;
+      if (start > end) parts.push({ text: text.slice(end, start) });
+      parts.push({ text: word, ...target });
+      end = start + word.length;
+    }
+    if (end < text.length) parts.push({ text: text.slice(end) });
+    return parts.length ? parts : [{ text }];
+  };
 }

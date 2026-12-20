@@ -1,8 +1,30 @@
-import type { HeroStatRow } from "@/domain/hero-stats";
+import { HERO_STATS_FIELDS, type HeroStatRow } from "@/domain/hero-stats";
 import { heroStatsAtLevel, type HeroStatCalculations } from "./hero-stats";
 import type { HeroStatModifier } from "@/domain/hero-build";
 
 export type HeroRankingRow = HeroStatRow;
+const rankingFields = ["name", ...HERO_STATS_FIELDS];
+
+// The data stays on the page for instant comparisons. Transmit column names
+// once (in the shared schema), preserving SQL nulls and exact decimal strings.
+export function packHeroRankings(rows: readonly HeroRankingRow[]) {
+  return {
+    count: rows.length,
+    values: JSON.stringify(
+      rows.map((row) => rankingFields.map((key) => row[key])),
+    ),
+  };
+}
+export type HeroRankingTable = ReturnType<typeof packHeroRankings>;
+export function unpackHeroRankings(table: HeroRankingTable): HeroRankingRow[] {
+  const values: unknown[][] = JSON.parse(table.values);
+  return values.map(
+    (row) =>
+      Object.fromEntries(
+        rankingFields.map((key, index) => [key, row[index]]),
+      ) as HeroRankingRow,
+  );
+}
 export type RankedPoint = { id: string; name: string; value: number };
 export const growingStats = new Set([
   "strength",

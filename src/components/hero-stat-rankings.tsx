@@ -15,16 +15,19 @@ import { useLocale, useTranslations } from "@/i18n/provider";
 import { numbers } from "@/presentation/dota";
 import {
   projectRankingHero,
+  unpackHeroRankings,
+  type HeroRankingTable,
   rankHeroValue,
   type HeroRankingRow,
   type RankedPoint,
 } from "@/presentation/hero-stat-rankings";
 import type { HeroStatModifier } from "@/domain/hero-build";
 import { HoverTooltip } from "./ui/hover-tooltip";
-import { heroStatLabels } from "./hero-stats-relations";
+import { ValueScopeNote } from "./value-effects";
+import { heroStatLabels, StatValueDetail } from "./hero-stats-relations";
 
 const Rankings = createContext<{
-  peers: ReturnType<typeof projectRankingHero>[];
+  peers: () => ReturnType<typeof projectRankingHero>[];
   current: ReturnType<typeof projectRankingHero>;
   level: number;
   count: number;
@@ -38,23 +41,28 @@ export function HeroRankingScope({
   modifiers,
   children,
 }: {
-  heroes: readonly HeroRankingRow[];
+  heroes: HeroRankingTable;
   hero: HeroRankingRow;
   level: number;
   sourceCommit: string | null;
   modifiers: readonly HeroStatModifier[];
   children: ReactNode;
 }) {
-  const peers = useMemo(
-    () => heroes.map((row) => projectRankingHero(row, level, sourceCommit)),
-    [heroes, level, sourceCommit],
-  );
+  // A drag may cross all 30 levels without ever opening a ranking. Only
+  // project peers when a distribution is shown, once for the current level.
+  const peers = useMemo(() => {
+    let rows: ReturnType<typeof projectRankingHero>[] | undefined;
+    return () =>
+      (rows ??= unpackHeroRankings(heroes).map((row) =>
+        projectRankingHero(row, level, sourceCommit),
+      ));
+  }, [heroes, level, sourceCommit]);
   const current = useMemo(
     () => projectRankingHero(hero, level, sourceCommit, modifiers),
     [hero, level, sourceCommit, modifiers],
   );
   return (
-    <Rankings value={{ peers, current, level, count: heroes.length }}>
+    <Rankings value={{ peers, current, level, count: heroes.count }}>
       {children}
     </Rankings>
   );
@@ -80,7 +88,7 @@ export function HeroRankValue({
       avoidAnchor
       className="inline cursor-help rounded-sm text-inherit tabular-nums hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-[#e4c584]"
       buttonProps={{ "aria-label": `${title} · ${t("全英雄排名")}` }}
-      content={
+      content={() => (
         <div className="w-[min(350px,82vw)] text-xs" data-hero-ranking={stat}>
           <strong className="text-[#e4c584]">
             {title} · {t("全英雄排名")}
@@ -93,12 +101,14 @@ export function HeroRankValue({
               {endStat && (
                 <p className="mt-2 font-medium">{t(i ? "上限" : "下限")}</p>
               )}
+              <StatValueDetail stat={key} />
               <RankingDistribution stat={key} kind="values" />
               {Object.hasOwn(context.current.growth, key) && (
                 <RankingDistribution stat={key} kind="growth" />
               )}
             </div>
           ))}
+          <ValueScopeNote />
           <p className="mt-2 text-[10px] leading-relaxed text-[var(--text-muted)]">
             {t(
               "当前配置值，对比其他英雄同等级基础面板（无装备、天赋及技能加成）。数值排名不代表战斗优劣。",
@@ -110,7 +120,7 @@ export function HeroRankValue({
             )}
           </p>
         </div>
-      }
+      )}
     >
       {children}
     </HoverTooltip>
@@ -128,7 +138,7 @@ function RankingDistribution({
   const locale = useLocale();
   const t = useTranslations();
   const value = context.current[kind][stat];
-  const peers: RankedPoint[] = context.peers.flatMap((peer) => {
+  const peers: RankedPoint[] = context.peers().flatMap((peer) => {
     const number = peer[kind][stat];
     return number == null
       ? []

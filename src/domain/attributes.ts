@@ -726,6 +726,8 @@ export interface AttributeRelation {
   labelZh: string;
   labelEn: string;
   labelNote?: { zh: string; en: string };
+  displayPercent?: true;
+  inAbilityDescription?: true;
   value: string;
   descriptionZh: string;
   descriptionEn: string;

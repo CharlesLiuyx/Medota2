@@ -1,4 +1,7 @@
-import { withCatalogPresentation } from "@/presentation/catalog-view";
+import {
+  CATALOG_PRESENTATION_KEYS,
+  withCatalogPresentation,
+} from "@/presentation/catalog-view";
 import { gameLocale } from "@/i18n/config";
 import { getTranslations } from "@/i18n/server";
 import { getRequestLocale } from "@/i18n/server";
@@ -6,12 +9,12 @@ import { withLocale } from "@/i18n/locale";
 import { resolvePageRelease } from "@/server/services/releases";
 import { withRelease } from "@/domain/releases";
 import { MissingReleaseCoverage } from "@/components/release-navigation";
-import { getHeroChoices } from "@/server/repositories/heroes";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { LiveAbilityCatalog } from "@/components/live-catalog";
 import { SetupState } from "@/components/system-state";
 import { getAbilityOverview } from "@/server/repositories/abilities";
+import { getPurposeIndex, PURPOSE_RELEASES } from "@/data/ability-purposes";
 import {
   canonicalAbilityQuery,
   isCanonicalAbilityQuery,
@@ -36,9 +39,7 @@ export default async function AbilitiesPage({
     return <MissingReleaseCoverage kind={t("技能")} />;
   const filterParams = { ...raw };
   delete filterParams.release;
-  delete filterParams.view;
-  delete filterParams.sort;
-  delete filterParams.order;
+  for (const key of CATALOG_PRESENTATION_KEYS) delete filterParams[key];
   filterParams.lang = gameLocale(locale);
   // The default locale may be explicit in a shared global-navigation URL.
   if (filterParams.lang === "zh-CN") delete filterParams.lang;
@@ -85,10 +86,30 @@ export default async function AbilitiesPage({
     );
   }
   const meta = overview.meta;
-  const heroes = await getHeroChoices(meta.datasetVersionId);
+  const purposes = getPurposeIndex(meta);
+  const facets = new Map<string, string>();
+  for (const entry of purposes?.values() ?? []) {
+    if (entry.status === "active")
+      for (const key of entry.facets ?? []) {
+        const label = entry.facetNames?.[key];
+        if (label) facets.set(key, label);
+      }
+  }
+  const profile = purposes
+    ? PURPOSE_RELEASES.find(
+        (entry) => entry.datasetVersionId === meta.datasetVersionId,
+      )
+    : undefined;
   return (
     <main className="mx-auto max-w-[var(--content-max)] px-4 py-4 sm:px-6">
       <LiveAbilityCatalog
+        tableMode={
+          !purposes ? "raw" : profile?.calculations ? "ratings" : "comparisons"
+        }
+        facets={Object.fromEntries(facets)}
+        version={[profile?.patch, meta.clientVersion]
+          .filter(Boolean)
+          .join(" · ")}
         header={
           <h1 className="text-xl font-semibold tracking-wide">
             {t("技能图鉴")}
@@ -99,7 +120,7 @@ export default async function AbilitiesPage({
         initialFilters={parsed.filters}
         initialErrors={parsed.errors}
         total={meta.totalAbilities}
-        heroes={heroes}
+        heroes={overview.heroes}
       />
     </main>
   );

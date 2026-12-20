@@ -1,7 +1,110 @@
 import { createHash } from "node:crypto";
-import type { AttributeSummary } from "@/domain/attributes";
+import { hasItemPotency } from "@/domain/attribute-rules";
+import { officialAttributeLabels } from "@/domain/attribute-mechanics";
+import type {
+  AttributeEntry,
+  AttributeOwnerKind,
+  AttributeRelation,
+  AttributeSummary,
+} from "@/domain/attributes";
+import { ATTRIBUTES, buildAttributeEntries } from "@/domain/attributes";
 import type { ListSlice } from "@/domain/infinite-list";
 import { ListCursorError, ListRequestError } from "./catalog-cursor";
+
+// Both stages use exactly the same reviewed source rules, labels and order.
+export function catalogAttributeEntries(
+  commit: string,
+  relations: AttributeRelation[],
+) {
+  const definitions = hasItemPotency(commit)
+    ? ATTRIBUTES
+    : ATTRIBUTES.filter((a) => a.id !== "item-potency");
+  return buildAttributeEntries(relations, definitions).map((entry) => {
+    // Owner-specific keys already carry that owner's source label. Only
+    // common attribute IDs can have an official name token.
+    if (entry.id.includes("~")) return entry;
+    const labels = officialAttributeLabels(commit, entry.id);
+    return { ...entry, zh: labels.zh ?? entry.zh, en: labels.en ?? entry.en };
+  });
+}
+
+// A relation can combine flags, or repeat a flag. Count each relation
+// once per distinct flag without rescanning the entire list for every card.
+export function enumRelationCounts(
+  relations: readonly Pick<AttributeRelation, "value">[],
+) {
+  const counts = new Map<string, number>();
+  for (const { value } of relations) {
+    const flags = new Set(value.split("|").map((flag) => flag.trim()));
+    for (const flag of flags)
+      if (flag) counts.set(flag, (counts.get(flag) ?? 0) + 1);
+  }
+  return counts;
+}
+
+// The three primary attributes occupy their own group. Keep 48 ordinary
+// cards per chunk so boundaries align at every supported column count.
+function firstAttributePageSize(entries: { id: string }[]) {
+  return (
+    48 +
+    entries.filter((entry) =>
+      ["strength", "agility", "intelligence"].includes(entry.id),
+    ).length
+  );
+}
+
+/** The definitions are known before any cross references have been built.
+ * Don't infer counts, cursor positions or search matches from this subset. */
+export function initialAttributeDefinitions(
+  commit: string,
+  dataset: string,
+  query: AttributeQuery,
+) {
+  const definitions = query.q ? [] : catalogAttributeEntries(commit, []);
+  return {
+    datasetVersionId: dataset,
+    items: definitions
+      .slice(0, firstAttributePageSize(definitions))
+      .map(({ id, zh, en, summary }) => ({ id, zh, en, summary, owner: "" })),
+    previousCursor: null,
+    nextCursor: null,
+  };
+}
+
+export interface AttributeOwner {
+  dataset: string;
+  kind: AttributeOwnerKind;
+  owner: string;
+}
+export type OwnerAttributes = AttributeOwner & {
+  release: string;
+  references: (Pick<AttributeEntry, "id" | "zh" | "en" | "enumValues"> & {
+    field: string;
+    value: string;
+  })[];
+};
+
+export function ownerAttributeReferences(
+  entries: readonly AttributeEntry[],
+  kind: AttributeOwnerKind,
+  owner: string,
+): OwnerAttributes["references"] {
+  const references: OwnerAttributes["references"] = [];
+  for (const { id, zh, en, enumValues, relations } of entries) {
+    for (const relation of relations) {
+      if (relation.kind === kind && relation.owner === owner)
+        references.push({
+          id,
+          zh,
+          en,
+          enumValues,
+          field: relation.field,
+          value: relation.value,
+        });
+    }
+  }
+  return references;
+}
 export interface AttributeQuery {
   q: string;
   namesOnly?: boolean;
@@ -97,13 +200,7 @@ export function attributeSlice(
     if (!Number.isSafeInteger(offset) || offset > selected.length)
       throw new ListCursorError("invalid_cursor", "Invalid attribute cursor");
   }
-  // The three primary attributes occupy their own group. Keep 48 ordinary
-  // cards per chunk so boundaries align at every supported 2/3/4-column width.
-  const firstPageSize =
-    48 +
-    selected.filter((entry) =>
-      ["strength", "agility", "intelligence"].includes(entry.id),
-    ).length;
+  const firstPageSize = firstAttributePageSize(selected);
   const start =
     cursors.before !== undefined
       ? offset <= firstPageSize

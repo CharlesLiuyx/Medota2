@@ -13,7 +13,6 @@ import {
 } from "react";
 import { withRelease } from "@/domain/releases";
 import { useSearchParams } from "next/navigation";
-import { Search, X } from "lucide-react";
 import { UNIT_CATEGORIES, type UnitDefinition } from "@/domain/units";
 import { useLocale, useTranslations } from "@/i18n/provider";
 import { CatalogViewSwitch, useCatalogView } from "./catalog-view-switch";
@@ -21,7 +20,11 @@ import { useCatalogViewport } from "./use-catalog-viewport";
 import { InfiniteList } from "./infinite-list";
 import { EntityCatalogTable } from "./entity-catalog-table";
 import { unitTableEntry } from "./catalog-table-projections";
-import { CatalogHeader } from "./catalog-header";
+import {
+  CatalogCount,
+  CatalogHeader,
+  CatalogSearchField,
+} from "./catalog-header";
 import { CompactSelect } from "./ui/compact-select";
 import { HoverTooltip } from "./ui/hover-tooltip";
 import { UnitStats } from "./unit-stats";
@@ -31,17 +34,15 @@ const hydrated = () => true;
 const notHydrated = () => false;
 import { searchCatalogRows } from "@/domain/search/catalog";
 export function UnitCatalog({
-  units,
+  unitsJson,
   header,
 }: {
   header: ReactNode;
-  units: Array<
-    UnitDefinition & {
-      searchText: string;
-      portrait?: UnitPortraitRef;
-    }
-  >;
+  unitsJson: string;
 }) {
+  const units = useMemo<
+    Array<UnitDefinition & { searchText: string; portrait?: UnitPortraitRef }>
+  >(() => JSON.parse(unitsJson), [unitsJson]);
   const view = useCatalogView();
   const gridChunkSize = useCatalogViewport("units");
   const params = useSearchParams();
@@ -100,91 +101,11 @@ export function UnitCatalog({
     update({
       category: String(data.get("category")),
     });
-  return (
-    <>
-      <CatalogHeader header={header} viewSwitch={<CatalogViewSwitch />}>
-        <form
-          className="flex flex-wrap items-center gap-1.5"
-          autoComplete="off"
-          onSubmit={(event) => event.preventDefault()}
-        >
-          <label className="relative min-w-0 basis-full sm:w-60 sm:flex-none sm:basis-auto">
-            <Search
-              aria-hidden
-              className="absolute left-1.5 top-2 size-3.5 text-[var(--text-muted)]"
-            />
-            <span className="sr-only">{t("搜索单位")}</span>
-            <SearchInput
-              name="q"
-              disabled={!ready}
-              value={draft}
-              onQuery={(value) => {
-                setDraft(value);
-                update({ q: value });
-              }}
-              placeholder={t("搜索单位中文、英文或拼音…")}
-              className="h-8 w-full bg-transparent pl-7 pr-2 text-xs"
-            />
-          </label>
-          <p
-            role="status"
-            className="shrink-0 whitespace-nowrap text-[11px] text-[var(--text-muted)]"
-          >
-            {filtered.length} / {units.length} {t("个单位定义")}
-          </p>
-
-          <CompactSelect
-            name="category"
-            disabled={!ready}
-            label={t("分类")}
-            value={category}
-            onChange={select}
-          >
-            <option value="all">{t("全部分类")}</option>
-            {Object.entries(UNIT_CATEGORIES).map(([value, label]) => (
-              <option key={value} value={value}>
-                {t(label)}
-              </option>
-            ))}
-          </CompactSelect>
-
-          {(q || category !== "all") && (
-            <button
-              type="button"
-              aria-label={t("清除筛选")}
-              onClick={() => {
-                setDraft("");
-                update({ q: "", category: "all" });
-              }}
-              className="p-2 text-[var(--text-muted)]"
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
-        </form>
-      </CatalogHeader>
-      {q && matches.length > 1 && (
-        <div className="my-2 flex flex-wrap gap-2 text-xs">
-          {Object.entries(UNIT_CATEGORIES).map(([key, label]) => {
-            const count = matches.filter((u) => u.category === key).length;
-            return count ? (
-              <button
-                key={key}
-                type="button"
-                className="bg-white/5 px-2 py-1 aria-pressed:text-[var(--accent-hover)]"
-                aria-pressed={category === key}
-                onClick={() =>
-                  update({ category: category === key ? "all" : key })
-                }
-              >
-                {t(label)} · {count}
-              </button>
-            ) : null;
-          })}
-        </div>
-      )}
-
-      {view === "table" ? (
+  // Typing updates the controlled input before the URL commits. Keep the
+  // existing results mounted without rebuilding every card during that edit.
+  const results = useMemo(
+    () =>
+      view === "table" ? (
         <EntityCatalogTable
           kind="unit"
           columnItems={units}
@@ -294,7 +215,95 @@ export function UnitCatalog({
             })
           }
         />
+      ),
+    [
+      view,
+      filtered,
+      params,
+      q,
+      category,
+      lang,
+      t,
+      project,
+      units,
+      gridChunkSize,
+    ],
+  );
+  return (
+    <>
+      <CatalogHeader header={header} viewSwitch={<CatalogViewSwitch />}>
+        <form
+          className="flex flex-wrap items-center gap-1.5"
+          autoComplete="off"
+          onSubmit={(event) => event.preventDefault()}
+        >
+          <CatalogSearchField
+            label={t("搜索单位")}
+            clearLabel={q || category !== "all" ? t("清除筛选") : undefined}
+            onClear={() => {
+              setDraft("");
+              update({ q: "", category: "all" });
+            }}
+            iconOnly
+          >
+            <SearchInput
+              name="q"
+              disabled={!ready}
+              value={draft}
+              onQuery={(value) => {
+                setDraft(value);
+                update({ q: value });
+              }}
+              placeholder={t("搜索单位中文、英文或拼音…")}
+              className="h-8 w-full bg-transparent pl-7 pr-2 text-xs"
+            />
+          </CatalogSearchField>
+          <p
+            role="status"
+            className="shrink-0 whitespace-nowrap text-[11px] text-[var(--text-muted)]"
+          >
+            <CatalogCount count={filtered.length} total={units.length} /> /{" "}
+            {units.length} {t("个单位定义")}
+          </p>
+
+          <CompactSelect
+            name="category"
+            disabled={!ready}
+            label={t("分类")}
+            value={category}
+            onChange={select}
+          >
+            <option value="all">{t("全部分类")}</option>
+            {Object.entries(UNIT_CATEGORIES).map(([value, label]) => (
+              <option key={value} value={value}>
+                {t(label)}
+              </option>
+            ))}
+          </CompactSelect>
+        </form>
+      </CatalogHeader>
+      {q && matches.length > 1 && (
+        <div className="my-2 flex flex-wrap gap-2 text-xs">
+          {Object.entries(UNIT_CATEGORIES).map(([key, label]) => {
+            const count = matches.filter((u) => u.category === key).length;
+            return count ? (
+              <button
+                key={key}
+                type="button"
+                className="bg-white/5 px-2 py-1 aria-pressed:text-[var(--accent-hover)]"
+                aria-pressed={category === key}
+                onClick={() =>
+                  update({ category: category === key ? "all" : key })
+                }
+              >
+                {t(label)} · {count}
+              </button>
+            ) : null;
+          })}
+        </div>
       )}
+
+      {results}
       {view === "grid" && !filtered.length && (
         <div className="py-16 text-center text-sm text-[var(--text-muted)]">
           {t("没有符合条件的单位，请调整关键词或分类。")}

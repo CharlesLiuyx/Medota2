@@ -1,6 +1,10 @@
-import { hasItemPotency } from "@/domain/attribute-rules";
+import {
+  arrayContentBytes,
+  attributeEntryBytes,
+} from "@/server/services/projection-size";
+import { catalogAttributeEntries } from "@/server/services/attribute-catalog";
+import { abilityMaxLevel } from "@/presentation/ability-levels";
 import { enumAttributeFields } from "@/domain/attribute-enums";
-import { officialAttributeLabels } from "@/domain/attribute-mechanics";
 import {
   attributeFieldLabel,
   attributeFieldLabelProvenance,
@@ -11,6 +15,7 @@ import {
   unresolvedAttributeParameter,
 } from "@/domain/attribute-parameter-labels";
 import "server-only";
+import { setImmediate as yieldToRequests } from "node:timers/promises";
 import { sourceFileRecord } from "@/server/services/source-file-records";
 import { ResourceCache } from "@/lib/resource-cache";
 import { verifiedResourceScope } from "@/server/services/resource-scope";
@@ -23,14 +28,13 @@ import { readUnitSnapshot } from "./units";
 import { getGameLocalization } from "@/server/services/game-localization";
 import {
   attributeId,
-  ATTRIBUTES,
-  buildAttributeEntries,
   HERO_ATTRIBUTE_FIELDS,
   type AttributeRelation,
 } from "@/domain/attributes";
 import { UNIT_STATS } from "@/domain/units";
 import {
   gameText,
+  isPercentageValue,
   numbers,
   textValues,
   valueLabel,
@@ -43,12 +47,28 @@ import {
   resolvedUnitAttributeFields,
 } from "@/domain/attribute-fields";
 
-const snapshots = new ResourceCache<Awaited<ReturnType<typeof buildSnapshot>>>({
-  entries: 2,
-  // The reviewed complete 7.41f projection is ~70 MiB when serialized (shared
-  // descriptions appear in many relations). Keep both reviewed versions in budget.
-  bytes: 160 * 1024 * 1024,
-});
+type Snapshot = Awaited<ReturnType<typeof buildSnapshot>>;
+function createSnapshotCache() {
+  return new ResourceCache<{ snapshot: Snapshot; bytes: number }>({
+    sizeOf: ({ bytes }) => bytes,
+    entries: 2,
+    // The reviewed complete 7.41f projection is ~70 MiB when serialized (shared
+    // descriptions appear in many relations). Keep both reviewed versions in budget.
+    bytes: 160 * 1024 * 1024,
+  });
+}
+
+// Next compiles the page and the cursor API into separate module graphs.
+// A deployed process must share one budget and one in-flight build across
+// both. Keep the development cache scoped to the module for hot reloading.
+const runtime = globalThis as typeof globalThis & {
+  medota2AttributeSnapshots?: ReturnType<typeof createSnapshotCache>;
+};
+const snapshots =
+  process.env.NODE_ENV === "production"
+    ? (runtime.medota2AttributeSnapshots ??= createSnapshotCache())
+    : createSnapshotCache();
+
 export const getAttributeOverview = cache(async (dataset?: string) => {
   const meta = await getCatalogMeta(dataset);
   if (!meta) return { meta: null, snapshot: null };
@@ -74,12 +94,26 @@ export async function readAttributeSnapshot(meta: AttributeSource) {
     meta.importerVersion,
     meta.schemaVersion,
     pinnedVpkRoots(meta.sourceCommit),
-    "attributes/3",
+    "attributes/5",
   ]);
-  const snapshot = await snapshots.get(key, () => buildSnapshot(meta));
+  const { snapshot } = await snapshots.get(key, async () => {
+    const snapshot = await buildSnapshot(meta);
+    return { snapshot, bytes: await snapshotBytes(snapshot) };
+  });
   if (snapshot.missing.length) snapshots.delete(key);
   return snapshot;
 }
+// Account for the complete JSON without allocating a second copy of the
+// entire projection or monopolising the event loop for a single stringify.
+async function snapshotBytes(snapshot: Snapshot) {
+  let bytes = Buffer.byteLength(
+    JSON.stringify({ ...snapshot, entries: [], summaries: [] }),
+  );
+  bytes += await attributeEntryBytes(snapshot.entries);
+  bytes += await arrayContentBytes(snapshot.summaries);
+  return bytes;
+}
+
 async function buildSnapshot(meta: AttributeSource) {
   const db = await getWebDatabase();
   const [items, units, zh, en, heroes, abilities] = await Promise.all([
@@ -172,10 +206,19 @@ async function buildSnapshot(meta: AttributeSource) {
           sourcePath: String(hero.source_path || "scripts/npc/npc_heroes.txt"),
           sourceLine: hero.source_line ? Number(hero.source_line) : undefined,
         });
-  for (const raw of abilities.rows) {
+  // A different page can be loading while the supplemental relations are
+  // being built. Keep database and file callbacks moving between small batches.
+  const abilityLevels: Record<string, number> = Object.create(null);
+  for (const [index, raw] of abilities.rows.entries()) {
+    if (index % 8 === 0) await yieldToRequests();
     const ability = effectiveAbility(raw),
       owner = ability.internal_name,
       token = `dota_tooltip_ability_${owner}`;
+    // Some ordinary skills inherit a five-element cast point and some
+    // ultimates a four-element default. Use the same upper bound as the
+    // reviewed strength inputs, while retaining explicit and one-level spells.
+    const cap = Number(raw.max_level) || (raw.is_ultimate ? 3 : 4);
+    abilityLevels[owner] = Math.min(abilityMaxLevel(raw) ?? 1, cap);
     const values = [...ability.values];
     for (const [field, key] of Object.entries({
       cooldown: "AbilityCooldown",
@@ -200,8 +243,10 @@ async function buildSnapshot(meta: AttributeSource) {
           modifiers: [],
         });
     }
+    const sourceText =
+      zh[`${token}_description`] || ability.description_zh || "";
     const descriptionZh = gameText(
-      zh[`${token}_description`] || ability.description_zh,
+      sourceText,
       textValues(ability.values, ability, "zh-CN"),
       "zh-CN",
     );
@@ -211,6 +256,8 @@ async function buildSnapshot(meta: AttributeSource) {
       "en",
     );
     for (const value of values) {
+      const valueToken = `${token}_${value.value_key}`.toLowerCase();
+      const placeholder = `%${value.value_key}%`;
       const supplement = attributeParameterLabel(
         meta.sourceCommit,
         owner,
@@ -224,8 +271,7 @@ async function buildSnapshot(meta: AttributeSource) {
           "ability",
           owner,
           value.value_key,
-          zh[`${token}_${value.value_key}`.toLowerCase()] ||
-            en[`${token}_${value.value_key}`.toLowerCase()],
+          zh[valueToken] || en[valueToken],
         ),
         kind: "ability",
         owner,
@@ -234,24 +280,21 @@ async function buildSnapshot(meta: AttributeSource) {
         en: en[token] || ability.en || ability.zh || "Name unavailable",
         field: value.value_key,
         labelZh:
-          valueLabel(
-            value.value_key,
-            zh[`${token}_${value.value_key}`.toLowerCase()],
-            "zh-CN",
-            zh,
-          ) ||
+          valueLabel(value.value_key, zh[valueToken], "zh-CN", zh) ||
           supplement?.zh ||
           "未命名参数",
         labelEn:
-          valueLabel(
-            value.value_key,
-            en[`${token}_${value.value_key}`.toLowerCase()],
-            "en",
-            en,
-          ) ||
+          valueLabel(value.value_key, en[valueToken], "en", en) ||
           supplement?.en ||
           "Unnamed parameter",
         labelNote: review?.note,
+        ...(sourceText.includes(placeholder)
+          ? { inAbilityDescription: true as const }
+          : {}),
+        ...(isPercentageValue(value, zh[valueToken] ?? en[valueToken]) ||
+        sourceText.includes(placeholder + "%%")
+          ? { displayPercent: true as const }
+          : {}),
         value: numbers(
           value.level_values.length ? value.level_values : value.scalar_value,
         ),
@@ -294,14 +337,11 @@ async function buildSnapshot(meta: AttributeSource) {
       // Normalized hero columns already preserve the corresponding source values.
       if (
         seen.has(field.key.toLowerCase()) ||
-        existing.some(
-          (r) =>
-            r.field.toLowerCase() === field.key.toLowerCase() ||
-            (kind === "hero" &&
-              !id.includes("~") &&
-              r.attributeId === id &&
-              r.value === numbers(field.value)),
-        )
+        (kind === "hero" &&
+          !id.includes("~") &&
+          existing.some(
+            (r) => r.attributeId === id && r.value === numbers(field.value),
+          ))
       )
         continue;
       seen.add(field.key.toLowerCase());
@@ -329,7 +369,8 @@ async function buildSnapshot(meta: AttributeSource) {
       });
     }
   };
-  for (const hero of heroes.rows)
+  for (const [index, hero] of heroes.rows.entries()) {
+    if (index % 8 === 0) await yieldToRequests();
     addSourceFields(
       "hero",
       String(hero.internal_name),
@@ -339,9 +380,11 @@ async function buildSnapshot(meta: AttributeSource) {
       hero.source_definition,
       String(hero.source_path || "scripts/npc/npc_heroes.txt"),
     );
+  }
   if (units) {
     const resolved = resolvedUnitAttributeFields(units.raw);
-    for (const unit of units.units)
+    for (const [index, unit] of units.units.entries()) {
+      if (index % 8 === 0) await yieldToRequests();
       addSourceFields(
         "unit",
         unit.internalName,
@@ -351,8 +394,10 @@ async function buildSnapshot(meta: AttributeSource) {
         resolved.get(unit.internalName),
         "scripts/npc/npc_units.txt",
       );
+    }
   }
-  for (const item of items?.items ?? [])
+  for (const [index, item] of (items?.items ?? []).entries()) {
+    if (index % 8 === 0) await yieldToRequests();
     addSourceFields(
       "item",
       item.internalName,
@@ -364,7 +409,9 @@ async function buildSnapshot(meta: AttributeSource) {
       item.descriptions.zh,
       item.descriptions.en,
     );
-  for (const ability of abilities.rows)
+  }
+  for (const [index, ability] of abilities.rows.entries()) {
+    if (index % 8 === 0) await yieldToRequests();
     addSourceFields(
       "ability",
       ability.internal_name,
@@ -390,7 +437,9 @@ async function buildSnapshot(meta: AttributeSource) {
         "en",
       ),
     );
-  for (const relation of relations) {
+  }
+  for (const [index, relation] of relations.entries()) {
+    if (index % 512 === 0) await yieldToRequests();
     if (/\p{Script=Han}/u.test(relation.labelZh)) continue;
     const label = attributeFieldLabel(
       meta.sourceCommit,
@@ -403,62 +452,65 @@ async function buildSnapshot(meta: AttributeSource) {
       relation.labelNote = label.note;
     }
   }
-  const definitions = hasItemPotency(meta.sourceCommit)
-    ? ATTRIBUTES
-    : ATTRIBUTES.filter((a) => a.id !== "item-potency");
-  const entries = buildAttributeEntries(relations, definitions).map((entry) => {
-    const labels = officialAttributeLabels(meta.sourceCommit, entry.id);
-    return { ...entry, zh: labels.zh ?? entry.zh, en: labels.en ?? entry.en };
-  });
+  const entries = catalogAttributeEntries(meta.sourceCommit, relations);
+  const summaries = [];
+  const spellings = new Map<string, string[]>();
+  for (const [index, entry] of entries.entries()) {
+    if (index % 16 === 0) await yieldToRequests();
+    const { relations } = entry;
+    const owners = [...new Set(relations.map((r) => `${r.zh} ${r.en}`))];
+    const names = owners.join(" ");
+    let phonetic = spellings.get(entry.zh);
+    if (!phonetic) {
+      const syllables = pinyin(entry.zh, {
+        toneType: "none",
+        type: "array",
+        v: true,
+      });
+      phonetic = [syllables.join(""), syllables.map((s) => s[0]).join("")];
+      spellings.set(entry.zh, phonetic);
+    }
+    summaries.push({
+      id: entry.id,
+      zh: entry.zh,
+      en: entry.en,
+      summary: entry.id.includes("~") ? "" : entry.summary,
+      count: relations.length,
+      owner: entry.id.includes("~") ? names : "",
+      kinds: [...new Set(relations.map((r) => r.kind))],
+      searchFields: {
+        phonetic,
+        enums: (entry.enumValues ?? []).map((v) =>
+          [v.value, v.zh, v.en].join(" "),
+        ),
+        owners,
+      },
+      searchText: [
+        entry.id,
+        ...(entry.enumValues ?? []).map((v) => `${v.value} ${v.zh} ${v.en}`),
+        entry.zh,
+        entry.en,
+        names,
+        ...phonetic,
+      ].join(" "),
+    });
+  }
   return {
     entries,
+    abilityLevels,
     missing: [...(!items ? ["物品"] : []), ...(!units ? ["单位"] : [])],
     provenance: {
       source_repository: meta.sourceRepository,
       source_commit: meta.sourceCommit,
       client_version: meta.clientVersion,
       imported_at: new Date().toISOString(),
-      importer_version: "attributes-v4",
-      schema_version: "attribute-read-model-v4",
+      importer_version: "attributes-v5",
+      schema_version: "attribute-read-model-v5",
       parameter_labels: attributeParameterProvenance(meta.sourceCommit),
       field_labels: attributeFieldLabelProvenance(meta.sourceCommit),
       items: items?.provenance,
       units: units?.provenance,
     },
-    summaries: entries.map(({ relations, ...entry }) => {
-      const names = [...new Set(relations.map((r) => `${r.zh} ${r.en}`))].join(
-        " ",
-      );
-      const syllables = pinyin(entry.zh, {
-        toneType: "none",
-        type: "array",
-        v: true,
-      });
-      return {
-        id: entry.id,
-        zh: entry.zh,
-        en: entry.en,
-        summary: entry.id.includes("~") ? "" : entry.summary,
-        count: relations.length,
-        owner: entry.id.includes("~") ? names : "",
-        kinds: [...new Set(relations.map((r) => r.kind))],
-        searchFields: {
-          phonetic: [syllables.join(""), syllables.map((s) => s[0]).join("")],
-          enums: (entry.enumValues ?? []).map((v) =>
-            [v.value, v.zh, v.en].join(" "),
-          ),
-          owners: [...new Set(relations.map((r) => [r.zh, r.en].join(" ")))],
-        },
-        searchText: [
-          entry.id,
-          ...(entry.enumValues ?? []).map((v) => `${v.value} ${v.zh} ${v.en}`),
-          entry.zh,
-          entry.en,
-          names,
-          syllables.join(""),
-          syllables.map((s) => s[0]).join(""),
-        ].join(" "),
-      };
-    }),
+    summaries,
   };
 }

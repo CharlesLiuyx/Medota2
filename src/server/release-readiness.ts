@@ -10,6 +10,7 @@ import {
 } from "@/server/map/packages";
 import { readRoutingData } from "@/server/map/navigation";
 import type { VerifiedReadSnapshot } from "@/server/environment/contract";
+import { inspectPublishedPurposes } from "./ability-purpose/review";
 
 export async function inspectReleaseReadiness(
   db: Pick<VerifiedReadSnapshot, "query">,
@@ -75,6 +76,8 @@ export async function inspectReleaseReadiness(
     problems.push("英雄、技能、命石、关系或本地化未完整收录。");
   if (meta.assets !== meta.heroes + meta.abilities)
     problems.push("英雄／技能图片绑定未完整准备。");
+  const purposes = await inspectPublishedPurposes(db, catalogId);
+  if (!purposes.ready) problems.push(...purposes.problems);
   const patch = await readPinnedGameplayVersion(
     meta.sourceCommit,
     meta.steamSha256,
@@ -139,6 +142,7 @@ export async function inspectReleaseReadiness(
   }
   return {
     ready: problems.length === 0,
+    purposes,
     patch,
     catalogId,
     mapId,

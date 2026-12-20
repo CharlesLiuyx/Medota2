@@ -7,6 +7,7 @@ import {
 import { gameLocale } from "@/i18n/config";
 
 import {
+  startTransition,
   useCallback,
   useEffect,
   useRef,
@@ -19,8 +20,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale } from "@/i18n/provider";
 import { withLocale, resolveLocale } from "@/i18n/locale";
 import { withRelease } from "@/domain/releases";
+import { viewportTurns } from "@/browser/viewport-assets";
 import {
   getBrowserReplica,
+  prepareBrowserReplica,
   peekBrowserReplica,
   prefetchSibling,
   checkCatalogHead,
@@ -146,6 +149,9 @@ export function useLiveCatalog<
   const [restorePending, setRestorePending] = useState(
     Boolean(localEntity && !initialReplica),
   );
+  const [preferReplica, setPreferReplica] = useState(
+    localEntity === "abilities" && !initialReplica,
+  );
   const [error, setError] = useState<string | null>(null);
   const cache = useRef(
     new Map(initialErrors.length ? [] : [[initialQuery, initialSlice]]),
@@ -179,23 +185,25 @@ export function useLiveCatalog<
       setError(null);
       const replica = replicas.current.get(next.lang);
       if (replica) {
-        setResult((current) => {
-          if (
-            current.local &&
-            current.query === query &&
-            current.lang === next.lang &&
-            current.slice.datasetVersionId ===
-              replica.manifest.datasetVersionId &&
-            current.slice.assetDatasetVersionId ===
-              replica.manifest.assetDatasetVersionId
-          )
-            return current;
-          const slice = queryReplica(
-            replica,
-            next as unknown as HeroFilters | AbilityFilters,
-          ) as VersionedListSlice<T>;
-          return { slice, query, lang: next.lang, local: true };
-        });
+        startTransition(() =>
+          setResult((current) => {
+            if (
+              current.local &&
+              current.query === query &&
+              current.lang === next.lang &&
+              current.slice.datasetVersionId ===
+                replica.manifest.datasetVersionId &&
+              current.slice.assetDatasetVersionId ===
+                replica.manifest.assetDatasetVersionId
+            )
+              return current;
+            const slice = queryReplica(
+              replica,
+              next as unknown as HeroFilters | AbilityFilters,
+            ) as VersionedListSlice<T>;
+            return { slice, query, lang: next.lang, local: true };
+          }),
+        );
         setBusy(false);
         return;
       }
@@ -286,10 +294,16 @@ export function useLiveCatalog<
 
   useEffect(() => {
     if (!localEntity) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     // Give IndexedDB a brief chance before starting redundant cursor requests.
-    // A slow/missing replica never prevents online pagination beyond this grace.
+    // Near the viewport, a slow replica never prevents online pagination
+    // beyond this grace. Let the same download cover distant overscan.
     const grace = setTimeout(() => setRestorePending(false), 200);
+    const fallback =
+      localEntity === "abilities"
+        ? setTimeout(() => setPreferReplica(false), 1200)
+        : undefined;
     const identity = {
       entity: localEntity,
       locale: filters.lang,
@@ -298,8 +312,8 @@ export function useLiveCatalog<
     };
     const prepare = async () => {
       try {
-        const replica = await getBrowserReplica(identity);
-        if (cancelled) return;
+        const replica = await prepareBrowserReplica(identity, signal);
+        if (signal.aborted) return;
         replicas.current.set(identity.locale, replica);
         const current = parse({
           ...readFilterParams(new URLSearchParams(window.location.search)),
@@ -314,18 +328,29 @@ export function useLiveCatalog<
           request(current.filters, 0, true);
         // Warm the other catalog after the current one is usable. A single
         // shared promise prevents duplicate transfers across page transitions.
-        prefetchSibling(identity);
+        // A quick release/language change must not start building every
+        // abandoned version of the much larger skill index.
+        void viewportTurns(signal)(
+          identity.entity === "heroes" ? 2200 : 500,
+        ).then((allowed) => {
+          if (allowed && !signal.aborted) prefetchSibling(identity);
+        });
       } catch {
         /* Online cursor queries remain available if storage/sync fails. */
       } finally {
         clearTimeout(grace);
-        if (!cancelled) setRestorePending(false);
+        clearTimeout(fallback);
+        if (!signal.aborted) {
+          setRestorePending(false);
+          startTransition(() => setPreferReplica(false));
+        }
       }
     };
     void prepare();
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(grace);
+      clearTimeout(fallback);
     };
   }, [
     localEntity,
@@ -397,13 +422,24 @@ export function useLiveCatalog<
       setValidationErrors(parsed.errors);
       if (parsed.errors.length) return;
       const query = canonical(parsed.filters);
+      const presentation = Object.fromEntries(
+        new URLSearchParams(window.location.search),
+      );
+      if (
+        path === "/abilities" &&
+        (presentation.metric ?? null) !==
+          new URLSearchParams(query).get("metric")
+      ) {
+        delete presentation.sort;
+        delete presentation.order;
+      }
       window.history.replaceState(
         null,
         "",
         withLocale(
           withCatalogPresentation(
             withRelease(query ? `${path}?${query}` : path, release),
-            Object.fromEntries(new URLSearchParams(window.location.search)),
+            presentation,
           ),
           locale,
           true,
@@ -479,6 +515,7 @@ export function useLiveCatalog<
     result,
     busy,
     restorePending,
+    preferReplica,
     error,
     update,
     clear,

@@ -89,6 +89,34 @@ function indexEntities(group: EntityCoverage) {
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
+// Only take the fast path for fully equal JSON values. Changed values and
+// invalid inputs still go through the normal ordered diff and validation.
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (
+    a === b &&
+    (a === null ||
+      typeof a === "string" ||
+      typeof a === "boolean" ||
+      Number.isFinite(a))
+  )
+    return true;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++)
+      if (!sameJsonValue(a[i], b[i])) return false;
+    return true;
+  }
+  if (!object(a) || !object(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys)
+    if (
+      !Object.prototype.propertyIsEnumerable.call(b, key) ||
+      !sameJsonValue(a[key], b[key])
+    )
+      return false;
+  return true;
+}
 const absent: DiffValue = { status: "absent" };
 const value = (v: unknown): DiffValue => ({ status: "value", value: v });
 /** Endpoint comparison; intermediate additions/reversions never leak into A → C. */
@@ -96,6 +124,18 @@ export function compareEntityVersions(
   from: EntityVersionSnapshot,
   to: EntityVersionSnapshot,
 ): EntityVersionDiff {
+  const steps = compareEntityVersionBatches(from, to);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** Same comparison for offline reports and the web server. The server can
+ * service interactive requests between batches without changing result order. */
+export function* compareEntityVersionBatches(
+  from: EntityVersionSnapshot,
+  to: EntityVersionSnapshot,
+): Generator<void, EntityVersionDiff> {
   const implementationChanges =
     canonicalJson(from.implementation) === canonicalJson(to.implementation)
       ? null
@@ -150,9 +190,12 @@ export function compareEntityVersions(
         ? [...new Set([a.reason, b.reason].filter(Boolean))].join("；")
         : null,
     });
+    let processed = 0;
     for (const key of sortKeys([...before.keys(), ...after.keys()])) {
+      if (processed++ % 128 === 0) yield;
       const left = before.get(key),
         right = after.get(key);
+      if (left && right && sameJsonValue(left.fields, right.fields)) continue;
       const category =
         kind === "relation" ||
         kind === "mechanism" ||
@@ -214,6 +257,19 @@ export function compareEntityVersions(
           ...Object.keys(old),
           ...Object.keys(next),
         ])) {
+          // Avoid constructing and serializing unchanged scalar fields. Keep
+          // canonical validation for missing values, objects and non-finite numbers.
+          const current = old[field];
+          if (
+            current === next[field] &&
+            (current === null ||
+              typeof current === "string" ||
+              typeof current === "boolean" ||
+              Number.isFinite(current)) &&
+            Object.hasOwn(old, field) &&
+            Object.hasOwn(next, field)
+          )
+            continue;
           const p = `${path}/${field.replace(/~/gu, "~0").replace(/\//gu, "~1")}`;
           const hasOld = Object.hasOwn(old, field),
             hasNext = Object.hasOwn(next, field);
@@ -232,14 +288,20 @@ export function compareEntityVersions(
       walk(left.fields, right.fields, "");
     }
   }
-  result.unresolved = [
-    ...new Map(
-      result.unresolved.map((u) => [
-        JSON.stringify([u.entityType, u.entityKey, u.reason, u.sources]),
-        u,
+  const unresolved = new Map<string, EntityVersionDiff["unresolved"][number]>();
+  for (const [index, entry] of result.unresolved.entries()) {
+    if (index % 128 === 0) yield;
+    unresolved.set(
+      JSON.stringify([
+        entry.entityType,
+        entry.entityKey,
+        entry.reason,
+        entry.sources,
       ]),
-    ).values(),
-  ].sort((a, b) =>
+      entry,
+    );
+  }
+  result.unresolved = [...unresolved.values()].sort((a, b) =>
     `${a.entityType}:${a.entityKey}:${a.reason}`.localeCompare(
       `${b.entityType}:${b.entityKey}:${b.reason}`,
     ),

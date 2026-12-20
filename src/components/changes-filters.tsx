@@ -121,7 +121,9 @@ export function ChangesFilters({
         category: next.category,
       });
       if (next.q.trim()) params.set("q", next.q.trim());
+      // Reverting an in-flight pair must supersede the pending router action.
       if (
+        !pending &&
         next.from === initialFilters.from &&
         next.release === initialFilters.release
       ) {
@@ -133,7 +135,13 @@ export function ChangesFilters({
         router.replace(`/changes?${params}`, { scroll: false }),
       );
     };
-    if (immediate || !next.q) navigate();
+    if (
+      immediate ||
+      !next.q ||
+      (next.from === initialFilters.from &&
+        next.release === initialFilters.release)
+    )
+      navigate();
     else timer.current = setTimeout(navigate, 80);
   };
   const events = useFilterEvents(update);

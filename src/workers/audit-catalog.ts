@@ -1,3 +1,4 @@
+import { auditValueEffects } from "@/importers/dota-vpk/ability-value-audit";
 import { getRequiredPath } from "@/config/env";
 import { parseAbilityDataset } from "@/importers/dota-vpk/ability-adapter";
 import {
@@ -45,6 +46,9 @@ async function main(): Promise<void> {
       ]),
   );
 
+  const { signatures, review, unsupportedModifiers, ...effects } =
+    auditValueEffects(abilities, snapshot.commit);
+  const details = process.argv.includes("--value-effects");
   console.log(
     JSON.stringify(
       {
@@ -61,6 +65,13 @@ async function main(): Promise<void> {
         heroes: heroes.counts,
         abilities: abilities.counts,
         issueCodes,
+        valueEffects: {
+          ...effects,
+          rulesSha256: canonicalJsonSha256(signatures),
+          reviewCount: review.length,
+          unsupportedModifierCount: unsupportedModifiers.length,
+          ...(details ? { review, unsupportedModifiers } : {}),
+        },
       },
       null,
       2,

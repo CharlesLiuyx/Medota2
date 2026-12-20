@@ -19,6 +19,7 @@ export function diagnosticText(locale: Locale, message: string): string {
         .join(t(separator));
   }
   const patterns: [RegExp, string, string[]][] = [
+    [/^无效的作用条件 (.+)$/u, "无效的作用条件 {field}", ["field"]],
     [/^(.+) 只允许一个值。$/u, "{field} 只允许一个值。", ["field"]],
     [/^(.+) 标识符无效$/u, "{field} 标识符无效", ["field"]],
     [/^(.+) 无效$/u, "{field} 无效", ["field"]],

@@ -13,11 +13,7 @@ import Link from "@/components/version-link";
 import { notFound } from "next/navigation";
 import { UNIT_CATEGORIES } from "@/domain/units";
 import { UnitStats } from "@/components/unit-stats";
-import {
-  getUnitOverview,
-  getUnitAbilities,
-  getUnitPortraits,
-} from "@/server/repositories/units";
+import { getUnitOverview, getUnitAbilities } from "@/server/repositories/units";
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations();
   return { title: t("单位详情") };
@@ -44,7 +40,7 @@ export default async function UnitPage({
   const selected = await resolvePageRelease(`/units/${id}`, query);
   if (selected && !selected.catalogId)
     return <MissingReleaseCoverage kind={t("单位")} />;
-  const { meta, snapshot } = await getUnitOverview(
+  const { meta, snapshot, portraits } = await getUnitOverview(
     selected?.catalogId ?? undefined,
   );
   if (!snapshot || !meta)
@@ -58,7 +54,6 @@ export default async function UnitPage({
     );
   const unit = snapshot.units.find((value) => value.internalName === id);
   if (!unit) notFound();
-  const portraits = await getUnitPortraits(meta.datasetVersionId);
   const en = (await getRequestGameLocale()) === "en";
   const abilities = await getUnitAbilities(meta, unit.abilities);
   return (

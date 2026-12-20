@@ -39,3 +39,12 @@ export const hasItemPotency = (commit: string) => currentSources.has(commit);
 export function supportsInventory(commit: string) {
   return previous.has(commit) || currentSources.has(commit);
 }
+
+// A new gameplay manifest must be reviewed before it can project skill values.
+const valueSources = new Set([
+  ...previous,
+  "47ab4b4723943136c3075817ad145750332b8879",
+  "4d8a0126ca2dbadbe396dc728c3af38a3c9ef69c",
+]);
+export const supportsValueEffects = (commit: string | null) =>
+  !!commit && valueSources.has(commit) && supportsInventory(commit);

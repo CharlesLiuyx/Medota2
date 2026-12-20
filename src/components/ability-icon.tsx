@@ -1,14 +1,10 @@
 "use client";
 import { useTranslations } from "@/i18n/provider";
 
-import Image from "next/image";
-import {
-  isViewportAssetReady,
-  rememberViewportAsset,
-} from "@/browser/viewport-assets";
+import { abilityIconSrc, HERO_SKILL_SIZES } from "@/domain/viewport-assets";
+import { CatalogImage } from "./catalog-image";
 import { Sparkles } from "lucide-react";
 import { useState } from "react";
-import valveAssetImageLoader from "./valve-asset-image-loader";
 
 export function AbilityIcon({
   internalName,
@@ -16,20 +12,25 @@ export function AbilityIcon({
   assetVersion,
   large = false,
   compact = false,
+  firstRow = false,
 }: {
   internalName: string;
   name: string;
   assetVersion: string;
   large?: boolean;
   compact?: boolean;
+  firstRow?: boolean;
 }) {
   const t = useTranslations();
-  const src = `/valve-assets/ability/${internalName}?v=${encodeURIComponent(assetVersion)}`;
-  const sizes = compact
-    ? "36px"
-    : large
-      ? "(min-width: 640px) 80px, 64px"
-      : "56px";
+  const src = abilityIconSrc(internalName, assetVersion);
+  // A hero's first three shortcuts and cards are visible together. Request
+  // the larger candidate once for both, keeping the shortcut's CSS size.
+  const sizes =
+    compact && !firstRow
+      ? "36px"
+      : large
+        ? "(min-width: 640px) 80px, 64px"
+        : HERO_SKILL_SIZES;
   const [failed, setFailed] = useState(false);
   const size = compact ? "size-9" : large ? "size-16 sm:size-20" : "size-14";
   return (
@@ -40,17 +41,11 @@ export function AbilityIcon({
     >
       <Sparkles className={large ? "size-8" : "size-5"} aria-hidden="true" />
       {!failed && (
-        <Image
-          loader={valveAssetImageLoader}
+        <CatalogImage
+          large={large || firstRow}
           src={src}
           alt={t("{name} 图标", { name })}
-          fill
           sizes={sizes}
-          loading={large || isViewportAssetReady(src, sizes) ? "eager" : "lazy"}
-          decoding="sync"
-          onLoad={(event) =>
-            rememberViewportAsset({ src, sizes }, event.currentTarget)
-          }
           className="object-cover"
           onError={() => setFailed(true)}
         />

@@ -2,8 +2,15 @@
 import { SourceText, useLocale } from "@/i18n/provider";
 import { Message, useTranslations } from "@/i18n/provider";
 import Link from "@/components/version-link";
+import { AbilityTypeLabel } from "./ability-type-label";
+import { Check, X } from "lucide-react";
+import { AbilityValueDetail } from "./value-effects";
+import { HoverTooltip } from "./ui/hover-tooltip";
+import { DamageType } from "./damage-type";
+import { abilityMetric } from "./attribute-icon";
 import { AttributeLink } from "./attribute-link";
 import { Fragment, useId, useState, type ReactNode } from "react";
+import { attributeDefinition } from "@/domain/attributes";
 import { heroAbilityLevel, requiredHeroLevel } from "@/domain/hero-abilities";
 import { abilityMaxLevel } from "@/presentation/ability-levels";
 import {
@@ -16,7 +23,9 @@ import {
 } from "@/presentation/ability-upgrades";
 import { abilityWithTalents } from "@/presentation/ability-talents";
 import { useHeroAbilityBuild } from "./hero-build-provider";
+import { AbilityText } from "./ability-text";
 import { AbilityIcon } from "@/components/ability-icon";
+import { PurposeDetails, RoleMark, roleOf, roleStyle } from "./ability-purpose";
 import {
   behaviorLabels,
   displayName,
@@ -28,6 +37,48 @@ import {
   valueLabel,
   type TooltipAbility,
 } from "@/presentation/dota";
+function ImmunityValue({ code, label }: { code: unknown; label: string }) {
+  const t = useTranslations();
+  const flag = (yes: boolean, text: string) => {
+    const Icon = yes ? Check : X;
+    return (
+      <span
+        role="img"
+        title={text}
+        aria-label={text}
+        data-boolean={yes}
+        className="inline-flex align-middle"
+      >
+        <Icon
+          aria-hidden="true"
+          className={yes ? "text-[#92d49b]" : "text-[#ff978d]"}
+          size={15}
+          strokeWidth={3}
+        />
+      </span>
+    );
+  };
+  switch (code) {
+    case "SPELL_IMMUNITY_ENEMIES_YES":
+    case "SPELL_IMMUNITY_ALLIES_YES":
+      return flag(true, label);
+    case "SPELL_IMMUNITY_ENEMIES_NO":
+    case "SPELL_IMMUNITY_ALLIES_NO":
+      return flag(false, label);
+    case "SPELL_IMMUNITY_ALLIES_YES_ENEMIES_NO":
+      return (
+        <span className="inline-flex flex-wrap items-center gap-1">
+          {t("友方")}
+          {flag(true, t("可对减益免疫友军施放"))}
+          {t("敌方")}
+          {flag(false, t("不无视减益免疫"))}
+        </span>
+      );
+    default:
+      return label;
+  }
+}
+
 export function AbilityTooltip({
   ability: sourceAbility,
   tokens = {},
@@ -36,6 +87,7 @@ export function AbilityTooltip({
   controls,
   ownerSlug,
   adjustableLevel = false,
+  firstRow = false,
   id,
 }: {
   ability: TooltipAbility;
@@ -46,6 +98,7 @@ export function AbilityTooltip({
   controls?: ReactNode;
   ownerSlug?: string;
   adjustableLevel?: boolean;
+  firstRow?: boolean;
   id?: string;
 }) {
   const locale = useLocale();
@@ -89,8 +142,63 @@ export function AbilityTooltip({
   const ability = projection.ability;
   // Keep the whole comparison vector. The stats projection selects the active
   // rank separately; shared scalars remain a single value.
-  const levelValues = (formatted: string, field?: string) => {
-    if (!adjustableLevel || !/\d/u.test(formatted)) return formatted;
+  const valueLabels: Record<string, string> = {
+    abilitycooldown: t("冷却时间"),
+    abilitymanacost: t("魔法消耗"),
+    abilitycastrange: t("施法距离"),
+    abilityduration: t("持续时间"),
+    abilitycastpoint: t("施法前摇"),
+    abilitydamage: t("伤害"),
+    abilitycharges: t("充能次数"),
+    abilitychargerestoretime: t("充能恢复时间"),
+    abilitychanneltime: t("持续施法"),
+    abilityhealthcost: t("生命消耗"),
+  };
+  const detail = (
+    field: string,
+    valueLevel: number,
+    formatted: string,
+    preview?: keyof typeof upgrades,
+  ) => {
+    const key = field.toLowerCase();
+    const token =
+      tokens[`dota_tooltip_ability_${ability.internal_name}_${key}`];
+    const label =
+      valueLabels[key] ??
+      valueLabel(field, token, locale, tokens) ??
+      t("技能数值");
+    const seconds = [
+      "abilitycooldown",
+      "abilityduration",
+      "abilitycastpoint",
+      "abilitychargerestoretime",
+      "abilitychanneltime",
+    ].includes(key);
+    return (
+      <AbilityValueDetail
+        source={sourceAbility}
+        field={field}
+        label={label}
+        level={valueLevel}
+        upgrades={upgrades}
+        preview={preview}
+        unit={
+          formatted.includes("%")
+            ? "%"
+            : seconds || formatted.endsWith(t(" 秒"))
+              ? t(" 秒")
+              : ""
+        }
+      />
+    );
+  };
+  const levelValues = (
+    formatted: string,
+    field: string,
+    preview?: keyof typeof upgrades,
+    linked = false,
+  ) => {
+    if (!/\d/u.test(formatted)) return formatted;
     const row = ability.values.find(
       (row) => row.value_key.toLowerCase() === field?.toLowerCase(),
     );
@@ -123,7 +231,9 @@ export function AbilityTooltip({
             levelKey ? (valueRule?.maxLevel ?? 1) : (maxLevel ?? 1),
           )
         : 1;
-    return (
+    const content = !adjustableLevel ? (
+      formatted
+    ) : (
       <span
         className="inline-flex max-w-full flex-wrap justify-end gap-x-1 tabular-nums"
         data-level-values
@@ -161,12 +271,22 @@ export function AbilityTooltip({
         })}
       </span>
     );
+    if (linked || (!row && !valueLabels[field.toLowerCase()])) return content;
+    return (
+      <HoverTooltip
+        className="max-w-full cursor-help rounded-sm text-inherit underline decoration-white/25 decoration-dotted underline-offset-4 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-[#e4c584]"
+        avoidAnchor
+        content={detail(field, valueLevel, formatted, preview)}
+      >
+        <span data-value-field={field}>{content}</span>
+      </HoverTooltip>
+    );
   };
   const renderGameText = (
     input: string | null | undefined,
     values: Record<string, string>,
+    preview?: keyof typeof upgrades,
   ): ReactNode => {
-    if (!adjustableLevel) return gameText(input, values, locale);
     const entries = Object.entries(values);
     const marked = Object.fromEntries(
       entries.map(([key], index) => [key, `\uE000${index}\uE001`]),
@@ -181,8 +301,9 @@ export function AbilityTooltip({
             ? levelValues(
                 entries[Number(token[1])][1],
                 entries[Number(token[1])][0],
+                preview,
               )
-            : part}
+            : part && <AbilityText text={part} />}
         </Fragment>
       );
     });
@@ -205,7 +326,9 @@ export function AbilityTooltip({
   const description = renderGameText(ability.description, vals);
   const attributes = [
     [
-      t("技能类型"),
+      locale === "zh-CN"
+        ? attributeDefinition("ability-behavior")!.zh
+        : t("技能类型"),
       behaviorLabels(ability.behavior, locale).join("、") ||
         (ability.is_passive ? t("被动") : t("未提供")),
       "AbilityBehavior",
@@ -226,9 +349,11 @@ export function AbilityTooltip({
     ],
     [
       t("减益免疫"),
-      ability.spell_immunity_type
-        ? enumText(ability.spell_immunity_type, locale)
-        : "",
+      ability.spell_immunity_type === "SPELL_IMMUNITY_ALLIES_YES_ENEMIES_NO"
+        ? t("友方")
+        : ability.spell_immunity_type
+          ? enumText(ability.spell_immunity_type, locale)
+          : "",
       "SpellImmunityType",
     ],
     [
@@ -239,7 +364,18 @@ export function AbilityTooltip({
       "SpellDispellableType",
     ],
   ].filter(([, v]) => v && v !== t("未提供"));
+  const showCooldown =
+    ability.cooldown != null &&
+    (String(ability.cooldown)
+      .split(/\s+/u)
+      .some((n) => Number(n) > 0) ||
+      upgradeProjection.applied.length > 0 ||
+      !ability.is_passive);
   const rows = ability.values
+    // AbilityValues is already reflected in the cost line. Keep upgrade previews separate.
+    .filter(
+      (v) => !showCooldown || v.value_key.toLowerCase() !== "abilitycooldown",
+    )
     .map((v) => ({
       ...v,
       label: valueLabel(
@@ -276,18 +412,25 @@ export function AbilityTooltip({
       "AbilityChargeRestoreTime",
     ],
   ] as const;
+  const noteKey = new RegExp(`^${prefix}_note\\d+$`, "u");
   const notes = Object.entries(tokens)
-    .filter(([key]) => new RegExp(`^${prefix}_note\\d+$`, "u").test(key))
+    .filter(([key]) => noteKey.test(key))
     .map(([, v]) => renderGameText(v, vals));
+  const mainRole = roleOf(sourceAbility.purpose);
   return (
     <article
-      className="dota-tooltip"
+      className="dota-tooltip @container"
+      data-ultimate={
+        ability.is_ultimate && !ability.is_innate ? "true" : undefined
+      }
+      data-purpose={mainRole}
+      style={roleStyle(mainRole)}
       id={id ?? `skill-${ability.internal_name}`}
     >
       <div
         className={
           adjustableLevel
-            ? "flex items-start justify-between gap-3 pb-3"
+            ? "flex items-start justify-between gap-3 pb-3 @max-[375px]:flex-col"
             : "flex items-center gap-4 pb-4"
         }
         data-ability-header
@@ -304,19 +447,12 @@ export function AbilityTooltip({
             name={name}
             assetVersion={assetVersion}
             large={heading}
+            firstRow={firstRow}
           />
-          <div className="min-w-0">
-            <p className="mb-1 text-xs tracking-widest text-[#cbb27c]">
-              {ability.is_innate
-                ? t("先天技能")
-                : ability.is_ultimate
-                  ? t("终极技能")
-                  : ability.definition_kind === "talent"
-                    ? t("英雄天赋")
-                    : ability.is_passive
-                      ? t("被动技能")
-                      : t("主动技能")}
-            </p>
+          <div
+            data-ability-title
+            className={`flex min-w-0 flex-col justify-between gap-1 ${heading ? "min-h-16 sm:min-h-20" : "min-h-14"}`}
+          >
             {heading ? (
               <h1 className="text-3xl font-semibold sm:text-4xl">
                 <SourceText sourceLocale={ability.sourceLocales?.display_name}>
@@ -324,7 +460,7 @@ export function AbilityTooltip({
                 </SourceText>
               </h1>
             ) : (
-              <h3 className="text-xl font-semibold">
+              <h3 className="text-xl leading-tight font-semibold">
                 <Link
                   className="hover:text-[#e4c584]"
                   href={`/abilities/${ability.internal_name}`}
@@ -337,11 +473,27 @@ export function AbilityTooltip({
                 </Link>
               </h3>
             )}
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] leading-5 tracking-wide text-[#cbb27c]">
+              {ability.is_innate ? (
+                t("先天技能")
+              ) : ability.is_ultimate ? (
+                <AbilityTypeLabel ultimate passive={!!ability.is_passive}>
+                  {t("终极技能")}
+                </AbilityTypeLabel>
+              ) : ability.definition_kind === "talent" ? (
+                t("英雄天赋")
+              ) : ability.is_passive ? (
+                <AbilityTypeLabel passive>{t("被动技能")}</AbilityTypeLabel>
+              ) : (
+                t("主动技能")
+              )}
+              {mainRole && <RoleMark role={mainRole} />}
+            </p>
           </div>
         </div>
         {adjustableLevel && (
           <div
-            className="flex min-w-0 max-w-[55%] flex-col items-end gap-1"
+            className="flex min-w-0 max-w-[55%] flex-col items-end gap-1 @max-[375px]:max-w-full"
             data-ability-level-controls
           >
             {maxLevel ? (
@@ -401,6 +553,12 @@ export function AbilityTooltip({
           </div>
         )}
       </div>
+      <PurposeDetails
+        purpose={sourceAbility.purpose}
+        upgrades={upgrades}
+        talents={adjustableLevel ? (heroBuild?.selectedTalents ?? []) : []}
+        talentName={talentNames}
+      />
       {adjustableLevel && rule && (rule.fixed || rule.dependentOn) && (
         <p
           className="mb-2 text-xs text-[var(--text-muted)]"
@@ -419,9 +577,14 @@ export function AbilityTooltip({
         )}
       {projection.appliedTalentIds.length > 0 && (
         <p className="mb-2 text-xs text-[#e4c584]" data-applied-talents>
-          {t("已计入天赋：{names}", {
-            names: talentNames(projection.appliedTalentIds),
-          })}
+          <Message
+            id="已计入天赋：{names}"
+            values={{
+              names: (
+                <AbilityText text={talentNames(projection.appliedTalentIds)} />
+              ),
+            }}
+          />
         </p>
       )}
       {projection.unresolvedTalentIds.length > 0 && (
@@ -429,9 +592,16 @@ export function AbilityTooltip({
           className="mb-2 text-xs text-[var(--text-muted)]"
           data-unresolved-talents
         >
-          {t("天赋条件待解析，相关数值暂缺：{names}", {
-            names: talentNames(projection.unresolvedTalentIds),
-          })}
+          <Message
+            id="天赋条件待解析，相关数值暂缺：{names}"
+            values={{
+              names: (
+                <AbilityText
+                  text={talentNames(projection.unresolvedTalentIds)}
+                />
+              ),
+            }}
+          />
         </p>
       )}
       {adjustableLevel && upgradeProjection.required && (
@@ -470,10 +640,13 @@ export function AbilityTooltip({
         </p>
       )}
       {controls}
-      <dl className="mt-4 grid gap-x-4 gap-y-2 text-xs sm:grid-cols-2">
+      <dl className="mt-4 grid grid-cols-[max-content_minmax(0,1fr)] gap-2 text-xs @sm:grid-cols-[repeat(2,max-content_minmax(0,1fr))]">
         {attributes.map(([label, value, field]) => (
-          <div key={label} className="flex gap-2">
-            <dt className="text-[var(--text-muted)]">
+          <div
+            key={label}
+            className="col-span-2 grid grid-cols-subgrid items-start"
+          >
+            <dt className="flex text-[var(--text-muted)]">
               {field ? (
                 <AttributeLink
                   kind="ability"
@@ -486,7 +659,18 @@ export function AbilityTooltip({
                 label
               )}
             </dt>
-            <dd>{value}</dd>
+            <dd className="wrap-break-word">
+              {field === "AbilityUnitDamageType" ? (
+                <DamageType code={ability.damage_type}>{value}</DamageType>
+              ) : field === "SpellImmunityType" ? (
+                <ImmunityValue
+                  code={ability.spell_immunity_type}
+                  label={value}
+                />
+              ) : (
+                value
+              )}
+            </dd>
           </div>
         ))}
       </dl>
@@ -505,7 +689,7 @@ export function AbilityTooltip({
                 .some((n) => Number(n) !== 0),
           )
           .map(([label, v, field]) => (
-            <div key={label}>
+            <div key={label} data-skill-metric={abilityMetric(field)}>
               <dt>
                 <AttributeLink
                   kind="ability"
@@ -529,7 +713,11 @@ export function AbilityTooltip({
             </div>
           ))}
         {rows.map((v) => (
-          <div key={v.value_key} data-ability-value={v.value_key}>
+          <div
+            key={v.value_key}
+            data-ability-value={v.value_key}
+            data-skill-metric={abilityMetric(v.value_key)}
+          >
             <dt>
               <AttributeLink
                 kind="ability"
@@ -554,39 +742,40 @@ export function AbilityTooltip({
           </div>
         ))}
       </dl>
-      <div className="mt-5 flex flex-wrap gap-5 pt-4 text-sm">
-        {ability.cooldown != null &&
-          (Number(ability.cooldown) > 0 ||
-            upgradeProjection.applied.length > 0 ||
-            !ability.is_passive) && (
-            <span className="text-[#d4dce1]">
-              <AttributeLink
-                kind="ability"
-                owner={ability.internal_name}
-                field="AbilityCooldown"
-              >
-                <Message
-                  id="冷却 {value0} 秒"
-                  values={{
-                    value0: (
-                      <strong>
-                        {levelValues(
-                          numbers(ability.cooldown, locale),
-                          "AbilityCooldown",
-                        )}
-                      </strong>
-                    ),
-                  }}
-                />
-              </AttributeLink>
-            </span>
-          )}
+      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-4 text-[13px]">
+        {showCooldown && (
+          <span data-skill-metric="cooldown">
+            <AttributeLink
+              kind="ability"
+              owner={ability.internal_name}
+              field="AbilityCooldown"
+              detail={detail("AbilityCooldown", level, "")}
+            >
+              <Message
+                id="冷却 {value0} 秒"
+                values={{
+                  value0: (
+                    <strong>
+                      {levelValues(
+                        numbers(ability.cooldown, locale),
+                        "AbilityCooldown",
+                        undefined,
+                        true,
+                      )}
+                    </strong>
+                  ),
+                }}
+              />
+            </AttributeLink>
+          </span>
+        )}
         {ability.mana_cost != null && !ability.is_passive && (
           <span className="text-[#82bbf2]">
             <AttributeLink
               kind="ability"
               owner={ability.internal_name}
               field="AbilityManaCost"
+              detail={detail("AbilityManaCost", level, "")}
             >
               <Message
                 id="魔法消耗 {value0}"
@@ -596,6 +785,8 @@ export function AbilityTooltip({
                       {levelValues(
                         numbers(ability.mana_cost, locale),
                         "AbilityManaCost",
+                        undefined,
+                        true,
                       )}
                     </strong>
                   ),
@@ -629,22 +820,12 @@ export function AbilityTooltip({
           kind,
           locale,
         );
-        const fields: Record<string, string> = {
-          abilitycooldown: t("冷却时间"),
-          abilitymanacost: t("魔法消耗"),
-          abilitycastrange: t("施法距离"),
-          abilityduration: t("持续时间"),
-          abilitycastpoint: t("施法前摇"),
-          abilitydamage: t("伤害"),
-          abilitycharges: t("充能次数"),
-          abilitychargerestoretime: t("充能恢复时间"),
-        };
         const parameters = ability.values.flatMap((v) => {
           if (!v.modifiers?.some((m) => m.key === modifierKey)) return [];
           const key = v.value_key.toLowerCase();
           const token = tokens[`${prefix}_${key}`];
           const label =
-            valueLabel(v.value_key, token, locale, tokens) ?? fields[key];
+            valueLabel(v.value_key, token, locale, tokens) ?? valueLabels[key];
           return label ? [{ ...v, label, token }] : [];
         });
         return (
@@ -670,10 +851,14 @@ export function AbilityTooltip({
                     ]
                   }
                 >
-                  {renderGameText(text, {
-                    ...vals,
-                    ...previewValues,
-                  })}
+                  {renderGameText(
+                    text,
+                    {
+                      ...vals,
+                      ...previewValues,
+                    },
+                    kind,
+                  )}
                 </SourceText>
               ) : adjustableLevel ? (
                 <a
@@ -695,8 +880,25 @@ export function AbilityTooltip({
             </p>
             <dl className="skill-values mt-3">
               {parameters.map((v) => (
-                <div key={v.value_key} data-ability-value={v.value_key}>
-                  <dt>{v.label}</dt>
+                <div
+                  key={v.value_key}
+                  data-ability-value={v.value_key}
+                  data-skill-metric={abilityMetric(v.value_key)}
+                >
+                  <dt>
+                    {abilityMetric(v.value_key) ? (
+                      <AttributeLink
+                        kind="ability"
+                        owner={ability.internal_name}
+                        field={v.value_key}
+                        labelToken={v.token}
+                      >
+                        {v.label}
+                      </AttributeLink>
+                    ) : (
+                      v.label
+                    )}
+                  </dt>
                   <dd>
                     {levelValues(
                       tooltipValue(
@@ -706,6 +908,7 @@ export function AbilityTooltip({
                         locale,
                       ),
                       v.value_key,
+                      kind,
                     )}
                   </dd>
                 </div>

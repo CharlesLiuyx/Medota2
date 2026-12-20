@@ -38,14 +38,22 @@ const ATTRIBUTE_NAMES: Record<
 export const InfiniteHeroCatalog = memo(function InfiniteHeroCatalog({
   initialSlice,
   endpoint,
-  local = false,
-  paused = false,
+  local: fromReplica = false,
+  paused: restoring = false,
   lang,
   view = "grid",
 }: InfiniteHeroCatalogProps) {
   const t = useTranslations();
   const locale = useLocale();
   const gridChunkSize = useCatalogViewport("heroes");
+  // All rows for this exact query may already be present before the search
+  // index arrives. Only the verified replica can answer a different query.
+  const local =
+    fromReplica ||
+    (initialSlice.previousCursor === null &&
+      initialSlice.nextCursor === null &&
+      initialSlice.total === initialSlice.items.length);
+  const paused = restoring && !local;
   const project = useCallback(
     (item: HeroCardRow) =>
       heroTableEntry(
@@ -171,7 +179,7 @@ function HeroChunk({
                 value1: t("英雄"),
               })}
             >
-              {run.heroes.map((hero) => (
+              {run.heroes.map((hero, index) => (
                 <div
                   key={hero.heroId}
                   role="listitem"
@@ -182,6 +190,7 @@ function HeroChunk({
                 >
                   <HeroCard
                     hero={hero}
+                    deferPortrait={runIndex > 0 || index >= 4}
                     assetVersion={assetVersion}
                     lang={lang}
                   />

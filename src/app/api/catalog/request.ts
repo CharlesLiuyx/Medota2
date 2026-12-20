@@ -125,7 +125,8 @@ function singleTransportValue(
 export async function resolveListRouteRequest(url: URL) {
   const parsed = parseListRouteRequest(url);
   const raw = singleTransportValue(url.searchParams, "release");
-  if (raw === undefined) return parsed;
+  if (raw === undefined)
+    return { ...parsed, meta: undefined, release: undefined };
   let id: string | undefined;
   try {
     id = readReleaseParameter(raw);
@@ -149,5 +150,5 @@ export async function resolveListRouteRequest(url: URL) {
     throw new ListRequestError("URL版本与列表资料版本不一致。");
   parsed.sliceRequest.catalogDatasetVersionId = meta.datasetVersionId;
   parsed.sliceRequest.assetDatasetVersionId = meta.assetDatasetVersionId;
-  return parsed;
+  return { ...parsed, meta, release };
 }

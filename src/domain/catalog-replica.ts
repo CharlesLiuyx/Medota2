@@ -8,8 +8,14 @@ import {
   type SearchDocument,
 } from "./search/query";
 import type { VersionedListSlice } from "./infinite-list";
+import {
+  hiddenFromCurrent,
+  matchPurpose,
+  isPurposeStatus,
+} from "./ability-purpose/filter";
+import { rankStrength } from "./ability-purpose/strength";
 
-export const REPLICA_SCHEMA = 4;
+export const REPLICA_SCHEMA = 6;
 export const REPLICA_BUCKETS = 16;
 export type ReplicaEntity = "heroes" | "abilities";
 export type ReplicaLocale = "zh-CN" | "en";
@@ -115,10 +121,14 @@ export function queryReplica(
     const row = entry.row as AbilityCardRow,
       f = filters as AbilityFilters;
     return (
+      (f.status !== "current" || !hiddenFromCurrent(row.purpose)) &&
+      (!f.purpose || !!matchPurpose(row.purpose, f.purpose)) &&
       (f.status === "all" ||
-        row.catalogStatus === f.status ||
+        (isPurposeStatus(f.status)
+          ? row.purpose?.status === f.status
+          : row.catalogStatus === f.status) ||
         (f.status === "current" &&
-          f.upgrade !== "all" &&
+          (f.upgrade !== "all" || !!f.purpose || !!row.purpose) &&
           row.catalogStatus === "template" &&
           row.owners.some((owner) => owner.relationKind === "loadout"))) &&
       (!f.hero ||
@@ -135,6 +145,34 @@ export function queryReplica(
         (f.upgrade === "granted" && entry.granted))
     );
   });
+  const purpose =
+    replica.manifest.entity === "abilities"
+      ? (filters as AbilityFilters).purpose
+      : undefined;
+  if (purpose?.metric) {
+    const candidates = new Map(
+      selected.map(({ id, row }) => [id, row as AbilityCardRow]),
+    );
+    const { ranks, groupCounts } = rankStrength(
+      selected.map(
+        ({ id, row }) => [id, (row as AbilityCardRow).purpose] as const,
+      ),
+      purpose.metric,
+      purpose.level,
+    );
+    return {
+      items: [...ranks].map(([id, strengthRank]) => ({
+        ...candidates.get(id)!,
+        strengthRank,
+      })),
+      total: ranks.size,
+      groupCounts,
+      previousCursor: null,
+      nextCursor: null,
+      datasetVersionId: replica.manifest.datasetVersionId,
+      assetDatasetVersionId: replica.manifest.assetDatasetVersionId,
+    };
+  }
   if (filters.q && replica.manifest.entity === "abilities") {
     const exact = new Set(
       exactAbilityMatches(

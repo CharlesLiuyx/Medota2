@@ -41,14 +41,21 @@ export function sortCatalogRows<T>(
   value: (row: T) => CatalogSortValue,
   direction: "asc" | "desc",
   locale: Locale,
+  group?: (row: T) => string | undefined,
 ): T[] {
   const collator = new Intl.Collator(locale, {
     numeric: true,
     sensitivity: "base",
   });
-  return [...rows].sort((a, b) =>
-    compareCatalogValues(value(a), value(b), direction, collator),
-  );
+  return [...rows].sort((a, b) => {
+    const left = value(a),
+      right = value(b);
+    if (group && left !== null && right !== null) {
+      const order = collator.compare(group(a) ?? "", group(b) ?? "");
+      if (order) return direction === "asc" ? order : -order;
+    }
+    return compareCatalogValues(left, right, direction, collator);
+  });
 }
 
 const decimalFormats = new Map<number, Intl.NumberFormat>();

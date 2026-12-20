@@ -86,11 +86,22 @@ export function normalizeAbilityBuild(
     abilityLevels[rule.group] = rank;
     if (!rule.fixed) budget -= rank - rule.freeLevel;
   }
-  return { ...base, abilityLevels };
+  // A hero level change often leaves every skill rank unchanged. Preserve
+  // the selection identity so those cards do not rebuild on each input event.
+  const unchanged =
+    Object.keys(state.abilityLevels).length ===
+      Object.keys(abilityLevels).length &&
+    Object.entries(abilityLevels).every(
+      ([key, rank]) => state.abilityLevels[key] === rank,
+    );
+  return {
+    ...base,
+    abilityLevels: unchanged ? state.abilityLevels : abilityLevels,
+  };
 }
 
 export function heroAbilityLevel(
-  state: HeroAbilityBuildState,
+  state: Pick<HeroAbilityBuildState, "abilityLevels">,
   rule: HeroAbilityRule,
   rules: readonly HeroAbilityRule[],
   upgrades = { scepter: false, shard: false },

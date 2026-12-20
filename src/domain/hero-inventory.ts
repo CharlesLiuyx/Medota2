@@ -2,6 +2,8 @@ import { statusAtLevel, type StatusProvider } from "./hero-status-catalog";
 import type { HeroStatModifier } from "./hero-build";
 import type { ItemCatalogRow } from "./items";
 
+export const INVENTORY_ADAPTER_VERSION = "hero-inventory-v3";
+
 export type InventoryEffect = HeroStatModifier & {
   /** Effects in one group use their strongest value, not their sum. */
   group?: string;
@@ -47,6 +49,7 @@ export interface HeroStatusDefinition {
   cost: number;
   /** Identity in the pinned VPK localization, when Valve exposes one. */
   sourceModifier: string | null;
+  selfScepter?: boolean;
   sourceFields: string[];
   sourcePaths?: string[];
 }
@@ -408,7 +411,13 @@ export function projectInventory(
         enName: status.enName,
         upgrade: status.upgrade,
       },
-      status.effects,
+      status.selfScepter &&
+        !equipped.some(
+          (item) => item.internalName === "item_ultimate_scepter",
+        ) &&
+        !statuses.some((s) => s.upgrade === "scepter")
+        ? []
+        : status.effects,
     );
   const grouped = new Map<string, (typeof effects)[number]>();
   const modifiers: HeroStatModifier[] = [];

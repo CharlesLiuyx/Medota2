@@ -284,11 +284,53 @@ test("heroes changes: raw audit is requested only when opened and reused", async
     response.url().includes("/api/releases/change-resource"),
   );
   await summary.click();
-  expect((await response).ok()).toBe(true);
+  const directory = await response;
+  expect(directory.ok()).toBe(true);
+  expect(new URL(directory.url()).searchParams.get("record")).toBe("list");
+  const { titles, initial } = (await directory.json()) as {
+    titles: string[];
+    initial: unknown[];
+  };
+  expect(initial).toHaveLength(Math.min(20, titles.length));
   await expect(
     summary.locator("..").getByText("正在加载资料…", { exact: true }),
   ).toHaveCount(0);
   await summary.click();
   await summary.click();
   expect(requests).toBe(1);
+  const rows = summary.locator("..").locator("details");
+  if (titles.length) {
+    const first = rows.first();
+    await expect(first.locator("summary")).toHaveText(titles[0]!);
+    await first.locator("summary").click();
+    await expect(first.locator("pre")).toHaveText(
+      JSON.stringify(initial[0], null, 2),
+    );
+    await first.locator("summary").press("Enter");
+    await expect(first.locator("pre")).toHaveCount(0);
+    expect(requests).toBe(1);
+  }
+  if (titles.length > 20) {
+    await rows.nth(19).scrollIntoViewIfNeeded();
+    const next = rows.nth(20);
+    const label = next.locator("summary");
+    await expect(label).toHaveText(titles[20]!);
+    const single = page.waitForResponse((r) => {
+      const url = new URL(r.url());
+      return (
+        url.pathname === "/api/releases/change-resource" &&
+        url.searchParams.get("record") === "20"
+      );
+    });
+    await label.click();
+    const record = await single;
+    expect(record.ok()).toBe(true);
+    const expected = JSON.stringify(await record.json(), null, 2);
+    await expect(next.locator("pre")).toHaveText(expected);
+    await label.press("Enter");
+    await expect(next.locator("pre")).toHaveCount(0);
+    await label.press("Enter");
+    await expect(next.locator("pre")).toHaveText(expected);
+    expect(requests).toBe(2);
+  }
 });

@@ -56,14 +56,20 @@ async function main(): Promise<void> {
     return stdout;
   };
   let catalogId = existing?.id;
+  let importedPurposes: { ready: boolean; command: string } | undefined;
   if (!catalogId) {
     const locked = await createCatalogSourceLock(commit);
     steamHash = locked.lock.files.find((f) => f.path === "steam.inf")?.sha256;
     const imported = JSON.parse(
       await run("src/workers/import-catalog.ts", ["--lock", locked.path]),
-    ) as { catalogVersionId: string; available: boolean };
+    ) as {
+      catalogVersionId: string;
+      available: boolean;
+      abilityPurposes?: { ready: boolean; command: string };
+    };
     if (!imported.available) throw new Error("Catalog failed validation.");
     catalogId = imported.catalogVersionId;
+    importedPurposes = imported.abilityPurposes;
   }
   const portraitIndex = process.argv.indexOf("--portrait-commit");
   if (portraitIndex >= 0)
@@ -95,6 +101,15 @@ async function main(): Promise<void> {
   } catch (error) {
     failures.push(String(error));
   }
+  // Recheck even on no_change. Independent asset and map attempts finish first.
+  if (!importedPurposes)
+    await prepare("src/workers/review-ability-purposes.ts", [
+      "--candidate",
+      catalogId,
+      "--require-reviewed",
+    ]);
+  else if (!importedPurposes.ready)
+    failures.push(`技能作用尚未通过版本复核。运行 ${importedPurposes.command}`);
   if (failures.length) throw new Error(failures.join("\n"));
   await notifyCatalogEvent({
     status: existing?.items && existing.units ? "no_change" : "succeeded",

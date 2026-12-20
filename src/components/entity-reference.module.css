@@ -45,7 +45,7 @@
   width: calc(var(--inline-icon-size) * 1.385);
 }
 .inline > .hero {
-  --inline-icon-size: min(1.25em, 1lh);
+  --inline-icon-size: min(var(--inline-hero-size, 1em), 1lh);
 }
 .inline > .icon svg {
   width: 100%;
@@ -55,7 +55,7 @@
   font-size: 12px;
   line-height: 1.5;
 }
-.summary > p {
+:global(.game-hover-tooltip) > .summary > p {
   max-height: 180px;
   overflow-y: auto;
 }

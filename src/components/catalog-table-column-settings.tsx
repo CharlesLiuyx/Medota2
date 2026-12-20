@@ -1,7 +1,13 @@
 "use client";
 import { SearchInput } from "@/components/ui/search-input";
-import { matchesColumn } from "@/domain/search/catalog";
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { columnMatcher } from "@/domain/search/catalog";
+import {
+  useCallback,
+  useDeferredValue,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { RotateCcw } from "lucide-react";
 import type { AttributeOwnerKind } from "@/domain/attributes";
@@ -13,8 +19,8 @@ import { InfiniteList } from "./infinite-list";
 const listeners = new Set<() => void>();
 const memory = new Map<string, string | null>();
 const memoryOnly = new Set<string>();
-const preferenceKey = (kind: AttributeOwnerKind) =>
-  `medota2:catalog-columns:v1:${kind}`;
+const preferenceKey = (kind: AttributeOwnerKind, profile: string) =>
+  `medota2:catalog-columns:v1:${kind}${profile ? `:${profile}` : ""}`;
 const serverSnapshot = () => null;
 const subscribeToToolbar = () => () => {};
 const toolbarSnapshot = () =>
@@ -27,58 +33,73 @@ function subscribe(listener: () => void) {
     window.removeEventListener("storage", listener);
   };
 }
-export function useCatalogColumns(kind: AttributeOwnerKind) {
+export function useCatalogColumns(
+  kind: AttributeOwnerKind,
+  ranking = false,
+  profile = "",
+) {
+  const storageKey = preferenceKey(kind, profile);
   const read = useCallback(() => {
-    if (memoryOnly.has(kind)) return memory.get(kind) ?? null;
+    if (memoryOnly.has(storageKey)) return memory.get(storageKey) ?? null;
     try {
-      return localStorage.getItem(preferenceKey(kind));
+      return localStorage.getItem(storageKey);
     } catch {
-      return memory.get(kind) ?? null;
+      return memory.get(storageKey) ?? null;
     }
-  }, [kind]);
+  }, [storageKey]);
   const raw = useSyncExternalStore(subscribe, read, serverSnapshot);
+  const saveFailed = memoryOnly.has(storageKey);
   const preference = useMemo(
     () => parseCatalogTablePreferences(raw, kind),
     [raw, kind],
   );
-  const selected = preference.columns;
-  const [saveFailed, setSaveFailed] = useState(false);
-  const persist = (settings: typeof preference | null) => {
-    const value =
-      settings === null ? null : JSON.stringify({ version: 1, ...settings });
-    memory.set(kind, value);
-    try {
-      if (value === null) localStorage.removeItem(preferenceKey(kind));
-      else localStorage.setItem(preferenceKey(kind), value);
-      memoryOnly.delete(kind);
-      setSaveFailed(false);
-    } catch {
-      memoryOnly.add(kind);
-      setSaveFailed(true);
-    }
-    for (const listener of listeners) listener();
-  };
-  const save = (columns: string[] | null) => {
-    const ordered = columns === null ? null : [...new Set(columns)];
-    if (ordered && !ordered.includes("entity")) ordered.unshift("entity");
-    persist(columns === null ? null : { ...preference, columns: ordered });
-  };
-  const setDecimals = (key: string, digits: number | undefined) => {
-    const decimals = { ...preference.decimals };
-    if (digits === undefined) delete decimals[key];
-    else decimals[key] = digits;
-    persist({ ...preference, decimals });
-  };
-  return {
-    selected,
-    save,
-    saveFailed,
-    decimals: preference.decimals,
-    setDecimals,
-    frozenThrough: preference.frozenThrough,
-    setFrozenThrough: (key: string | null) =>
-      persist({ ...preference, frozenThrough: key }),
-  };
+  return useMemo(() => {
+    const persist = (settings: typeof preference | null) => {
+      const value =
+        settings === null ? null : JSON.stringify({ version: 1, ...settings });
+      memory.set(storageKey, value);
+      try {
+        if (value === null) localStorage.removeItem(storageKey);
+        else localStorage.setItem(storageKey, value);
+        memoryOnly.delete(storageKey);
+      } catch {
+        memoryOnly.add(storageKey);
+      }
+      for (const listener of listeners) listener();
+    };
+    const save = (columns: string[] | null) => {
+      const ordered = columns === null ? null : [...new Set(columns)];
+      if (ordered && !ordered.includes("entity")) ordered.unshift("entity");
+      persist(
+        columns === null
+          ? null
+          : {
+              ...preference,
+              columns: ordered,
+              ...(ranking
+                ? { strengthHidden: !columns.includes("strength") }
+                : {}),
+            },
+      );
+    };
+    const setDecimals = (key: string, digits: number | undefined) => {
+      const decimals = { ...preference.decimals };
+      if (digits === undefined) delete decimals[key];
+      else decimals[key] = digits;
+      persist({ ...preference, decimals });
+    };
+    return {
+      selected: preference.columns,
+      strengthHidden: preference.strengthHidden,
+      save,
+      saveFailed,
+      decimals: preference.decimals,
+      setDecimals,
+      frozenThrough: preference.frozenThrough,
+      setFrozenThrough: (key: string | null) =>
+        persist({ ...preference, frozenThrough: key }),
+    };
+  }, [storageKey, preference, saveFailed, ranking]);
 }
 export interface CatalogColumnOption {
   key: string;
@@ -97,6 +118,7 @@ export function CatalogTableColumnSettings({
   failed,
   retry,
   saveFailed,
+  scoped,
 }: {
   kind: AttributeOwnerKind;
   options: CatalogColumnOption[];
@@ -107,6 +129,7 @@ export function CatalogTableColumnSettings({
   failed: boolean;
   retry: () => void;
   saveFailed: boolean;
+  scoped?: boolean;
 }) {
   const t = useTranslations();
   const target = useSyncExternalStore(
@@ -117,13 +140,15 @@ export function CatalogTableColumnSettings({
   const [query, setQuery] = useState("");
   const [onlySelected, setOnlySelected] = useState(false);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const filter = useDeferredValue(query.trim());
   const matches = useMemo(() => {
+    if (!filter && !onlySelected) return options;
+    const match = columnMatcher(filter);
     return options.filter(
       (option) =>
-        (!onlySelected || selectedSet.has(option.key)) &&
-        matchesColumn(query, option),
+        (!onlySelected || selectedSet.has(option.key)) && match(option),
     );
-  }, [options, query, onlySelected, selectedSet]);
+  }, [options, filter, onlySelected, selectedSet]);
   if (!target) return null;
   return createPortal(
     <div
@@ -136,6 +161,11 @@ export function CatalogTableColumnSettings({
       >
         <div className="w-[min(380px,calc(100vw-48px))]">
           <div className="sticky top-0 z-10 bg-[#171e25] p-2">
+            {scoped && (
+              <p className="mb-2 text-[11px] text-[var(--text-secondary)]">
+                {t("当前作用的列配置单独保存")}
+              </p>
+            )}
             {kind === "hero" && (
               <div className="mb-2 flex gap-3 text-[#e4c584]">
                 {(
@@ -211,7 +241,7 @@ export function CatalogTableColumnSettings({
               kind: "local",
               items: matches,
               chunkSize: 40,
-              identity: `${kind}:${query}:${onlySelected}:${matches.length}`,
+              identity: `${kind}:${filter}:${onlySelected}:${matches.length}`,
             }}
             getKey={optionKey}
             ariaLabel={t("可选列")}

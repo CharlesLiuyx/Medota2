@@ -1,11 +1,18 @@
 import {
   attributeSlice,
+  initialAttributeDefinitions,
+  type AttributeQuery,
   parseAttributeQuery,
 } from "@/server/services/attribute-catalog";
 import { getTranslations } from "@/i18n/server";
+import { headers } from "next/headers";
 import { resolvePageRelease } from "@/server/services/releases";
 import { MissingReleaseCoverage } from "@/components/release-navigation";
-import { getAttributeOverview } from "@/server/repositories/attributes";
+import { loadAttributeSnapshot } from "./load-snapshot";
+import {
+  getCatalogMeta,
+  type ActiveDatasetMeta,
+} from "@/server/repositories/heroes";
 import { AttributeCatalog } from "@/components/attribute-catalog";
 import { PageInfoTooltip } from "@/components/ui/page-info-tooltip";
 export const dynamic = "force-dynamic";
@@ -23,10 +30,22 @@ export default async function AttributesPage({
   const selected = await resolvePageRelease("/attributes", query);
   if (selected && !selected.catalogId)
     return <MissingReleaseCoverage kind={t("属性")} />;
-  const { meta, snapshot } = await getAttributeOverview(
-    selected?.catalogId ?? undefined,
+  const meta = await getCatalogMeta(selected?.catalogId ?? undefined);
+  if (!meta) return <MissingReleaseCoverage kind={t("属性")} />;
+  const filters = parseAttributeQuery(
+    new URLSearchParams(
+      Object.entries(query).flatMap(([k, v]) =>
+        v === undefined ? [] : (Array.isArray(v) ? v : [v]).map((s) => [k, s]),
+      ),
+    ),
   );
-  if (!meta || !snapshot) return <MissingReleaseCoverage kind={t("属性")} />;
+  // The default page already knows the actual first definitions. Let the
+  // browser cancel an unstarted index build if the user immediately leaves.
+  const deferReferences =
+    !filters.q &&
+    filters.scope === "common" &&
+    !filters.namesOnly &&
+    (await headers()).get("sec-fetch-dest") === "empty";
   return (
     <main className="mx-auto min-h-[70vh] max-w-[var(--content-max)] px-4 py-4 sm:px-6">
       <AttributeCatalog
@@ -43,31 +62,27 @@ export default async function AttributesPage({
             </PageInfoTooltip>
           </div>
         }
-        notice={
-          snapshot.missing.length > 0 && (
-            <p role="status">
-              {t("部分关联来源缺失：{value0}", {
-                value0: snapshot.missing.map((s) => t(s)).join("、"),
-              })}
-            </p>
-          )
-        }
-        initialSlice={attributeSlice(
-          snapshot.summaries,
+        initialSlice={initialAttributeDefinitions(
+          meta.sourceCommit,
           meta.datasetVersionId,
-          parseAttributeQuery(
-            new URLSearchParams(
-              Object.entries(query).flatMap(([k, v]) =>
-                v === undefined
-                  ? []
-                  : (Array.isArray(v) ? v : [v]).map((s) => [k, s]),
-              ),
-            ),
-          ),
+          filters,
         )}
-        totalAttributes={snapshot.summaries.length}
+        deferReferences={deferReferences}
+        request={deferReferences ? undefined : loadReferences(meta, filters)}
         version={meta.datasetVersionId}
       />
     </main>
   );
+}
+
+async function loadReferences(
+  meta: ActiveDatasetMeta,
+  filters: AttributeQuery,
+) {
+  const snapshot = await loadAttributeSnapshot(meta);
+  return {
+    missing: snapshot.missing,
+    totalAttributes: snapshot.summaries.length,
+    slice: attributeSlice(snapshot.summaries, meta.datasetVersionId, filters),
+  };
 }

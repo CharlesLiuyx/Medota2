@@ -5,7 +5,15 @@ import { promisify } from "node:util";
 import { loadLocalEnv } from "@/config/env";
 import { parseKeyValues } from "@/importers/keyvalues/parser";
 const exec = promisify(execFile);
-const versions = new Map<string, string>();
+// Pages and route handlers have separate module graphs. Both can reuse a
+// successful lookup of the exact same roots, Git commit and steam.inf digest.
+const runtime = globalThis as typeof globalThis & {
+  medota2GameplayVersions?: Map<string, string>;
+};
+const versions =
+  process.env.NODE_ENV === "production"
+    ? (runtime.medota2GameplayVersions ??= new Map<string, string>())
+    : new Map<string, string>();
 export async function readPinnedGameplayVersion(
   commit: string,
   steamSha256: string,

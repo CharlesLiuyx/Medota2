@@ -3,7 +3,8 @@ import { useLocale } from "@/i18n/provider";
 import { diagnosticText } from "@/i18n/diagnostics";
 import { useTranslations } from "@/i18n/provider";
 
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
+import { StrengthContext } from "./ability-purpose-filters";
 import type { VersionedListSlice } from "@/domain/infinite-list";
 import type { HeroCardRow } from "@/server/repositories/heroes";
 import type { AbilityCardRow } from "@/server/repositories/abilities";
@@ -18,13 +19,14 @@ import {
   type AbilityFilters,
 } from "@/server/services/ability-filters";
 import { CatalogViewSwitch, useCatalogView } from "./catalog-view-switch";
-import { CatalogHeader } from "./catalog-header";
+import { CatalogHeader, CatalogCount } from "./catalog-header";
 import { HeroFilterForm } from "./hero-filter-form";
 import { AbilityFilterForm } from "./ability-filter-form";
 import { InfiniteHeroCatalog } from "./infinite-hero-catalog";
 import { InfiniteAbilityCatalog } from "./infinite-ability-catalog";
+import type { AbilityTableMode } from "./entity-catalog-table";
 import { ValidationErrorList } from "./validation-error-list";
-import { useLiveCatalog } from "./use-live-catalog";
+import { useLiveCatalog, readFilterParams } from "./use-live-catalog";
 export function LiveHeroCatalog({
   initialSlice,
   initialFilters,
@@ -105,6 +107,9 @@ export function LiveHeroCatalog({
   );
 }
 export function LiveAbilityCatalog({
+  version,
+  tableMode,
+  facets,
   initialSlice,
   initialFilters,
   initialErrors,
@@ -113,6 +118,9 @@ export function LiveAbilityCatalog({
   header,
 }: {
   initialSlice: VersionedListSlice<AbilityCardRow>;
+  version: string;
+  tableMode: AbilityTableMode;
+  facets: Record<string, string>;
   initialFilters: AbilityFilters;
   initialErrors: string[];
   total: number;
@@ -135,13 +143,25 @@ export function LiveAbilityCatalog({
     parse: parseAbilityFilters,
     canonical: canonicalAbilityQuery,
   });
+  const purposeFilter = useMemo(
+    () =>
+      parseAbilityFilters(
+        readFilterParams(new URLSearchParams(live.result.query)),
+      ).filters.purpose,
+    [live.result.query],
+  );
   return (
     <>
       {live.validationErrors.length > 0 && (
         <ValidationErrorList errors={live.validationErrors} surface />
       )}
-      <CatalogHeader header={header} viewSwitch={<CatalogViewSwitch />}>
+      <CatalogHeader
+        header={header}
+        viewSwitch={<CatalogViewSwitch />}
+        inlineForm
+      >
         <AbilityFilterForm
+          facets={facets}
           status={
             <CatalogStatus
               count={live.result.slice.total ?? 0}
@@ -171,8 +191,23 @@ export function LiveAbilityCatalog({
             : "loading"
         }
       >
+        {tableMode === "raw" && (
+          <p className="mb-3 text-xs text-[var(--status-warning)]">
+            {t("本版作用标注尚未核定，可继续浏览原始技能。")}
+          </p>
+        )}
+        {purposeFilter?.metric && (
+          <StrengthContext
+            version={version}
+            filter={purposeFilter}
+            counts={live.result.slice.groupCounts}
+          />
+        )}
         <InfiniteAbilityCatalog
+          tableMode={tableMode}
+          purposeFilter={purposeFilter}
           view={view}
+          preferReplica={live.preferReplica}
           initialSlice={live.result.slice}
           endpoint={live.endpoint}
           local={live.result.local}
@@ -206,11 +241,17 @@ function CatalogStatus({
         role="status"
         aria-live="polite"
         aria-atomic="true"
-        className="whitespace-nowrap"
+        className="relative whitespace-nowrap"
       >
-        <span className="font-data text-[var(--text-primary)]">{count}</span> /{" "}
-        {total} {t(unit)}
-        {busy && <span className="ml-2">{t("筛选中…")}</span>}
+        <span className={busy ? "invisible" : undefined} aria-hidden={busy}>
+          <span className="font-data text-[var(--text-primary)]">
+            <CatalogCount count={count} total={total} />
+          </span>{" "}
+          / {total} {t(unit)}
+        </span>
+        {busy && (
+          <span className="absolute inset-0 text-center">{t("筛选中…")}</span>
+        )}
       </p>
       {error ? (
         <p role="alert">

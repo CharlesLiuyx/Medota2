@@ -44,6 +44,7 @@ import {
   Swords,
   Target,
   Timer,
+  TimerReset,
   TrendingUp,
   Users,
   WandSparkles,
@@ -75,7 +76,7 @@ const icons: Record<string, LucideIcon> = {
   "turn-rate": RotateCw,
   "day-vision": Sun,
   "night-vision": Moon,
-  cooldown: Clock,
+  cooldown: TimerReset,
   "mana-cost": Droplet,
   "cast-range": Radar,
   "cast-point": WandSparkles,
@@ -99,7 +100,7 @@ const icons: Record<string, LucideIcon> = {
   charges: Layers,
   "charge-restore-time": Timer,
   duration: Hourglass,
-  damage: Flame,
+  damage: Swords,
   "mana-cost-reduction": Droplet,
   "aoe-bonus": Expand,
   "healing-amplification": HeartPulse,
@@ -120,7 +121,44 @@ const icons: Record<string, LucideIcon> = {
   "armor-type": Shield,
 };
 
+// Presentation only. These groups do not determine which modifiers apply.
+export function abilityMetric(field: string) {
+  const key = field.toLowerCase().replace(/_tooltip$/u, "");
+  if (key === "abilitycooldown" || /(?:^|_)cooldown(?:_time)?$/u.test(key))
+    return "cooldown";
+
+  // Cast/attack range and vision do not describe the affected area.
+  if (/(?:^|_)(?:vision|hull|render|tree_destroy)_radius$/u.test(key)) return;
+  if (
+    key === "range" ||
+    /(?:^|_)(?:aoe|area|area_of_effect|radius(?:_base)?)$/u.test(key) ||
+    /(?:^|_)(?:damage|effect|stun|aura|blast|aftershock|tentacle)_range$/u.test(
+      key,
+    )
+  )
+    return "area";
+
+  if (
+    /(?:^|_)(?:incoming|outgoing|reduce|block|absorb|reflect_pct|does)_damage$/u.test(
+      key,
+    )
+  )
+    return;
+  if (
+    key === "abilitydamage" ||
+    /(?:^|_)(?:dps|damage|splash_pct|cleave_pct|crit_bonus)$/u.test(key) ||
+    /(?:^|_)damage_(?:per_(?:second|sec|tick|hit|stack|mana_pct)|min|max|hero|creep|pct|additional_percent_health|flat|initial|buildings|for_range)$/u.test(
+      key,
+    )
+  )
+    return "damage";
+}
+
 export function attributeIcon(id: string): LucideIcon {
+  if (id.startsWith("ability~")) {
+    const metric = abilityMetric(id.split("~")[2] ?? "");
+    if (metric) return metric === "area" ? Target : icons[metric];
+  }
   return icons[id] ?? SlidersHorizontal;
 }
 
@@ -132,6 +170,8 @@ const calculatedIds: Record<string, string> = {
   maxHealthRegen: "health-regen",
   spellAmplification: "spell-amplification",
   castRangeBonus: "cast-range",
+  castRangePercent: "cast-range",
+  spellAreaBonus: "aoe-bonus",
   spellArea: "aoe-bonus",
   goldPerMinute: "gold-bounty",
   onHitMagicDamage: "damage",

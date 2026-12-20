@@ -1,3 +1,4 @@
+import { DamageType } from "./damage-type";
 import {
   attributeTextParts,
   type AttributeTextAttribute,
@@ -23,7 +24,9 @@ export function AttributeText({
         data-attribute-enum-value={part.enumValue}
         className="text-[#c4a16a] underline decoration-[#c4a16a]/60 underline-offset-4 hover:text-[#e4c48e] focus-visible:bg-white/5"
       >
-        {part.text}
+        <DamageType code={part.enumValue} inline>
+          {part.text}
+        </DamageType>
       </Link>
     ) : (
       part.text

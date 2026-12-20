@@ -1,3 +1,6 @@
+import { Suspense } from "react";
+import { runPageComparison } from "@/server/services/change-priority";
+import type { ReleaseOption } from "@/domain/releases";
 import { releaseLabel } from "@/presentation/releases";
 import { diagnosticText } from "@/i18n/diagnostics";
 import { LocalizedText } from "@/i18n/provider";
@@ -7,7 +10,10 @@ import { getRequestLocale } from "@/i18n/server";
 
 import { canonicalReleaseId } from "@/domain/releases";
 import { ChangesAudit } from "@/components/changes-audit";
-import { ChangesResults } from "@/components/changes-results";
+import {
+  ChangesResults,
+  ComparisonContent,
+} from "@/components/changes-results";
 import { prepareChangeResources } from "@/server/services/change-resources";
 import { ChangesFilters } from "@/components/changes-filters";
 import { PageInfoTooltip } from "@/components/ui/page-info-tooltip";
@@ -19,9 +25,9 @@ import {
   resolvePageRelease,
 } from "@/server/services/releases";
 import { getEntityVersionDiff } from "@/server/services/entity-version-diff";
-import { getReleaseChangesView } from "@/server/services/release-changes";
+import { readChangeLabels } from "@/server/services/release-changes";
 import { isEnvironmentConnectionError } from "@/server/environment/policy";
-import { DataUnavailable } from "@/components/data-unavailable";
+import { DataUnavailable, RetryData } from "@/components/data-unavailable";
 import type { SearchParams } from "@/server/services/hero-filters";
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations();
@@ -95,16 +101,15 @@ async function renderChangesPage(searchParams: Promise<SearchParams>) {
   )
     notFound();
   if (category !== "all" && !Object.hasOwn(categories, category)) notFound();
-  const diff = await getEntityVersionDiff(from.id, selected.id);
-  const view = await getReleaseChangesView(
-    from,
-    selected,
-    diff.changes,
-    locale,
+  const loading = (
+    <p
+      className="mt-3 text-xs text-[var(--text-secondary)]"
+      role="status"
+      aria-busy="true"
+    >
+      {t("正在读取记录…")}
+    </p>
   );
-  const resources = prepareChangeResources(diff, view, locale);
-  const beforeLabel = from.patch ?? t("起始版本"),
-    afterLabel = selected.patch ?? t("所选版本");
   return (
     <main className="mx-auto max-w-[var(--content-max)] px-4 py-5 sm:px-6">
       <ChangesFilters
@@ -152,6 +157,37 @@ async function renderChangesPage(searchParams: Promise<SearchParams>) {
             })),
         ]}
       />
+      <Suspense key={`${from.id}:${selected.id}:${locale}`} fallback={loading}>
+        <ComparisonContent
+          request={runPageComparison(() => loadComparison(from, selected))}
+          fallback={loading}
+        />
+      </Suspense>
+    </main>
+  );
+}
+
+// Keep the actual comparison controls usable while a cold pair is built.
+// The keyed boundary never labels the previous results as a new version.
+async function loadComparison(from: ReleaseOption, selected: ReleaseOption) {
+  const t = await getTranslations();
+  const locale = await getRequestLocale();
+  try {
+    const [diff] = await Promise.all([
+      getEntityVersionDiff(from.id, selected.id),
+      readChangeLabels(from, locale),
+      readChangeLabels(selected, locale),
+    ]);
+    const resources = await prepareChangeResources(
+      diff,
+      from,
+      selected,
+      locale,
+    );
+    const view = resources.bundle;
+    const beforeLabel = from.patch ?? t("起始版本"),
+      afterLabel = selected.patch ?? t("所选版本");
+    return (
       <ChangesResults
         groups={resources.groups}
         references={view.references}
@@ -210,6 +246,10 @@ async function renderChangesPage(searchParams: Promise<SearchParams>) {
           </PageInfoTooltip>
         }
       />
-    </main>
-  );
+    );
+  } catch (error) {
+    if (!isEnvironmentConnectionError(error)) throw error;
+    console.warn("[changes] data unavailable", error.connectionFailure);
+    return <RetryData />;
+  }
 }

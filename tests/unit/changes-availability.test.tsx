@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import ChangesPage from "@/app/changes/page";
 import { EnvironmentContractError } from "@/server/environment/policy";
@@ -7,6 +7,8 @@ import { EnvironmentContractError } from "@/server/environment/policy";
 const mocks = vi.hoisted(() => ({
   resolve: vi.fn(),
   diff: vi.fn(),
+  labels: vi.fn(),
+  inputs: vi.fn(),
   refresh: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
@@ -29,14 +31,15 @@ vi.mock("@/server/services/entity-version-diff", () => ({
   getEntityVersionDiff: mocks.diff,
 }));
 vi.mock("@/server/services/release-changes", () => ({
-  getReleaseChangesView: vi.fn(),
+  readChangeInputs: mocks.inputs,
+  readChangeLabels: mocks.labels,
 }));
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
 
-it.each(["resolve", "diff"])(
+it.each(["resolve", "diff", "labels", "inputs"] as const)(
   "keeps a retryable page when %s loses its connection, including across HMR",
   async (stage) => {
     // An older module's pool produces an Error with the same public contract,
@@ -48,10 +51,22 @@ it.each(["resolve", "diff"])(
     });
     vi.spyOn(console, "warn").mockImplementation(() => {});
     mocks.resolve.mockResolvedValue({ id: "c:b" });
-    mocks[stage as "resolve" | "diff"].mockRejectedValue(oldModuleError);
-    const view = render(
-      await ChangesPage({ searchParams: Promise.resolve({ release: "c:b" }) }),
-    );
+    mocks.diff.mockResolvedValue({ changes: [] });
+    mocks[stage].mockRejectedValue(oldModuleError);
+    const view = render(<></>);
+    await act(async () => {
+      view.rerender(
+        await ChangesPage({
+          searchParams: Promise.resolve({ release: "c:b" }),
+        }),
+      );
+    });
+    expect(view.getAllByRole("main")).toHaveLength(1);
+    if (stage !== "resolve") {
+      expect(view.getByRole("searchbox").hasAttribute("disabled")).toBe(false);
+      expect(mocks.labels).toHaveBeenCalledTimes(2);
+      expect(mocks.diff).toHaveBeenCalledOnce();
+    }
     expect(view.getByRole("status").textContent).toContain("暂时无法加载");
     fireEvent.click(view.getByRole("button", { name: "重试" }));
     expect(mocks.refresh).toHaveBeenCalledOnce();

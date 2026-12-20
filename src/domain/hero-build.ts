@@ -31,6 +31,8 @@ export type FlatHeroStat =
   | "goldPerMinute"
   | "healingAmplification"
   | "outgoingDamage"
+  | "castRangePercent"
+  | "spellAreaBonus"
   | "spellArea";
 export type HeroStatModifier =
   | { kind: "flat"; stat: FlatHeroStat; amount: number }
@@ -96,7 +98,13 @@ export function normalizeHeroBuild(
     counts.set(talent.level, count + 1);
     return true;
   });
-  return { level, selectedTalents };
+  return {
+    level,
+    selectedTalents:
+      selectedTalents.length === state.selectedTalents.length
+        ? state.selectedTalents
+        : selectedTalents,
+  };
 }
 
 export function updateHeroBuild(

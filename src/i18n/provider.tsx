@@ -1,13 +1,14 @@
 "use client";
+import { LocalePreview } from "./locale-preview";
 import { gameLocale, localeDefinitions, LOCALES } from "./config";
 import {
   createContext,
   useContext,
   useEffect,
-  useTransition,
+  useRef,
   type ReactNode,
 } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { CompactSelect } from "@/components/ui/compact-select";
 import {
   DEFAULT_LOCALE,
@@ -26,14 +27,20 @@ export function LocaleProvider({
   initialLocale: Locale;
   children: ReactNode;
 }) {
+  const preview = useRef<Locale | null>(null);
   const params = useSearchParams();
   const locale = resolveLocale(params.get("lang"), initialLocale);
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = localeDefinitions[locale].direction;
+    if (preview.current === locale) return;
     document.cookie = `${LOCALE_COOKIE}=${locale}; Path=/; Max-Age=31536000; SameSite=Lax`;
   }, [locale]);
-  return <LocaleContext value={locale}>{children}</LocaleContext>;
+  return (
+    <LocalePreview value={preview}>
+      <LocaleContext value={locale}>{children}</LocaleContext>
+    </LocalePreview>
+  );
 }
 export function useLocale() {
   return useContext(LocaleContext);
@@ -49,32 +56,24 @@ export function LocalizedText({ children }: { children: string }) {
   const t = useTranslations();
   return t(children);
 }
-export function LanguageSwitcher() {
-  const locale = useLocale(),
-    t = useTranslations();
-  const router = useRouter(),
-    pathname = usePathname(),
-    params = useSearchParams();
-  const [pending, startTransition] = useTransition();
+export function LanguageSwitcher({
+  value,
+  pending,
+  onChange,
+}: {
+  value: Locale;
+  pending: boolean;
+  onChange: (locale: Locale) => void;
+}) {
+  const t = useTranslations();
   return (
     <div className="shrink-0" aria-busy={pending}>
       <CompactSelect
         label={t("语言")}
         hideLabel
         className="language-select"
-        value={locale}
-        disabled={pending}
-        onValueChange={(value) => {
-          const next = resolveLocale(value);
-          const query = new URLSearchParams(params.toString());
-          query.set("lang", next);
-          document.cookie = `${LOCALE_COOKIE}=${next}; Path=/; Max-Age=31536000; SameSite=Lax`;
-          startTransition(() =>
-            router.push(`${pathname}?${query}${window.location.hash}`, {
-              scroll: false,
-            }),
-          );
-        }}
+        value={value}
+        onValueChange={(value) => onChange(resolveLocale(value))}
       >
         {LOCALES.map((code) => (
           <option key={code} value={code}>

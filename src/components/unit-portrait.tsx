@@ -1,13 +1,8 @@
 "use client";
 import { useTranslations } from "@/i18n/provider";
-import Image from "next/image";
-import {
-  isViewportAssetReady,
-  rememberViewportAsset,
-} from "@/browser/viewport-assets";
+import { CatalogImage } from "./catalog-image";
 import { ImageOff } from "lucide-react";
 import { useState } from "react";
-import valveAssetImageLoader from "./valve-asset-image-loader";
 export interface UnitPortraitRef {
   version: string;
   resolution: "portrait" | "shared_portrait" | "related_icon" | "unavailable";
@@ -47,17 +42,11 @@ export function UnitPortrait({
       title={label}
     >
       {available ? (
-        <Image
-          loader={valveAssetImageLoader}
+        <CatalogImage
+          large={large}
           src={src}
           alt={`${name} · ${label}`}
-          fill
           sizes={sizes}
-          loading={large || isViewportAssetReady(src, sizes) ? "eager" : "lazy"}
-          decoding="sync"
-          onLoad={(event) =>
-            rememberViewportAsset({ src, sizes }, event.currentTarget)
-          }
           className={
             portrait.relation === "unit_minimap"
               ? "object-contain"

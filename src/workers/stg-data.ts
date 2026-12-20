@@ -7,6 +7,7 @@ const tasks = {
   items: () => import("./import-item-assets"),
   assets: () => import("./import-assets"),
   diff: () => import("./diff-catalog"),
+  purposes: () => import("./review-ability-purposes"),
   audit: () => import("./audit-assets"),
 };
 const task = process.argv[2] as keyof typeof tasks;
@@ -15,7 +16,7 @@ Object.assign(process.env, stgEnvironment(getStgDataSource()), {
   MEDOTA2_PROCESS_ROLE:
     task === "refresh"
       ? "control"
-      : task === "audit" || task === "diff"
+      : task === "audit" || task === "diff" || task === "purposes"
         ? "web"
         : "worker",
 });

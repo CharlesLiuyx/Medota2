@@ -36,12 +36,14 @@ export function adaptItems(
   ) =>
     value ? gameText(value.replace(/<\/h[1-6]>/giu, "\n"), values, locale) : "";
   const noteKeys = new Map<string, Set<number>>();
-  for (const key of new Set([...Object.keys(zh), ...Object.keys(en)])) {
-    const note = /^(dota_tooltip_ability_item_\w+)_note(\d+)$/u.exec(key);
-    if (!note) continue;
-    const indices = noteKeys.get(note[1]) ?? new Set<number>();
-    indices.add(Number(note[2]));
-    noteKeys.set(note[1], indices);
+  for (const tokens of [zh, en]) {
+    for (const key of Object.keys(tokens)) {
+      const note = /^(dota_tooltip_ability_item_\w+)_note(\d+)$/u.exec(key);
+      if (!note) continue;
+      const indices = noteKeys.get(note[1]) ?? new Set<number>();
+      indices.add(Number(note[2]));
+      noteKeys.set(note[1], indices);
+    }
   }
   type Text = { zh: string; en: string };
   const details = new Map<string, { notes: Text[]; lore: Text }>();

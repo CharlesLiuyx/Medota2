@@ -1,12 +1,15 @@
 import { parseKeyValues } from "@/importers/keyvalues/parser";
-import { ResourceCache } from "@/lib/resource-cache";
+import {
+  itemSnapshots as cache,
+  cachedUnitTokens,
+  dictionaryPaths,
+  snapshotReader,
+} from "./source-cache";
 import { pinnedVpkRoots } from "./source-roots";
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { promisify } from "node:util";
+import { setImmediate as yieldToRequests } from "node:timers/promises";
 import { loadLocalEnv } from "@/config/env";
 import { adaptItems, ITEM_ADAPTER_VERSION } from "./item-adapter";
-import { unitTokens } from "./unit-adapter";
 import { itemParameterProvenance } from "@/domain/item-parameter-labels";
 import {
   availableItemExtras,
@@ -20,22 +23,8 @@ export interface ItemSnapshotMeta {
   sourceRepository: string;
   clientVersion: string;
 }
-const exec = promisify(execFile);
-const cache = new ResourceCache<
-  | (ReturnType<typeof adaptItems> & {
-      provenance: object;
-      itemIds: Map<string, number>;
-      popularRaw: ReturnType<typeof parseKeyValues> | null;
-      neutralRaw: ReturnType<typeof parseKeyValues> | null;
-    })
-  | null
->({ entries: 2, bytes: 48 * 1024 * 1024 });
-const paths = [
-  "scripts/npc/items.txt",
-  "resource/localization/abilities_schinese.txt",
-  "resource/localization/abilities_english.txt",
-  ...itemExtras,
-];
+const required = ["scripts/npc/items.txt", ...dictionaryPaths];
+const paths = [...required, ...itemExtras];
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 export async function readPinnedItemSnapshot(
   meta: ItemSnapshotMeta,
@@ -56,34 +45,33 @@ export async function readPinnedItemSnapshot(
     for (const root of roots) {
       let files: string[];
       try {
-        const read = async (path: string) =>
-          (
-            await exec(
-              "git",
-              ["-C", root, "show", `${meta.sourceCommit}:${path}`],
-              { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 5000 },
-            )
-          ).stdout;
-        if (sha(await read("steam.inf")) !== record.raw_sha256) continue;
-        const available = new Set<string>(
-          await availableItemExtras(root, meta.sourceCommit),
-        );
-        files = await Promise.all(
-          paths.map((path, i) =>
-            i < 3 || available.has(path) ? read(path) : "",
+        // Only list names while validating steam.inf. Never read definitions
+        // or reuse dictionaries before this root passes the identity check.
+        const [read, available] = await Promise.all([
+          snapshotReader(root, meta.sourceCommit, record.raw_sha256),
+          availableItemExtras(root, meta.sourceCommit),
+        ]);
+        if (!read) continue;
+        // A present but unreadable optional file rejects this source.
+        files = await Promise.all([
+          ...required.map(read),
+          ...itemExtras.map((path) =>
+            available.includes(path) ? read(path) : "",
           ),
-        );
+        ]);
       } catch {
         continue;
       }
       // Validation failures propagate: never silently accept a malformed snapshot.
+      // Let queued page assets and navigation requests run between the two
+      // dictionaries and the item projection on a cold read.
+      await yieldToRequests();
       const names = itemNames(meta.sourceCommit);
-      const adapted = adaptItems(
-        files[0],
-        names.apply(unitTokens(files[1]), "zh-CN"),
-        names.apply(unitTokens(files[2]), "en"),
-        meta.sourceCommit,
-      );
+      const chinese = names.apply(cachedUnitTokens(files[1]), "zh-CN");
+      await yieldToRequests();
+      const english = names.apply(cachedUnitTokens(files[2]), "en");
+      await yieldToRequests();
+      const adapted = adaptItems(files[0], chinese, english, meta.sourceCommit);
       const snapshot = {
         ...adapted,
         itemIds: itemIdentifiers(files[4]),

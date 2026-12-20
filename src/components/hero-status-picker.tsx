@@ -1,4 +1,5 @@
 "use client";
+import { InlineAbilityName } from "./inline-ability-name";
 import { useMemo, useRef, useState } from "react";
 import { Plus, Search, ShieldPlus } from "lucide-react";
 import { useLocale, useTranslations } from "@/i18n/provider";
@@ -60,6 +61,7 @@ export function HeroStatusDetails({
 }) {
   const en = useLocale() === "en",
     t = useTranslations();
+  const abilityVersion = useHeroBuild()?.abilityImageVersion ?? null;
   const effective = statusAtLevel(status, level);
   return (
     <div className="space-y-2 text-xs">
@@ -72,7 +74,12 @@ export function HeroStatusDetails({
             <>
               <span>›</span>
               <Link href={`/abilities/${status.sourceAbility.id}`}>
-                {en ? status.sourceAbility.enName : status.sourceAbility.name}
+                <InlineAbilityName
+                  internalName={status.sourceAbility.id}
+                  assetVersion={abilityVersion}
+                >
+                  {en ? status.sourceAbility.enName : status.sourceAbility.name}
+                </InlineAbilityName>
               </Link>
             </>
           )}
@@ -417,9 +424,19 @@ export function HeroStatusPicker() {
                               {en
                                 ? status.provider?.enName
                                 : status.provider?.name}
-                              {status.sourceAbility
-                                ? ` · ${en ? status.sourceAbility.enName : status.sourceAbility.name}`
-                                : ""}
+                              {status.sourceAbility && (
+                                <>
+                                  {" · "}
+                                  <InlineAbilityName
+                                    internalName={status.sourceAbility.id}
+                                    assetVersion={abilityImageVersion}
+                                  >
+                                    {en
+                                      ? status.sourceAbility.enName
+                                      : status.sourceAbility.name}
+                                  </InlineAbilityName>
+                                </>
+                              )}
                             </span>
                           </span>
                         </HoverTooltip>

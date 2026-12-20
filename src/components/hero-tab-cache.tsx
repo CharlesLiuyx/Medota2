@@ -11,7 +11,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useLocale } from "@/i18n/provider";
 import { gameLocale } from "@/i18n/config";
 import { withLocale } from "@/i18n/locale";
@@ -21,10 +21,12 @@ import { peekBrowserReplica } from "@/browser/catalog-replica";
 import { queryReplica } from "@/domain/catalog-replica";
 import { CATALOG_PRESENTATION_KEYS } from "@/presentation/catalog-view";
 import {
+  canonicalHeroQuery,
   parseHeroFilters,
   type SearchParams,
 } from "@/server/services/hero-filters";
 import { useRelease } from "./release-navigation";
+import Link from "./version-link";
 import { LiveHeroCatalog } from "./live-catalog";
 
 type HeroPageProps = ComponentProps<typeof LiveHeroCatalog>;
@@ -121,7 +123,6 @@ function HeroTabSession({
           datasetVersionId: saved.props.initialSlice.datasetVersionId,
           assetDatasetVersionId: saved.props.initialSlice.assetDatasetVersionId,
         });
-        if (!replica) return null;
         const params: SearchParams = {};
         for (const [key, value] of url.searchParams) {
           if (
@@ -138,6 +139,14 @@ function HeroTabSession({
         params.lang = gameLocale(locale);
         const parsed = parseHeroFilters(params);
         if (parsed.errors.length) return null;
+        // A quick first click can beat the full browser replica. We already
+        // hold the admitted server slice for this exact list. A different
+        // query must still use the replica or return to the server.
+        if (!replica)
+          return canonicalHeroQuery(parsed.filters) ===
+            canonicalHeroQuery(saved.props.initialFilters)
+            ? saved.props
+            : null;
         return {
           ...saved.props,
           initialFilters: parsed.filters,
@@ -211,11 +220,10 @@ function HeroTabSession({
   useEffect(() => {
     const pop = () => {
       if (window.location.pathname !== "/heroes") {
+        // Only the catalog entry was added with the native History API.
+        // Next owns the destination tree and restores it on popstate. A
+        // document reload here would also discard the forward entry's data.
         setActive(null);
-        // A cached entry was created with native history on a different server
-        // tree. Re-enter the history destination through its own document when
-        // leaving that entry, rather than showing whichever tree Next retained.
-        if (active) window.location.replace(window.location.href);
         return;
       }
       const props = restore(new URL(window.location.href));
@@ -226,7 +234,7 @@ function HeroTabSession({
     };
     window.addEventListener("popstate", pop);
     return () => window.removeEventListener("popstate", pop);
-  }, [restore, pageEntry, active]);
+  }, [restore, pageEntry]);
   return (
     <HeroTabContext
       value={{
@@ -240,8 +248,19 @@ function HeroTabSession({
   );
 }
 
-export function useHeroTabNavigation() {
-  return useContext(HeroTabContext)?.navigate;
+export function TabLink(
+  props: Omit<ComponentProps<typeof Link>, "onNavigate">,
+) {
+  const navigateHero = useContext(HeroTabContext)?.navigate;
+  return (
+    <Link
+      {...props}
+      onNavigate={(event) => {
+        if (props.href === "/heroes" && navigateHero?.())
+          event.preventDefault();
+      }}
+    />
+  );
 }
 
 export function HeroTabOutlet({ children }: { children: ReactNode }) {
@@ -288,6 +307,7 @@ function HeroPage({
   cached = false,
   ...props
 }: HeroPageProps & { cached?: boolean }) {
+  const router = useRouter();
   return (
     <main
       className="mx-auto max-w-[var(--content-max)] px-4 py-4 sm:px-6"
@@ -319,11 +339,10 @@ function HeroPage({
                 !url.pathname.startsWith("/heroes/")
               )
                 return;
-              // This local projection still sits on the previous server route tree.
-              // Leave through a document navigation so the detail receives its own
-              // server tree, instead of transitioning on the previous route tree.
+              // Dispatch from the persistent catalog outlet. Its child Link
+              // can disappear while the previous route tree is being replaced.
               event.preventDefault();
-              window.location.assign(url.href);
+              router.push(url.pathname + url.search + url.hash);
             }
           : undefined
       }

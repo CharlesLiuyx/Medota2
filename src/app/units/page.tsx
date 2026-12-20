@@ -6,7 +6,7 @@ import { MissingReleaseCoverage } from "@/components/release-navigation";
 import type { Metadata } from "next";
 import { unitCatalogRows } from "@/server/services/catalog-projections";
 import { UnitCatalog } from "@/components/unit-catalog";
-import { getUnitOverview, getUnitPortraits } from "@/server/repositories/units";
+import { getUnitOverview } from "@/server/repositories/units";
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations();
   return { title: t("单位") };
@@ -21,10 +21,9 @@ export default async function UnitsPage({
   const selected = await resolvePageRelease("/units", await searchParams);
   if (selected && !selected.catalogId)
     return <MissingReleaseCoverage kind={t("单位")} />;
-  const { meta, snapshot } = await getUnitOverview(
+  const { snapshot, portraits } = await getUnitOverview(
     selected?.catalogId ?? undefined,
   );
-  const portraits = meta ? await getUnitPortraits(meta.datasetVersionId) : {};
   const units = snapshot
     ? unitCatalogRows(snapshot.units).map((unit) => ({
         ...unit,
@@ -35,7 +34,7 @@ export default async function UnitsPage({
     <main className="mx-auto min-h-[70vh] max-w-[var(--content-max)] px-4 py-4 sm:px-6">
       {units ? (
         <UnitCatalog
-          units={units}
+          unitsJson={JSON.stringify(units)}
           header={
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-semibold tracking-wide">

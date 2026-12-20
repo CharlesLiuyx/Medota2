@@ -1,10 +1,13 @@
 import { attributePreview } from "@/presentation/entity-preview";
 import { createTranslator } from "@/i18n/messages";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  changeAbility,
   changeValue,
+  mergeChangeNames,
   matchesPatchBoundary,
   readableChanges,
+  readableChangeBatches,
   type ChangeDictionary,
 } from "@/presentation/entity-changes";
 import type { EntityVersionChange } from "@/domain/entity-version-diff";
@@ -45,6 +48,38 @@ const change = (
   ...extra,
 });
 describe("player-facing endpoint changes", () => {
+  it("resolves only referenced cards and retains searchable names for removed talents", () => {
+    const key = "special_bonus_test";
+    const previous = vi.fn((id: string) =>
+      id === key
+        ? {
+            key,
+            name: "+30 伤害",
+            preview: {
+              key,
+              name: "+30 伤害",
+              kind: "ability" as const,
+              searchNames: ["+{s:damage} 伤害"],
+            },
+          }
+        : undefined,
+    );
+    const next = vi.fn(() => undefined);
+    const merged = mergeChangeNames(
+      { ...names, abilities: {}, resolveAbility: previous },
+      { ...names, abilities: {}, resolveAbility: next },
+    );
+    expect(previous).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+    const removed = changeAbility(merged, key);
+    expect(removed?.preview?.searchNames).toEqual([
+      "+30 伤害",
+      "+{s:damage} 伤害",
+    ]);
+    expect(changeAbility(merged, key)).toBe(removed);
+    expect(previous).toHaveBeenCalledTimes(1);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
   it("names Bane's armor and collapses the two stored forms of Mana Break's percentage without losing evidence", () => {
     const input = [
       change("/base_armor", "1.000000", "0.000000", {
@@ -196,4 +231,24 @@ it("pins summary attributes to stable identities and the original release", () =
   expect(speed.href).toBe(
     "/attributes/ability~bounty_hunter_shuriken_toss~speed",
   );
+});
+
+it("deduplicates displayed values across batches without discarding or reordering evidence", () => {
+  const input = Array.from({ length: 130 }, () =>
+    change("/base_armor", "1.000000", "0.000000", {
+      entityType: "hero",
+      entityKey: "bane",
+    }),
+  );
+  const steps = readableChangeBatches(input, names);
+  expect(steps.next().done).toBe(false);
+  expect(steps.next().done).toBe(false);
+  const last = steps.next();
+  expect(last.done).toBe(true);
+  if (!last.done) throw new Error("missing final result");
+  expect(last.value).toEqual(readableChanges(input, names));
+  expect(last.value.rows).toHaveLength(1);
+  const evidence = last.value.rows[0].evidence;
+  expect(evidence).toHaveLength(130);
+  for (const [i, row] of input.entries()) expect(evidence[i]).toBe(row);
 });

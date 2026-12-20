@@ -7,6 +7,18 @@ test("heroes releases: global version survives filters, details, related links a
   const response = await request.get("/api/releases");
   expect(response.ok()).toBe(true);
   const index = await response.json();
+  for (const release of index.releases) {
+    if (!release.mapId) {
+      expect(release.mapOverviewUrl).toBeUndefined();
+      continue;
+    }
+    const overview = new URL(release.mapOverviewUrl, response.url());
+    expect(overview.origin).toBe(new URL(response.url()).origin);
+    expect(overview.pathname).toBe("/map/assets/overview.webp");
+    expect(overview.searchParams.get("version")).toBe(release.mapId);
+    expect(overview.searchParams.get("v")).toMatch(/^[a-f0-9]{64}$/);
+    expect(overview.searchParams.get("size")).toBe("1536");
+  }
   const catalog = index.releases.find(
     (r: { catalogId: string | null }) => r.catalogId,
   );
@@ -694,11 +706,134 @@ test("heroes changes: compact entity tables keep ranking, tooltips and continuou
   ).toBeVisible();
   await antimage.locator('a[href^="/abilities/antimage_mana_break?"]').focus();
   await expect(page.getByRole("tooltip")).toContainText("法力损毁");
+  await expect(page.getByRole("tooltip")).toHaveCSS("width", "500px");
   await page.keyboard.press("Escape");
   await page.getByRole("combobox", { name: "变化", exact: true }).click();
   await page.getByRole("option", { name: "削弱", exact: true }).click();
   await expect(antimage).toHaveCount(0);
   await expect(heroSection.locator("[data-direction-count]")).toHaveCount(0);
+});
+
+test("heroes global language previews after a 1.7-second blank-space hold and restores on release", async ({
+  page,
+  context,
+}) => {
+  await page.clock.install();
+  const saved = async () =>
+    (await context.cookies()).find((c) => c.name === "medota2-locale")?.value;
+  for (const [lang, preview, title, translated] of [
+    ["zh-CN", "en", "闪烁", "Blink"],
+    ["en", "zh-CN", "Blink", "闪烁"],
+  ] as const) {
+    await page.goto(
+      `/abilities/antimage_blink?lang=${lang}#skill-antimage_blink`,
+    );
+    const heading = page.locator("main h1");
+    await expect(heading).toHaveText(title);
+    await expect(
+      page.getByRole("combobox", {
+        name: lang === "en" ? "Language" : "语言",
+        exact: true,
+      }),
+    ).toHaveAttribute("data-interactive-ready", "true");
+    await expect.poll(saved).toBe(lang);
+    const original = page.url();
+    const count = await page.evaluate(() => history.length);
+    await page.mouse.move(4, 220);
+    await page.mouse.down();
+    await page.clock.fastForward(1700);
+    await expect(page.locator("html")).toHaveAttribute("lang", preview);
+    await expect(heading).toHaveText(translated);
+    expect(await saved()).toBe(lang);
+    expect(new URL(page.url()).hash).toBe("#skill-antimage_blink");
+    await page.mouse.up();
+    await expect(page).toHaveURL(original);
+    await expect(heading).toHaveText(title);
+    expect(await saved()).toBe(lang);
+    expect(await page.evaluate(() => history.length)).toBe(count);
+  }
+});
+
+test("heroes global language ignores short presses, drags, text and controls", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/heroes?q=antimage&lang=zh-CN");
+  const language = page.getByRole("combobox", { name: "语言", exact: true });
+  await expect(language).toHaveAttribute("data-interactive-ready", "true");
+  const url = page.url();
+  const english: string[] = [];
+  page.on("request", (request) => {
+    const dest = new URL(request.url());
+    if (dest.pathname === "/heroes" && dest.searchParams.get("lang") === "en")
+      english.push(dest.href);
+  });
+  await page.mouse.move(4, 220);
+  await page.mouse.down();
+  await page.clock.fastForward(1500);
+  await page.mouse.up();
+  await page.clock.fastForward(700);
+  await page.mouse.down();
+  await page.mouse.move(20, 240);
+  await page.clock.fastForward(3200);
+  await page.mouse.up();
+  for (const target of [
+    page.locator("main h1").first(),
+    page.locator('input[name="q"]').first(),
+  ]) {
+    await target.hover({ position: { x: 36, y: 14 } });
+    await page.mouse.down();
+    await page.clock.fastForward(3200);
+    await page.mouse.up();
+  }
+  await expect(page).toHaveURL(url);
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  expect(english).toEqual([]);
+});
+
+test("heroes global language can be changed again before the first response", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/heroes?lang=zh-CN&q=antimage");
+  const header = page.locator("header").first();
+  const language = header.getByRole("combobox", { name: "语言", exact: true });
+  await expect(language).toHaveAttribute("data-interactive-ready", "true");
+  let resume!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  let held = false;
+  const english = (url: URL) =>
+    url.pathname === "/heroes" && url.searchParams.get("lang") === "en";
+  await page.route(english, async (route) => {
+    held = true;
+    await gate;
+    await route.continue();
+  });
+  const savedLocale = async () =>
+    (await context.cookies()).find((cookie) => cookie.name === "medota2-locale")
+      ?.value;
+  try {
+    await language.click();
+    await header.getByRole("option", { name: "English", exact: true }).click();
+    await expect.poll(() => held).toBe(true);
+    await expect(language).not.toHaveAttribute("aria-disabled", "true");
+    await expect(language).toContainText("English");
+    expect(await savedLocale()).toBe("zh-CN");
+    await language.click();
+    await header.getByRole("option", { name: "简体中文", exact: true }).click();
+    await expect(language).toContainText("简体中文");
+  } finally {
+    resume();
+  }
+  await page.unroute(english);
+  // A subsequent navigation must carry the committed choice as well.
+  await page.locator('main a[href^="/heroes/antimage?"]').first().click();
+  await expect(page).toHaveURL(/\/heroes\/antimage\?/);
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  expect(new URL(page.url()).searchParams.get("lang")).toBe("zh-CN");
+  expect(await savedLocale()).toBe("zh-CN");
 });
 
 test("heroes global language persists across catalogs, details and reload", async ({

@@ -1,5 +1,20 @@
 import { expect, it } from "vitest";
 import { adaptUnits, unitTokens } from "@/importers/dota-vpk/unit-adapter";
+it("indexes scalar tokens in source order before resolving name aliases", () => {
+  const tokens = unitTokens(`"lang" { "Tokens" {
+    "ITEM_A:n" "alias" "Item_A" "explicit"
+    "Item_B:n" "early" "ITEM_B:N" "late"
+    "Item_C" "" "item_c:n" "alias"
+    "nested" { "Item_D" "skip" } "__proto__" "literal"
+  } }`);
+  expect(tokens.item_a).toBe("explicit");
+  expect(tokens["item_a:n"]).toBe("alias");
+  expect(tokens.item_b).toBe("late");
+  expect(tokens.item_c).toBe("");
+  expect(tokens.item_d).toBeUndefined();
+  expect(tokens["__proto__"]).toBe("literal");
+});
+
 const source = (extra: string) =>
   `"DOTAUnits" { "npc_dota_units_base" { "StatusHealth" "150" "MovementSpeed" "300" "Ability1" "" } ${extra} }`;
 it("resolves explicit inheritance and overrides while retaining unknown source fields", () => {

@@ -30,6 +30,52 @@ export interface ChangeDictionary {
   units?: Record<string, ChangeIdentity>;
   heroIds: Record<string, string>;
   abilities: Record<string, ChangeIdentity>;
+  resolveAbility?: (key: string) => ChangeIdentity | undefined;
+}
+/** Localized descriptions and per-value facts are needed only for referenced skills. */
+export function changeAbility(names: ChangeDictionary, key: string) {
+  const known = names.abilities[key];
+  if (known) return known;
+  const resolved = names.resolveAbility?.(key);
+  if (resolved) names.abilities[key] = resolved;
+  return resolved;
+}
+export function mergeChangeNames(
+  oldNames: ChangeDictionary,
+  newNames: ChangeDictionary,
+) {
+  const names: ChangeDictionary = {
+    heroes: { ...oldNames.heroes, ...newNames.heroes },
+    units: { ...oldNames.units, ...newNames.units },
+    heroIds: { ...oldNames.heroIds, ...newNames.heroIds },
+    abilities: {},
+    resolveAbility(key) {
+      const previous = changeAbility(oldNames, key);
+      const current = changeAbility(newNames, key) ?? previous;
+      // Removed talents still need their resolved old label for search.
+      if (current) includePreviousNames(previous, current);
+      return current;
+    },
+  };
+  function includePreviousNames(
+    previous: ChangeIdentity | undefined,
+    current: ChangeIdentity,
+  ) {
+    const before = previous?.preview,
+      after = current.preview;
+    if (before && after && before.kind === after.kind)
+      after.searchNames = [
+        ...new Set([
+          before.name,
+          ...(before.searchNames ?? []),
+          ...(after.searchNames ?? []),
+        ]),
+      ];
+  }
+  for (const family of ["heroes", "units"] as const)
+    for (const [key, identity] of Object.entries(names[family] ?? {}))
+      includePreviousNames(oldNames[family]?.[key], identity);
+  return names;
 }
 export interface ReadableChange {
   field?: string;
@@ -162,6 +208,15 @@ function valueKey(path: string) {
 }
 /** Keep every raw record, but present duplicate level/scalar and modifier projections only once. */
 export function readableChanges(
+  ...args: Parameters<typeof readableChangeBatches>
+) {
+  const steps = readableChangeBatches(...args);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+export function* readableChangeBatches(
   changes: EntityVersionChange[],
   names: ChangeDictionary,
   oldNames: ChangeDictionary = names,
@@ -170,18 +225,23 @@ export function readableChanges(
   const t = createTranslator(locale);
   const rows: ReadableChange[] = [];
   const technical: EntityVersionChange[] = [];
+  const byValue = new Map<string, ReadableChange>();
   const push = (row: ReadableChange) => {
-    const existing = rows.find(
-      (r) =>
-        r.subject.key === row.subject.key &&
-        r.label === row.label &&
-        r.before === row.before &&
-        r.after === row.after,
-    );
+    const key = JSON.stringify([
+      row.subject.key,
+      row.label,
+      row.before,
+      row.after,
+    ]);
+    const existing = byValue.get(key);
     if (existing) existing.evidence.push(...row.evidence);
-    else rows.push(row);
+    else {
+      byValue.set(key, row);
+      rows.push(row);
+    }
   };
-  for (const c of changes) {
+  for (const [index, c] of changes.entries()) {
+    if (index && index % 64 === 0) yield;
     let subject: ChangeIdentity | undefined;
     let key = c.path.slice(1),
       label: string | null = fields[key] ? t(fields[key]) : null;
@@ -198,13 +258,13 @@ export function readableChanges(
     }
     if (c.entityType === "hero") subject = names.heroes[c.entityKey];
     if (c.entityType === "ability") {
-      subject = names.abilities[c.entityKey];
+      subject = changeAbility(names, c.entityKey);
       label ??= valueLabel(key, subject?.labels?.[key.toLowerCase()], locale);
     }
     if (c.entityType === "localization") {
       const match = /^ability:(.+):(zh-CN|en)$/u.exec(c.entityKey);
       if (match) {
-        subject = names.abilities[match[1]];
+        subject = changeAbility(names, match[1]);
         label = label
           ? t("{label}（{language}）", {
               label,
@@ -215,7 +275,7 @@ export function readableChanges(
     }
     const modifier = /^ability-modifier:(.+):\d+:([^:]+)$/u.exec(c.entityKey);
     if (modifier) {
-      subject = names.abilities[modifier[1]];
+      subject = changeAbility(names, modifier[1]);
       key = modifier[2];
     }
     const vk = valueKey(c.path);
@@ -284,7 +344,7 @@ export function readableChanges(
           next = after.find((m) => m.key === condition);
         if (JSON.stringify(old?.value) === JSON.stringify(next?.value))
           continue;
-        const talent = names.abilities[condition];
+        const talent = changeAbility(names, condition);
         const conditionName =
           condition === "special_bonus_scepter"
             ? t("阿哈利姆神杖")
@@ -313,7 +373,7 @@ export function readableChanges(
             )[key.toLowerCase()];
           };
           const oldEffective = effective(
-            oldNames.abilities[subject.key],
+            changeAbility(oldNames, subject.key),
             old?.value,
           );
           const newEffective = effective(subject, next?.value);
@@ -352,9 +412,10 @@ export function readableChanges(
     ) {
       const parts = c.entityKey.split(":");
       const hero = names.heroes[names.heroIds[parts[1]]];
-      const ability = (c.operation === "removed" ? oldNames : names).abilities[
-        parts[4]
-      ];
+      const ability = changeAbility(
+        c.operation === "removed" ? oldNames : names,
+        parts[4],
+      );
       if (hero && ability) {
         const slot = /^Ability(\d+)$/u.exec(parts[3]);
         // Slot identity is retained. Talent levels are supplied by the actual endpoint binding order.
@@ -399,7 +460,7 @@ export function readableChanges(
             : undefined,
         before: changeValue(
           c.before,
-          oldNames.abilities[subject.key] ??
+          changeAbility(oldNames, subject.key) ??
             oldNames.heroes[subject.key] ??
             subject,
           key,

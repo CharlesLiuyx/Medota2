@@ -11,6 +11,10 @@ import { redirect } from "next/navigation";
 import { VisitedHeroPage } from "@/components/hero-tab-cache";
 import { ImportFailureBanner, SetupState } from "@/components/system-state";
 import { getHeroOverview } from "@/server/repositories/heroes";
+import { after } from "next/server";
+import { warmGameLocalization } from "@/server/services/game-localization";
+import { warmHeroCatalog } from "@/server/services/hero-catalog-warmup";
+import { warmMapOverview } from "@/server/map/store";
 import {
   canonicalHeroQuery,
   isCanonicalHeroQuery,
@@ -33,6 +37,9 @@ export default async function HeroesPage({
   const selected = await resolvePageRelease("/heroes", rawSearchParams);
   if (selected && !selected.catalogId)
     return <MissingReleaseCoverage kind={t("英雄")} />;
+  // The revision is already known. Start the image transform while the
+  // roster is being read. Next tracks the promise without delaying the page.
+  if (selected?.mapId) after(warmMapOverview(selected.mapId));
   const filterParams = { ...rawSearchParams };
   delete filterParams.release;
   delete filterParams.view;
@@ -84,6 +91,16 @@ export default async function HeroesPage({
     );
   }
   const meta = overview.meta;
+  after(() => warmHeroCatalog(meta));
+  // One shared dictionary serves every detail. Don't make the first click
+  // pay the initial parse cost, or block the roster response on it.
+  after(() =>
+    warmGameLocalization(
+      meta.datasetVersionId,
+      meta.sourceCommit,
+      gameLocale(locale),
+    ),
+  );
   return (
     <VisitedHeroPage
       header={

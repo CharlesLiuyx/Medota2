@@ -1,9 +1,14 @@
 "use client";
+import { InlineAbilityName } from "./inline-ability-name";
 import { useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { useLocale, useTranslations } from "@/i18n/provider";
 import { searchKinds, type SearchResults } from "@/domain/search/results";
-import { verifyResourceResponse } from "@/browser/resources";
+import {
+  browserResources,
+  resourceKey,
+  verifyResourceResponse,
+} from "@/browser/resources";
 import { useRelease } from "./release-navigation";
 import Link from "./version-link";
 import { SearchInput } from "./ui/search-input";
@@ -57,25 +62,49 @@ export function CatalogSearch() {
   useEffect(() => {
     if (!key) return;
     const controller = new AbortController();
-    const timer = setTimeout(async () => {
+    async function search() {
       try {
+        const cacheKey = resourceKey(["catalog-search/1", key]);
+        const hit = browserResources.peek(cacheKey) as
+          SearchResults | undefined;
+        if (hit) {
+          if (!controller.signal.aborted) setResponse({ key, data: hit });
+          return;
+        }
+        // Coalesce a burst of edits without delaying a repeat query.
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 16);
+          controller.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { once: true },
+          );
+        });
+        if (controller.signal.aborted) return;
         const r = await fetch("/api/catalog/search?" + key, {
-          signal: controller.signal,
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(15_000),
+          ]),
         });
         verifyResourceResponse(r);
         if (!r.ok) throw new Error("Search failed");
         const data: SearchResults = await r.json();
         if (data.release !== release)
           throw new Error("Search version mismatch");
-        if (!controller.signal.aborted) setResponse({ key, data });
+        if (controller.signal.aborted) return;
+        if (data.missing.length === 0)
+          browserResources.set(cacheKey, data, 60_000);
+        setResponse({ key, data });
       } catch {
         if (!controller.signal.aborted) setResponse({ key });
       }
-    }, 140);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+    }
+    void search();
+    return () => controller.abort();
   }, [key, release]);
   const current = response?.key === key ? response : undefined;
   const hits = current?.data?.hits ?? [],
@@ -86,6 +115,18 @@ export function CatalogSearch() {
         .getElementById("catalog-hit-" + index)
         ?.scrollIntoView({ block: "nearest" });
   }, [index, selected]);
+  function resultName(hit: SearchResults["hits"][number]) {
+    return hit.kind === "abilities" && current?.data ? (
+      <InlineAbilityName
+        internalName={hit.id}
+        assetVersion={current.data.assetDatasetVersionId}
+      >
+        {hit.name}
+      </InlineAbilityName>
+    ) : (
+      hit.name
+    );
+  }
   function close() {
     dialog.current?.close();
   }
@@ -106,6 +147,7 @@ export function CatalogSearch() {
         aria-label={t("全局搜索")}
         onClose={() => {
           setOpen(false);
+          setResponse(undefined);
           setIndex(0);
         }}
         className="fixed inset-0 m-auto max-h-[85dvh] w-[min(92vw,620px)] overflow-auto rounded-md border border-white/15 bg-[#141e27] p-3 text-xs text-[var(--text-primary)] shadow-xl backdrop:bg-black/60"
@@ -209,7 +251,7 @@ export function CatalogSearch() {
               className="flex w-full gap-3 px-2 py-2 text-left hover:bg-white/5 aria-selected:bg-white/10"
             >
               <span className="text-[#e4c584]">{t(searchKinds[hit.kind])}</span>
-              <strong>{hit.name}</strong>
+              <strong>{resultName(hit)}</strong>
             </button>
           ))}
         </div>
@@ -218,7 +260,7 @@ export function CatalogSearch() {
             className="space-y-2 border-t border-white/10 pt-2"
             aria-live="polite"
           >
-            <strong>{selected.name}</strong>
+            <strong>{resultName(selected)}</strong>
             <p className="break-words text-[var(--text-secondary)]">
               {selected.detail || t("说明待补充")}
             </p>

@@ -2,6 +2,7 @@ import "server-only";
 import { ResourceCache } from "@/lib/resource-cache";
 import { verifiedResourceScope } from "./resource-scope";
 import { createHash } from "node:crypto";
+import { setImmediate as yieldToRequests } from "node:timers/promises";
 import {
   REPLICA_SCHEMA,
   REPLICA_BUCKETS,
@@ -23,6 +24,30 @@ const replicas = new ResourceCache<CatalogReplica>({
   entries: 8,
   bytes: 48 * 1024 * 1024,
 });
+async function replicaKey(identity: ReplicaIdentity) {
+  return JSON.stringify([
+    await verifiedResourceScope(),
+    REPLICA_SCHEMA,
+    identity.entity,
+    identity.locale,
+    identity.datasetVersionId,
+    identity.assetDatasetVersionId,
+  ]);
+}
+
+/** Reuse a completed browser sync. An unrelated search must not queue a
+ * complete catalog build, or wait for one already in flight. */
+export async function peekCatalogReplica(identity: ReplicaIdentity) {
+  const replica = replicas.peek(await replicaKey(identity));
+  if (replica) {
+    await assertCatalogDatasetPairAvailable(
+      identity.datasetVersionId,
+      identity.assetDatasetVersionId,
+    );
+  }
+  return replica;
+}
+
 export async function getCatalogReplica(
   identity: ReplicaIdentity,
 ): Promise<CatalogReplica> {
@@ -30,11 +55,7 @@ export async function getCatalogReplica(
     identity.datasetVersionId,
     identity.assetDatasetVersionId,
   );
-  const key = JSON.stringify([
-    await verifiedResourceScope(),
-    REPLICA_SCHEMA,
-    identity,
-  ]);
+  const key = await replicaKey(identity);
   return replicas.get(key, () => build(identity));
 }
 
@@ -92,10 +113,10 @@ async function build(identity: ReplicaIdentity): Promise<CatalogReplica> {
   return partitionReplica(identity, records);
 }
 
-export function partitionReplica(
+export async function partitionReplica(
   identity: ReplicaIdentity,
   records: ReplicaEntry[],
-): CatalogReplica {
+): Promise<CatalogReplica> {
   // Stable ID buckets make an insertion/change affect only its bucket, instead
   // of shifting every subsequent page. Asset-only updates reuse every block.
   const buckets: ReplicaEntry[][] = Array.from(
@@ -109,15 +130,19 @@ export function partitionReplica(
     buckets[bucket].push(record);
   }
   const blocks: CatalogReplica["blocks"] = {};
-  const hashes = buckets.map((bucket) => {
+  const hashes: string[] = [];
+  for (const bucket of buckets) {
+    // Keep hashing deterministic while giving concurrent detail requests
+    // a chance to run between blocks of the complete ability catalog.
+    if (records.length > 128) await yieldToRequests();
     bucket.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const normalized = JSON.parse(stableJson(bucket)) as ReplicaEntry[];
     const hash = createHash("sha256")
       .update(JSON.stringify(normalized))
       .digest("hex");
     blocks[hash] = normalized;
-    return hash;
-  });
+    hashes.push(hash);
+  }
   return {
     manifest: {
       ...identity,

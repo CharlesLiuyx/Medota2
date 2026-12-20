@@ -12,7 +12,7 @@ import {
 import { MissingReleaseCoverage } from "@/components/release-navigation";
 import { notFound, redirect } from "next/navigation";
 import { MapViewer } from "@/components/map/map-viewer";
-import { getMapPageData } from "@/server/map/store";
+import { getMapPageData, prepareMapSources } from "@/server/map/store";
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations();
   return { title: t("地图") };
@@ -40,6 +40,7 @@ export default async function MapPage({
       ),
     );
   }
+  const sources = prepareMapSources(query.release);
   const selected = await resolvePageRelease("/map", query);
   if (query.version && query.version !== selected?.mapId) notFound();
   if (selected && !selected.mapId)
@@ -49,6 +50,7 @@ export default async function MapPage({
   const result = await getMapPageData(
       selected?.mapId ?? undefined,
       selected?.catalogId,
+      sources,
     ),
     { data, error } = result;
   const provenance = "provenance" in result ? result.provenance : null;
@@ -100,17 +102,20 @@ export default async function MapPage({
                         },
                       )}
                 </p>
-                {"catalogPatch" in result && result.catalogPatch && (
-                  <p>
-                    <Message
-                      id="图鉴：{value0} / 客户端 {value1}；地图与图鉴构建号分别记录。"
-                      values={{
-                        value0: result.catalogPatch,
-                        value1: result.catalogClient,
-                      }}
-                    />
-                  </p>
-                )}
+                {"catalogClient" in result &&
+                  result.catalogClient &&
+                  selected?.catalogId &&
+                  selected.patch && (
+                    <p>
+                      <Message
+                        id="图鉴：{value0} / 客户端 {value1}；地图与图鉴构建号分别记录。"
+                        values={{
+                          value0: selected.patch,
+                          value1: result.catalogClient,
+                        }}
+                      />
+                    </p>
+                  )}
                 <p>
                   <Message
                     id="来源索引：Steam depot {value0} · manifest {value1}（不是本机安装 manifest 的声明）"
@@ -181,7 +186,10 @@ export default async function MapPage({
       {data ? (
         <MapViewer
           key={`${"revision" in result ? result.revision : (query.version ?? "map")}:${selected?.catalogId ?? "none"}`}
-          data={data}
+          data={JSON.stringify(data)}
+          catalogRequest={
+            "catalogRequest" in result ? result.catalogRequest : undefined
+          }
           versionControls={versionControls}
         />
       ) : (

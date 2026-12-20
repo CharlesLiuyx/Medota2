@@ -1,8 +1,10 @@
+import { queryReplica } from "@/domain/catalog-replica";
+import { peekCatalogReplica } from "@/server/services/catalog-replica";
 import { getHeroCatalogSlice } from "@/server/repositories/heroes";
 import { getAbilityCatalogSlice } from "@/server/repositories/abilities";
-import { getUnitOverview } from "@/server/repositories/units";
-import { getItemOverview } from "@/server/repositories/items";
-import { getAttributeOverview } from "@/server/repositories/attributes";
+import { readUnitSnapshot } from "@/server/repositories/units";
+import { readItemSnapshot } from "@/server/repositories/items";
+import { readAttributeSnapshot } from "@/server/repositories/attributes";
 import { parseHeroFilters } from "@/server/services/hero-filters";
 import { parseAbilityFilters } from "@/server/services/ability-filters";
 import { attributeSlice } from "@/server/services/attribute-catalog";
@@ -56,8 +58,18 @@ export async function GET(request: Request) {
     )
       throw new ListRequestError("Invalid search");
     args.delete("kind");
-    const { params, sliceRequest } = await resolveListRouteRequest(url);
-    const dataset = sliceRequest.catalogDatasetVersionId!;
+    const {
+      params,
+      sliceRequest,
+      meta: selected,
+    } = await resolveListRouteRequest(url);
+    if (!selected) throw new ListRequestError("Missing release");
+    const meta = selected;
+    const dataset = meta.datasetVersionId;
+    const pair = {
+      datasetVersionId: dataset,
+      assetDatasetVersionId: meta.assetDatasetVersionId,
+    };
     const t = createTranslator(lang),
       en = lang === "en",
       limit = 5;
@@ -66,11 +78,18 @@ export async function GET(request: Request) {
     async function lookup(kind: SearchKind): Promise<SearchHit[]> {
       switch (kind) {
         case "heroes": {
-          const slice = await getHeroCatalogSlice(
-            parseHeroFilters(params).filters,
-            sliceRequest,
-          );
-          return slice.items.slice(0, limit).map((h) => ({
+          const filters = parseHeroFilters(params).filters;
+          const replica = await peekCatalogReplica({
+            ...pair,
+            entity: kind,
+            locale: filters.lang,
+          });
+          const rows = replica
+            ? queryReplica(replica, filters).items.filter(
+                (row) => "heroId" in row,
+              )
+            : (await getHeroCatalogSlice(filters, sliceRequest)).items;
+          return rows.slice(0, limit).map((h) => ({
             kind,
             id: h.slug,
             name: name(h),
@@ -81,11 +100,18 @@ export async function GET(request: Request) {
           }));
         }
         case "abilities": {
-          const slice = await getAbilityCatalogSlice(
-            parseAbilityFilters(params).filters,
-            sliceRequest,
-          );
-          return slice.items.slice(0, limit).map((a) => ({
+          const filters = parseAbilityFilters(params).filters;
+          const replica = await peekCatalogReplica({
+            ...pair,
+            entity: kind,
+            locale: filters.lang,
+          });
+          const rows = replica
+            ? queryReplica(replica, filters).items.filter(
+                (row) => "owners" in row,
+              )
+            : (await getAbilityCatalogSlice(filters, sliceRequest)).items;
+          return rows.slice(0, limit).map((a) => ({
             kind,
             id: a.internalName,
             name: a.displayName,
@@ -96,7 +122,7 @@ export async function GET(request: Request) {
           }));
         }
         case "items": {
-          const { snapshot } = await getItemOverview(dataset);
+          const snapshot = await readItemSnapshot(meta);
           if (!snapshot) throw new Error("Missing items");
           return searchCatalogRows(itemCatalogRows(snapshot.items), q, "item")
             .slice(0, limit)
@@ -114,7 +140,7 @@ export async function GET(request: Request) {
             }));
         }
         case "units": {
-          const { snapshot } = await getUnitOverview(dataset);
+          const snapshot = await readUnitSnapshot(meta);
           if (!snapshot) throw new Error("Missing units");
           return searchCatalogRows(unitCatalogRows(snapshot.units), q, "unit")
             .slice(0, limit)
@@ -128,7 +154,7 @@ export async function GET(request: Request) {
             }));
         }
         case "attributes": {
-          const { snapshot } = await getAttributeOverview(dataset);
+          const snapshot = await readAttributeSnapshot(meta);
           if (!snapshot) throw new Error("Missing attributes");
           return attributeSlice(snapshot.summaries, dataset, {
             q,
@@ -158,6 +184,7 @@ export async function GET(request: Request) {
     hits.sort((a, b) => Number(exact(b)) - Number(exact(a)));
     const data: SearchResults = {
       release,
+      assetDatasetVersionId: meta.assetDatasetVersionId,
       hits,
       missing: kinds.filter((_, i) => results[i].status === "rejected"),
     };

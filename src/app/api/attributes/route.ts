@@ -39,11 +39,23 @@ export async function GET(request: Request) {
         },
         { status: 404 },
       );
-    return catalogJsonResponse(
-      attributeSlice(snapshot.summaries, meta.datasetVersionId, query, {
+    const slice = attributeSlice(
+      snapshot.summaries,
+      meta.datasetVersionId,
+      query,
+      {
         after: params.get("after") ?? undefined,
         before: params.get("before") ?? undefined,
-      }),
+      },
+    );
+    return catalogJsonResponse(
+      params.has("after") || params.has("before")
+        ? slice
+        : {
+            ...slice,
+            missing: snapshot.missing,
+            totalAttributes: snapshot.summaries.length,
+          },
       identity,
     );
   } catch (error) {

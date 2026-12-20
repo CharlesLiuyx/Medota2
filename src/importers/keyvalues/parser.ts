@@ -96,18 +96,26 @@ class Tokenizer {
   private readQuoted(): string {
     const startLine = this.line;
     this.index += 1;
+    let start = this.index;
     let value = "";
-    while (this.index < this.source.length) {
-      const char = this.source[this.index++];
-      if (char === '"') return value;
-      if (char === "\n") this.line += 1;
-      if (char !== "\\") {
-        value += char;
+    // Slice whole runs of text. The large localization files otherwise
+    // allocate a chain of concatenations for each ordinary description.
+    const special = /["\\\n]/g;
+    special.lastIndex = this.index;
+    while (special.test(this.source)) {
+      this.index = special.lastIndex;
+      const index = this.index - 1;
+      const char = this.source[index];
+      if (char === '"') return value + this.source.slice(start, index);
+      if (char === "\n") {
+        this.line++;
         continue;
       }
-
+      value += this.source.slice(start, index);
       if (this.index >= this.source.length) break;
       const escaped = this.source[this.index++];
+      start = this.index;
+      special.lastIndex = this.index;
       if (escaped === "n") value += "\n";
       else if (escaped === "r") value += "\r";
       else if (escaped === "t") value += "\t";

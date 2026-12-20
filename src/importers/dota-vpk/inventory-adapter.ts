@@ -8,7 +8,11 @@ import type {
   HeroStatusDefinition,
 } from "@/domain/hero-inventory";
 import type { FlatHeroStat, HeroStatModifier } from "@/domain/hero-build";
-import { supportsInventory } from "@/domain/attribute-rules";
+import {
+  supportsInventory,
+  supportsValueEffects,
+} from "@/domain/attribute-rules";
+import { INVENTORY_ADAPTER_VERSION } from "@/domain/hero-inventory";
 
 const scalar = (root: KeyValuesObject, key: string) => {
   const value = root.entries.findLast((entry) => entry.key === key)?.value;
@@ -65,10 +69,11 @@ type InventorySnapshot = {
 };
 function adaptInventoryItems(
   snapshot: InventorySnapshot,
-  supported: boolean,
+  commit: string,
   primary: string,
   levels?: Map<string, number>,
 ) {
+  const supported = supportsInventory(commit);
   const all = new Map<string, InventoryItem>();
   for (const item of snapshot.items) {
     if (levels && !levels.has(item.internalName)) continue;
@@ -246,6 +251,15 @@ function adaptInventoryItems(
       "castRangeBonus",
       item.category === "equipment" ? "cast-range" : `cast-range:${id}`,
     );
+    if (supportsValueEffects(commit)) {
+      if (id === "item_chasm_stone")
+        flat("aoe_bonus", "spellAreaBonus", "chasm");
+      if (id === "item_shivas_guard" || id === "item_gungir")
+        flat("bonus_aoe", "spellAreaBonus", "chasm");
+      if (id === "item_kaya_and_sange")
+        flat("manacost_reduction", "manaCostReduction", id);
+      if (id === "item_yasha_and_kaya") flat("cast_speed_pct", "castSpeed", id);
+    }
     flat("bonus_cooldown", "cooldownReduction", `cooldown:${id}`);
     flat("lifesteal_percent", "lifesteal", `lifesteal:${id}`);
     if (id !== "item_harmonizer")
@@ -580,10 +594,15 @@ function adaptInventoryItems(
       const attack: InventoryEffect[] = [],
         spell: InventoryEffect[] = [];
       add(attack, "bonus_damage", { kind: "flat", stat: "attackDamage" });
-      add(spell, "bonus_spell_amp", {
-        kind: "flat",
-        stat: "spellAmplification",
-      });
+      add(
+        spell,
+        "bonus_spell_amp",
+        {
+          kind: "flat",
+          stat: "spellAmplification",
+        },
+        "rapier-spell-amp",
+      );
       choices.push(
         { id: "attack", label: "攻击力", effects: attack },
         { id: "spell", label: "技能增强", effects: spell },
@@ -669,14 +688,14 @@ export function adaptInventory(
   primary = "strength",
 ): InventoryCatalog {
   const supported = supportsInventory(source.commit);
-  const all = adaptInventoryItems(snapshot, supported, primary);
+  const all = adaptInventoryItems(snapshot, source.commit, primary);
   const neutralTiers = neutralPool(snapshot.neutralRaw, primary).map(
     (pool) => ({
       tier: pool.tier,
       items: [
         ...adaptInventoryItems(
           snapshot,
-          supported,
+          source.commit,
           primary,
           pool.items,
         ).values(),
@@ -684,7 +703,7 @@ export function adaptInventory(
       enchantments: [
         ...adaptInventoryItems(
           snapshot,
-          supported,
+          source.commit,
           primary,
           pool.enchantments,
         ).values(),
@@ -850,11 +869,11 @@ export function adaptInventory(
     statuses,
     neutralTiers,
     supported,
-    source: { ...source, adapterVersion: "hero-inventory-v2" },
+    source: { ...source, adapterVersion: INVENTORY_ADAPTER_VERSION },
     provenance: {
       ...snapshot.provenance,
-      importer_version: "hero-inventory-v2",
-      schema_version: "hero-inventory-v2",
+      importer_version: INVENTORY_ADAPTER_VERSION,
+      schema_version: INVENTORY_ADAPTER_VERSION,
       primary_attribute: primary,
     },
   };

@@ -36,9 +36,9 @@ export default async function ItemPage({
   const selected = await resolvePageRelease(`/items/${id}`, query);
   if (selected && !selected.catalogId)
     return <MissingReleaseCoverage kind={t("物品")} />;
-  const { snapshot, imageVersion, missingIcons, previewIconSources } =
+  const { meta, snapshot, imageVersion, missingIcons, previewIconSources } =
     await getItemOverview(selected?.catalogId ?? undefined);
-  if (!snapshot)
+  if (!snapshot || !meta)
     return (
       <MissingReleaseCoverage
         kind={t("物品")}
@@ -238,7 +238,7 @@ export default async function ItemPage({
       <OwnerAttributeList
         kind="item"
         owner={id}
-        dataset={selected?.catalogId ?? undefined}
+        dataset={meta.datasetVersionId}
       />
     </main>
   );

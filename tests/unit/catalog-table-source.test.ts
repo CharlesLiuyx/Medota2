@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  isCompleteCatalogSlice,
   loadCompleteList,
   type RemoteCursorListSource,
 } from "@/components/infinite-list";
@@ -19,6 +20,27 @@ const source: RemoteCursorListSource<{ id: number }> = {
   },
 };
 afterEach(() => vi.unstubAllGlobals());
+it("admits only a complete, unique first page for immediate sorting", () => {
+  const getKey = (item: { id: number }) => item.id;
+  const all = {
+    ...source.initialSlice,
+    nextCursor: null,
+    items: [{ id: 1 }, { id: 2 }, { id: 3 }],
+  };
+  expect(isCompleteCatalogSlice(all, getKey)).toBe(true);
+  expect(isCompleteCatalogSlice({ ...all, total: 0, items: [] }, getKey)).toBe(
+    true,
+  );
+  for (const patch of [
+    { nextCursor: "next" },
+    { previousCursor: "previous" },
+    { total: 4 },
+    { total: undefined },
+    { items: [{ id: 1 }, { id: 1 }, { id: 3 }] },
+  ])
+    expect(isCompleteCatalogSlice({ ...all, ...patch }, getKey)).toBe(false);
+});
+
 it("materializes every pinned page before global table sorting", async () => {
   const fetcher = vi
     .fn()

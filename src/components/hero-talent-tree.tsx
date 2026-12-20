@@ -1,5 +1,6 @@
 "use client";
 
+import { AbilityText } from "./ability-text";
 import { HeroReferenceText } from "./hero-reference-text";
 import { Check, ExternalLink } from "lucide-react";
 import type {
@@ -133,7 +134,7 @@ export function HeroTalentTree({
           return (
             names.length > 0 && (
               <p key={coverage} className="leading-relaxed">
-                {names.join(" / ")} ·{" "}
+                <AbilityText text={names.join(" / ")} /> ·{" "}
                 {t(
                   coverage === "ability"
                     ? "技能修正见对应技能卡；条件缺项会标明，未计入基础面板"

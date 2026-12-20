@@ -1,4 +1,5 @@
 "use client";
+import { InlineAbilityName } from "./inline-ability-name";
 import { TextWidthSample } from "./ui/text-width-sample";
 import Image from "next/image";
 import styles from "./entity-reference.module.css";
@@ -8,6 +9,7 @@ import { useTranslations } from "@/i18n/provider";
 import type { EntityPreview } from "@/presentation/entity-preview";
 import { attributeIcon } from "./attribute-icon";
 import { AttributeSummaryDetails } from "./attribute-summary-details";
+import { AbilityHoverCard } from "./ability-hover-card";
 import { HoverTooltip } from "./ui/hover-tooltip";
 import valveAssetImageLoader from "./valve-asset-image-loader";
 
@@ -96,23 +98,34 @@ export function EntityReferenceWidthSample({
 export function EntityReference({
   entity,
   children,
+  preview,
   icon = true,
   inline = false,
 }: {
   entity: EntityPreview;
   children?: ReactNode;
+  preview?: ReactNode;
   icon?: boolean;
   inline?: boolean;
 }) {
+  const Tooltip = entity.kind === "ability" ? AbilityHoverCard : HoverTooltip;
   return (
-    <HoverTooltip
+    <Tooltip
       href={entity.href}
       className={`${styles.reference}${inline ? ` ${styles.inline}` : ""}${entity.kind === "attribute" ? ` ${styles.attributeReference}` : ""}`}
-      content={<EntitySummaryCard entity={entity} />}
+      content={preview ?? <EntitySummaryCard entity={entity} />}
     >
-      {icon && <EntityGlyph entity={entity} />}
-      <span>{children ?? entity.name}</span>
-    </HoverTooltip>
+      {inline && icon && entity.kind === "ability" ? (
+        <InlineAbilityName icon={entity.icon}>
+          {children ?? entity.name}
+        </InlineAbilityName>
+      ) : (
+        <>
+          {icon && <EntityGlyph entity={entity} />}
+          <span>{children ?? entity.name}</span>
+        </>
+      )}
+    </Tooltip>
   );
 }
 

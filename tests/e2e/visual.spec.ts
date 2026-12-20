@@ -41,6 +41,10 @@ test("ability detail visual baseline", async ({ page }) => {
   await expect(
     page.getByRole("img", { name: "Blink icon", exact: true }),
   ).toBeVisible();
+  // The reference count arrives independently of the spell and its icon.
+  await expect(page.locator("main summary")).toHaveText(
+    "All attribute references · 8",
+  );
   await waitForImages(page);
   await expect(page).toHaveScreenshot("ability-detail.png", {
     fullPage: false,

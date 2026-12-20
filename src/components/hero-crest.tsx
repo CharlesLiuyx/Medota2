@@ -2,25 +2,22 @@
 import { useTranslations } from "@/i18n/provider";
 
 import { HERO_PORTRAIT_SIZES } from "@/domain/viewport-assets";
-import Image from "next/image";
-import {
-  isViewportAssetReady,
-  rememberViewportAsset,
-} from "@/browser/viewport-assets";
+import { CatalogImage } from "./catalog-image";
 import { useState } from "react";
-import valveAssetImageLoader from "./valve-asset-image-loader";
 
 export function HeroCrest({
   name,
   attribute,
   large = false,
   portrait = false,
+  defer,
   src,
 }: {
   name: string;
   attribute: string;
   large?: boolean;
   portrait?: boolean;
+  defer?: boolean;
   src?: string;
 }) {
   const t = useTranslations();
@@ -56,17 +53,12 @@ export function HeroCrest({
       aria-label={!src || failed ? t("{name} 图标未提供", { name }) : undefined}
     >
       {src && !failed && (
-        <Image
-          loader={valveAssetImageLoader}
+        <CatalogImage
+          defer={defer}
+          large={large}
           src={src}
           alt={t("{name} 图标", { name })}
-          fill
           sizes={sizes}
-          loading={large || isViewportAssetReady(src, sizes) ? "eager" : "lazy"}
-          decoding="sync"
-          onLoad={(event) =>
-            rememberViewportAsset({ src, sizes }, event.currentTarget)
-          }
           className="z-10 object-cover"
           onError={() => setFailed(true)}
         />

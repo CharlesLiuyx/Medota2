@@ -2,13 +2,18 @@
 
 import {
   createContext,
+  useEffect,
   useContext,
   useState,
   useMemo,
   useCallback,
   type ReactNode,
 } from "react";
+import { BoundsClient } from "./value-bounds-client";
+import { usePageResource } from "./use-page-resource";
+import { useDeferredResource } from "./deferred-resource";
 import { type BuildDraft, restoreDraft } from "@/domain/hero-build-draft";
+import { supportsInventory } from "@/domain/attribute-rules";
 import type {
   HeroUpgrades,
   UpgradeChoices,
@@ -18,6 +23,7 @@ import { type HeroTalent } from "@/domain/hero-build";
 
 import {
   emptyInventory,
+  INVENTORY_ADAPTER_VERSION,
   updateInventory,
   projectInventory,
   type InventoryAction,
@@ -44,16 +50,23 @@ const statusCatalogs = new ResourceCache<HeroStatusCatalog>({
 const noAbilities: readonly TooltipAbility[] = [];
 
 interface HeroBuildContextValue {
+  bounds: BoundsClient | null;
+  attackType: string;
+  sourceCommit: string | null;
+  abilities: readonly TooltipAbility[];
   build: HeroAbilityBuildState;
   talents: readonly HeroTalent[];
   dispatch: (action: HeroAbilityBuildAction) => void;
   abilityProjection: ReturnType<typeof projectHeroAbilityStats>;
+  initialSources: import("@/domain/hero-inventory").InventoryStatSource[];
   statStages: Array<{
     source: import("@/domain/hero-inventory").InventoryStatSource | null;
     modifiers: import("@/domain/hero-build").HeroStatModifier[];
   }>;
   inventory: HeroInventory;
   inventoryCatalog: InventoryCatalog | null;
+  inventoryPending: boolean;
+  inventoryFailure: ReactNode;
   itemImageVersion: string | null;
   inventoryProjection: ReturnType<typeof projectInventory> | null;
   inventoryDispatch: (action: InventoryAction) => void;
@@ -74,7 +87,7 @@ interface HeroBuildContextValue {
 const HeroBuildContext = createContext<HeroBuildContextValue | null>(null);
 
 const HeroAbilityBuildContext = createContext<{
-  build: HeroAbilityBuildState;
+  build: Pick<HeroAbilityBuildState, "abilityLevels" | "selectedTalents">;
   rules: readonly HeroAbilityRule[];
   dispatch: (action: HeroAbilityBuildAction) => void;
   appliedStats: string[];
@@ -86,30 +99,93 @@ const HeroAbilityBuildContext = createContext<{
   resetVersion: number;
 } | null>(null);
 
+type InventoryRequest = Promise<{
+  url?: string;
+  catalogJson: string | null;
+  imageVersion: string | null;
+}>;
+
+interface InventoryResponse {
+  dataset: string;
+  primary: string;
+  revision: string;
+  catalog: InventoryCatalog;
+}
 /** The page keys this boundary by hero and Catalog; locale changes retain choices. */
 export function HeroBuildProvider({
   talents,
   abilities = noAbilities,
   sourceCommit = null,
   children,
-  inventoryCatalog: baseInventoryCatalog = null,
+  inventoryRequest,
   catalogVersion = null,
   heroSlug = "",
   abilityImageVersion = null,
-  itemImageVersion = null,
   attackType = "melee",
 }: {
   talents: readonly HeroTalent[];
   abilities?: readonly TooltipAbility[];
   sourceCommit?: string | null;
   children: ReactNode;
-  inventoryCatalog?: InventoryCatalog | null;
+  inventoryRequest?: InventoryRequest;
   catalogVersion?: string | null;
   heroSlug?: string;
   abilityImageVersion?: string | null;
-  itemImageVersion?: string | null;
   attackType?: string;
 }) {
+  const source = usePageResource(inventoryRequest);
+  // A language-only navigation can switch transport while retaining the
+  // same hero. Keep the verified document catalog when the revision matches.
+  const [initial] = useState(source);
+  const inventoryJson =
+    source?.catalogJson ??
+    (source?.url && initial?.url === source.url ? initial.catalogJson : null);
+  const url = source?.url ?? "";
+  const inline = useMemo<InventoryCatalog | null>(
+    () => (inventoryJson ? JSON.parse(inventoryJson) : null),
+    [inventoryJson],
+  );
+  const seed = useMemo(() => {
+    if (!url || !inline || !catalogVersion) return;
+    const params = new URLSearchParams(url.split("?")[1]);
+    return {
+      dataset: catalogVersion,
+      primary: params.get("primary") ?? "",
+      revision: params.get("v") ?? "",
+      catalog: inline,
+    };
+  }, [url, inline, catalogVersion]);
+  const matches = useCallback(
+    (data: InventoryResponse, href: string) => {
+      const params = new URL(href, window.location.origin).searchParams;
+      return (
+        data.dataset === catalogVersion &&
+        data.dataset === params.get("dataset") &&
+        data.primary === params.get("primary") &&
+        data.revision === params.get("v") &&
+        data.catalog?.source?.commit === sourceCommit &&
+        data.catalog.source.adapterVersion === INVENTORY_ADAPTER_VERSION &&
+        data.catalog.supported &&
+        Array.isArray(data.catalog.items)
+      );
+    },
+    [catalogVersion, sourceCommit],
+  );
+  const { result, feedback, failed } = useDeferredResource<InventoryResponse>(
+    url,
+    url && !inline ? "foreground" : null,
+    matches,
+    seed,
+  );
+  const inventoryFailure = failed ? feedback : null;
+  const inventoryPending = Boolean(
+    inventoryRequest &&
+    (!source || (url && !inline && !result)) &&
+    sourceCommit &&
+    supportsInventory(sourceCommit),
+  );
+  const itemImageVersion = source?.imageVersion ?? null;
+  const baseInventoryCatalog = inline ?? result?.data.catalog ?? null;
   const [statusCatalog, setStatusCatalog] = useState<HeroStatusCatalog | null>(
     null,
   );
@@ -154,18 +230,53 @@ export function HeroBuildProvider({
             ...baseInventoryCatalog,
             statuses: [
               ...baseInventoryCatalog.statuses,
-              ...(statusCatalog?.statuses ?? []),
+              ...(statusCatalog?.statuses ?? []).filter(
+                (s) =>
+                  !s.selfScepter ||
+                  abilities.some(
+                    (a) => a.internal_name === s.sourceAbility?.id,
+                  ),
+              ),
             ],
           }
         : null,
-    [baseInventoryCatalog, statusCatalog],
+    [baseInventoryCatalog, statusCatalog, abilities],
   );
   const rules = useMemo(() => heroAbilityRules(abilities), [abilities]);
-  const [state, setState] = useState<HeroAbilityBuildState>({
-    level: 1,
-    selectedTalents: [],
-    abilityLevels: {},
-  });
+  const bounds = useMemo(
+    () =>
+      inventoryCatalog &&
+      statusCatalog &&
+      inventoryCatalog.source.commit === sourceCommit
+        ? new BoundsClient({
+            catalog: inventoryCatalog,
+            attackType,
+            rules,
+            abilities,
+            talents,
+          })
+        : null,
+    [
+      inventoryCatalog,
+      statusCatalog,
+      sourceCommit,
+      attackType,
+      rules,
+      abilities,
+      talents,
+    ],
+  );
+  useEffect(() => () => bounds?.close(), [bounds]);
+  const initialBuild = useMemo(
+    () =>
+      normalizeAbilityBuild(
+        { level: 1, selectedTalents: [], abilityLevels: {} },
+        talents,
+        rules,
+      ),
+    [talents, rules],
+  );
+  const [state, setState] = useState<HeroAbilityBuildState>(initialBuild);
   const [inventory, setInventory] = useState(emptyInventory);
   const [choices, setChoices] = useState<UpgradeChoices>({});
   const choose = useCallback((kind: keyof HeroUpgrades, id: string) => {
@@ -200,53 +311,64 @@ export function HeroBuildProvider({
     [inventoryCatalog],
   );
   const reset = useCallback(() => {
-    setState({ level: 1, selectedTalents: [], abilityLevels: {} });
+    setState(initialBuild);
     setInventory(emptyInventory());
     setChoices({});
     setResetVersion((version) => version + 1);
-  }, []);
+  }, [initialBuild]);
   const scepter = inventoryProjection?.upgrades.scepter ?? false;
   const shard = inventoryProjection?.upgrades.shard ?? false;
+  const { abilityLevels, selectedTalents } = build;
+  const skillBuild = useMemo(
+    () => ({ abilityLevels, selectedTalents }),
+    [abilityLevels, selectedTalents],
+  );
   const abilityProjection = useMemo(
     () =>
       projectHeroAbilityStats(
         abilities,
         rules,
-        build,
+        skillBuild,
         { scepter, shard },
         sourceCommit,
       ),
-    [abilities, rules, build, scepter, shard, sourceCommit],
+    [abilities, rules, skillBuild, scepter, shard, sourceCommit],
   );
   const statStages = useMemo(() => {
     const upgrades = { scepter: false, shard: false };
     const itemModifiers: import("@/domain/hero-build").HeroStatModifier[] = [];
     const abilityModifiers = () =>
-      projectHeroAbilityStats(abilities, rules, build, upgrades, sourceCommit)
-        .modifiers;
+      projectHeroAbilityStats(
+        abilities,
+        rules,
+        skillBuild,
+        upgrades,
+        sourceCommit,
+      );
+    const initialAbilities = abilityModifiers();
     const stages: HeroBuildContextValue["statStages"] = [
-      { source: null, modifiers: abilityModifiers() },
+      { source: null, modifiers: initialAbilities.modifiers },
     ];
     let appliedAbilityModifiers = stages[0].modifiers;
     for (const source of inventoryProjection?.sources ?? []) {
       itemModifiers.push(...source.modifiers);
       if (source.upgrade && !upgrades[source.upgrade]) {
         upgrades[source.upgrade] = true;
-        appliedAbilityModifiers = abilityModifiers();
+        appliedAbilityModifiers = abilityModifiers().modifiers;
       }
       stages.push({
         source,
         modifiers: [...itemModifiers, ...appliedAbilityModifiers],
       });
     }
-    return stages;
-  }, [abilities, rules, build, sourceCommit, inventoryProjection]);
+    return { stages, initialSources: initialAbilities.sources };
+  }, [abilities, rules, skillBuild, sourceCommit, inventoryProjection]);
   const draftKey = [
     "medota2:build:v1",
     catalogVersion,
     sourceCommit,
     heroSlug,
-    inventoryCatalog?.source.adapterVersion,
+    inventoryCatalog?.source.adapterVersion ?? INVENTORY_ADAPTER_VERSION,
   ].join(":");
   const readDraft = useCallback(
     (raw: string) =>
@@ -284,6 +406,10 @@ export function HeroBuildProvider({
   );
   const value = useMemo(
     () => ({
+      bounds,
+      attackType,
+      sourceCommit,
+      abilities,
       draftKey,
       readDraft,
       applyDraft,
@@ -293,6 +419,8 @@ export function HeroBuildProvider({
       dispatch,
       inventory,
       inventoryCatalog,
+      inventoryPending,
+      inventoryFailure,
       abilityImageVersion,
       statusCatalogLoading,
       statusCatalogError,
@@ -301,12 +429,17 @@ export function HeroBuildProvider({
       itemImageVersion,
       inventoryProjection,
       abilityProjection,
-      statStages,
+      statStages: statStages.stages,
+      initialSources: statStages.initialSources,
       inventoryDispatch,
       reset,
       resetVersion,
     }),
     [
+      bounds,
+      attackType,
+      sourceCommit,
+      abilities,
       draftKey,
       readDraft,
       applyDraft,
@@ -316,6 +449,8 @@ export function HeroBuildProvider({
       dispatch,
       inventory,
       inventoryCatalog,
+      inventoryPending,
+      inventoryFailure,
       abilityImageVersion,
       statusCatalogLoading,
       statusCatalogError,
@@ -332,11 +467,11 @@ export function HeroBuildProvider({
   );
   const abilityValue = useMemo(
     () => ({
-      build,
+      build: skillBuild,
       rules,
       dispatch,
       appliedStats: abilityProjection.applied,
-      selectedTalents: build.selectedTalents,
+      selectedTalents: skillBuild.selectedTalents,
       talents,
       upgrades: { scepter, shard },
       choices,
@@ -344,7 +479,7 @@ export function HeroBuildProvider({
       resetVersion,
     }),
     [
-      build,
+      skillBuild,
       rules,
       dispatch,
       abilityProjection.applied,

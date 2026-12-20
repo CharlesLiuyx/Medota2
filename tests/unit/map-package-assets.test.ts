@@ -4,17 +4,21 @@ import { templateCampTitle } from "@/importers/dota-map/economy";
 import type { MapPoint, MapPackage } from "@/domain/map/schema";
 import manifest from "@/data/map/package-icons.v1.json";
 import { canonicalJsonSha256 } from "@/lib/hash";
+import { sha256 } from "@/importers/dota-map/files";
 import { supplementUnitBindings } from "@/server/assets/map-unit-bindings";
 import {
   mapPackageIcons,
   mapDisplayIcons,
   nativeHeroIconUrl,
   readMapPackageIcon,
+  readMarkerAvailability,
 } from "@/server/map/package-icons";
 import type { ActiveDatasetMeta } from "@/server/repositories/heroes";
 vi.mock("server-only", () => ({}));
 const db = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock("@/server/db/client", () => ({ getWebDatabase: async () => db }));
+vi.mock("@/server/db/client", () => ({
+  getWebDatabase: vi.fn(async () => db),
+}));
 
 describe("reviewed v3 map artwork", () => {
   it("covers every package image and 108 mapped points without relabeling missing shrines", () => {
@@ -195,6 +199,77 @@ describe("7.41f display template", () => {
       expect(result.points).toEqual(valid ? { [point.id]: asset.key } : {});
       expect(result.missing).toEqual(valid ? [] : [point.id]);
     }
+  });
+  it("overlaps the provider read without using its points for another map", async () => {
+    const asset = manifest.assets.find(
+      (a) => a.key === "minimap_creepcamp_mid",
+    )!;
+    db.query.mockClear();
+    db.query.mockResolvedValueOnce({
+      rows: [{ key: asset.key, hash: asset.objectSha256 }],
+    });
+    const available = readMarkerAvailability();
+    const map = {
+      provenance: { client_version: null },
+      points: [point],
+    } as MapPackage;
+    const result = await mapDisplayIcons("", map, "new", available);
+    expect(db.query).toHaveBeenCalledOnce();
+    expect(db.query.mock.lastCall?.[1][1]).toContain(asset.key);
+    expect(result.points).toEqual({ [point.id]: asset.key });
+    expect(result.missing).toEqual([]);
+  });
+  it("shares only checked original marker images with the same database", async () => {
+    const asset = manifest.assets.find(
+      (a) => a.key === "minimap_creepcamp_mid",
+    )!;
+    const other = manifest.assets.find((a) => a.key === "minimap_tower90")!;
+    const map = {
+      provenance: { client_version: null },
+      points: [point],
+    } as MapPackage;
+    const content = Buffer.from("small marker");
+    const blob = {
+      key: asset.key,
+      hash: asset.objectSha256,
+      content,
+      mime_type: "image/png",
+      content_sha256: sha256(content),
+      logical_path: "marker",
+    };
+    const original = () =>
+      readMapPackageIcon(asset.key, asset.objectSha256, null);
+    db.query.mockClear();
+    db.query.mockResolvedValueOnce({
+      rows: [{ ...blob, content: Buffer.from("wrong") }],
+    });
+    await mapDisplayIcons("", map, "new");
+    db.query.mockResolvedValueOnce({ rows: [] });
+    expect(await original()).toBeNull();
+    db.query.mockResolvedValueOnce({
+      rows: [blob, { ...blob, key: other.key, hash: other.objectSha256 }],
+    });
+    await mapDisplayIcons("", map, "new");
+    expect(db.query.mock.lastCall?.[1][1]).toEqual([asset.key]);
+    expect((await original())?.content).toEqual(content);
+    expect(db.query).toHaveBeenCalledTimes(3);
+    db.query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+    expect(
+      await readMapPackageIcon(asset.key, asset.objectSha256, 32),
+    ).toBeNull();
+    expect(
+      await readMapPackageIcon(other.key, other.objectSha256, null),
+    ).toBeNull();
+    expect(db.query).toHaveBeenCalledTimes(5);
+    const { getWebDatabase } = await import("@/server/db/client");
+    const newReader = { query: vi.fn().mockResolvedValueOnce({ rows: [] }) };
+    vi.mocked(getWebDatabase).mockResolvedValueOnce(
+      newReader as unknown as Awaited<ReturnType<typeof getWebDatabase>>,
+    );
+    expect(await original()).toBeNull();
+    expect(newReader.query).toHaveBeenCalledOnce();
   });
   it("uses a short title only for a matching composition", () => {
     const group = {

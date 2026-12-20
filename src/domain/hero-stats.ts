@@ -153,7 +153,8 @@ export function heroStatsAtLevel(
             ? op("×", n(0.45), op("+", strength, agility, intelligence))
             : n(null);
   const resistance = (
-    stat: "magicResistance" | "evasion" | "cooldownReduction",
+    stat:
+      "magicResistance" | "evasion" | "cooldownReduction" | "manaCostReduction",
     initial: StatExpression,
   ) =>
     round(
@@ -168,7 +169,9 @@ export function heroStatsAtLevel(
               (m) =>
                 m.stat === stat &&
                 m.kind ===
-                  (stat === "cooldownReduction" ? "flat" : "resistance"),
+                  (stat === "cooldownReduction" || stat === "manaCostReduction"
+                    ? "flat"
+                    : "resistance"),
             )
             .reduce(
               (remaining, m, index) =>
@@ -303,7 +306,7 @@ export function heroStatsAtLevel(
     ),
     baseAttackTime: withPercent(raw("attack_rate"), "baseAttackTime"),
     spellAmplification: flat("spellAmplification"),
-    manaCostReduction: flat("manaCostReduction"),
+    manaCostReduction: resistance("manaCostReduction", n(1)),
     slowResistance: flat("slowResistance"),
     knockbackResistance: flat("knockbackResistance"),
     statusResistance: flat("statusResistance"),
@@ -314,6 +317,8 @@ export function heroStatsAtLevel(
     goldPerMinute: flat("goldPerMinute"),
     healingAmplification: flat("healingAmplification"),
     outgoingDamage: flat("outgoingDamage"),
+    castRangePercent: flat("castRangePercent"),
+    spellAreaBonus: flat("spellAreaBonus"),
     spellArea: flat("spellArea"),
     castRangeBonus: flat("castRangeBonus"),
     cooldownReduction: resistance("cooldownReduction", n(1)),

@@ -1,10 +1,14 @@
-import { ResourceCache } from "@/lib/resource-cache";
+import {
+  unitSnapshots as cache,
+  cachedUnitTokens,
+  dictionaryPaths,
+  snapshotReader,
+} from "./source-cache";
 import { pinnedVpkRoots } from "./source-roots";
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { promisify } from "node:util";
+import { setImmediate as yieldToRequests } from "node:timers/promises";
 import { loadLocalEnv } from "@/config/env";
-import { adaptUnits, unitTokens, UNIT_ADAPTER_VERSION } from "./unit-adapter";
+import { adaptUnits, UNIT_ADAPTER_VERSION } from "./unit-adapter";
 import {
   nameSupplementProvenance,
   supplementEntityNames,
@@ -15,15 +19,7 @@ export interface UnitSnapshotMeta {
   sourceRepository: string;
   clientVersion: string;
 }
-const exec = promisify(execFile);
-const cache = new ResourceCache<
-  (ReturnType<typeof adaptUnits> & { provenance: object }) | null
->({ entries: 2, bytes: 48 * 1024 * 1024 });
-const paths = [
-  "scripts/npc/npc_units.txt",
-  "resource/localization/abilities_schinese.txt",
-  "resource/localization/abilities_english.txt",
-];
+const paths = ["scripts/npc/npc_units.txt", ...dictionaryPaths];
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 export async function readPinnedUnitSnapshot(
   meta: UnitSnapshotMeta,
@@ -43,25 +39,33 @@ export async function readPinnedUnitSnapshot(
     for (const root of roots) {
       let files: string[];
       try {
-        const read = async (path: string) =>
-          (
-            await exec(
-              "git",
-              ["-C", root, "show", `${meta.sourceCommit}:${path}`],
-              { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 5000 },
-            )
-          ).stdout;
-        if (sha(await read("steam.inf")) !== record.raw_sha256) continue;
+        const read = await snapshotReader(
+          root,
+          meta.sourceCommit,
+          record.raw_sha256,
+        );
+        if (!read) continue;
         files = await Promise.all(paths.map(read));
       } catch {
         continue;
       }
       // Validation failures propagate: never silently accept a malformed snapshot.
-      const adapted = adaptUnits(
-        files[0],
-        supplementEntityNames(unitTokens(files[1]), meta.sourceCommit, "zh-CN"),
-        supplementEntityNames(unitTokens(files[2]), meta.sourceCommit, "en"),
+      // A cold unit read can parse two multi-megabyte dictionaries. Service
+      // waiting requests before adapting the next language and the units.
+      await yieldToRequests();
+      const chinese = supplementEntityNames(
+        cachedUnitTokens(files[1]),
+        meta.sourceCommit,
+        "zh-CN",
       );
+      await yieldToRequests();
+      const english = supplementEntityNames(
+        cachedUnitTokens(files[2]),
+        meta.sourceCommit,
+        "en",
+      );
+      await yieldToRequests();
+      const adapted = adaptUnits(files[0], chinese, english);
       const snapshot = {
         ...adapted,
         provenance: {

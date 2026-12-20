@@ -11,11 +11,13 @@ export function ShadowrazeCard({
   tokens,
   assetVersion,
   lang,
+  firstRow,
 }: {
   abilities: [TooltipAbility, TooltipAbility, TooltipAbility];
   tokens: Record<string, string>;
   assetVersion: string;
   lang: string;
+  firstRow?: boolean;
 }) {
   const locale = useLocale();
   const t = useTranslations();
@@ -54,6 +56,7 @@ export function ShadowrazeCard({
         id={`skill-${abilities[0].internal_name}`}
         ability={abilities[selected]}
         adjustableLevel
+        firstRow={firstRow}
         tokens={tokens}
         assetVersion={assetVersion}
         lang={lang}

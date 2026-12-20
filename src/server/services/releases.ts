@@ -1,35 +1,49 @@
 import "server-only";
 import { visibleCatalogs } from "@/server/catalog-visibility";
 import { cache } from "react";
+import { after } from "next/server";
+import { prioritizePage } from "./change-priority";
 import { notFound, redirect } from "next/navigation";
 import type { ReleaseIndex, ReleaseOption } from "@/domain/releases";
 import { canonicalReleaseId, readReleaseParameter } from "@/domain/releases";
 import { getWebDatabase } from "@/server/db/client";
-import { getMapVersions } from "@/server/map/store";
-import { getGameplayVersion } from "./gameplay-version";
+import { getMapVersions } from "@/server/map/collection";
+import { getCatalogMeta } from "@/server/repositories/heroes";
+import { readPinnedGameplayVersion } from "@/importers/dota-vpk/gameplay-version";
 import type { SearchParams } from "./hero-filters";
 
 export const getReleaseIndex = cache(
   async function getReleaseIndex(): Promise<ReleaseIndex> {
-    const maps = await getMapVersions();
     const mapOnly = process.env.MEDOTA2_WORKBENCH_MAPS_ONLY === "1";
-    const db = mapOnly ? null : await getWebDatabase();
+    const [maps, db] = await Promise.all([
+      getMapVersions(),
+      mapOnly ? null : getWebDatabase(),
+    ]);
+    // The commit and steam.inf digest come from the same visible snapshot.
+    // Read every pair together instead of checking out one connection per release.
     const catalogs = db
       ? (
           await db.query<{
             id: string;
             client: string;
             commit: string;
+            steam_hash: string | null;
             current: boolean;
             imported_at: Date;
           }>(`${visibleCatalogs(db.identity.environment)}
-       SELECT id, client, commit, imported_at, is_current AS current FROM visible_catalogs
+       SELECT id, client, commit, imported_at, is_current AS current,
+              (SELECT f.raw_sha256 FROM source_snapshot_files f
+               WHERE f.source_snapshot_id = v.source_snapshot_id
+               AND f.source_path = 'steam.inf') AS steam_hash
+         FROM visible_catalogs v
        ORDER BY CASE WHEN client ~ '^[0-9]{1,12}$' THEN client::bigint END DESC NULLS LAST, created_at DESC, id`)
         ).rows
       : [];
     const releases: ReleaseOption[] = await Promise.all(
       catalogs.map(async (catalog) => {
-        const patch = await getGameplayVersion(catalog.id, catalog.commit);
+        const patch = catalog.steam_hash
+          ? await readPinnedGameplayVersion(catalog.commit, catalog.steam_hash)
+          : null;
         const matching = patch
           ? (maps?.versions.filter((m) => m.patch === patch) ?? [])
           : [];
@@ -40,6 +54,7 @@ export const getReleaseIndex = cache(
           label: `${patch ?? "补丁未知"} · ${catalog.client}`,
           catalogId: catalog.id,
           mapId: map?.id ?? null,
+          mapOverviewUrl: map?.overviewUrl,
           catalogClient: catalog.client,
           mapClient: map?.clientVersion ?? null,
           sourceCommit: catalog.commit,
@@ -75,6 +90,7 @@ export const getReleaseIndex = cache(
           label: `${map.patch}${map.clientVersion ? ` · ${map.clientVersion}` : ""}`,
           catalogId: null,
           mapId: map.id,
+          mapOverviewUrl: map.overviewUrl,
           catalogClient: null,
           mapClient: map.clientVersion,
           sourceCommit: null,
@@ -94,6 +110,7 @@ export const getReleaseIndex = cache(
 
 export async function resolveRelease(
   value: string | string[] | undefined,
+  { catalogPage = false }: { catalogPage?: boolean } = {},
 ): Promise<ReleaseOption | null> {
   let id: string | undefined;
   try {
@@ -101,7 +118,17 @@ export async function resolveRelease(
   } catch {
     notFound();
   }
-  const index = await getReleaseIndex();
+  // For a canonical catalog URL both visibility checks already have their
+  // inputs. React shares this exact metadata read with the page/repository.
+  // Never speculate about the current head, a map alias or a map-only process.
+  const [index] = await Promise.all([
+    getReleaseIndex(),
+    catalogPage &&
+    id?.startsWith("c:") &&
+    process.env.MEDOTA2_WORKBENCH_MAPS_ONLY !== "1"
+      ? getCatalogMeta(id.slice(2))
+      : null,
+  ]);
   const selected = index.releases.find(
     (r) => r.id === (id ? canonicalReleaseId(index, id) : index.defaultRelease),
   );
@@ -111,7 +138,11 @@ export async function resolveRelease(
 
 /** Canonical URLs pin the read context before any entity query. */
 export async function resolvePageRelease(path: string, params: SearchParams) {
-  const selected = await resolveRelease(params.release);
+  if (path !== "/changes") prioritizePage(after);
+  const selected = await resolveRelease(params.release, {
+    catalogPage:
+      /^\/(heroes|abilities|units|items|attributes|research)(\/|$)/u.test(path),
+  });
   if (selected && params.release !== selected.id) {
     const query = new URLSearchParams(
       Object.entries(params).flatMap(([k, v]) =>

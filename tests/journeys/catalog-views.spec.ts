@@ -3,6 +3,183 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import type { ReleaseIndex } from "@/domain/releases";
 import { expect, test } from "../e2e/test-fixture";
 
+for (const [entity, query] of [
+  ["heroes", "&q=antimage"],
+  ["abilities", ""],
+] as const) {
+  test(`${entity}: a header under the pointer keeps its menu target during hydration`, async ({
+    page,
+  }) => {
+    let resume!: () => void;
+    const scripts = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    await page.route("**/_next/static/**", async (route) => {
+      if (route.request().resourceType() === "script") await scripts;
+      await route.fallback();
+    });
+    const table = page.locator("[data-entity-catalog-table]");
+    const heading = table.locator('thead th[data-catalog-column="entity"]');
+    const more = heading.getByRole("button", {
+      name: "配置对象列",
+      exact: true,
+    });
+    try {
+      await page.goto(`/${entity}?lang=zh-CN&view=table${query}`, {
+        waitUntil: "commit",
+      });
+      await heading.hover();
+      await more.hover();
+      const box = await more.boundingBox();
+      expect(box).not.toBeNull();
+      const x = box!.x + box!.width / 2;
+      const y = box!.y + box!.height / 2;
+      const calculations = table.locator("[data-ability-calculations]");
+      const initialPanels = await calculations.count();
+      resume();
+      await expect(table).toHaveAttribute("data-catalog-table-ready", "true");
+      await expect(calculations).toHaveCount(initialPanels);
+      await expect(
+        page.getByRole("button", { name: "表格视图" }),
+      ).toBeEnabled();
+      // Use the point the visitor already reached, without moving to a new box.
+      expect(
+        await more.evaluate(
+          (node, p) => node.contains(document.elementFromPoint(p.x, p.y)),
+          { x, y },
+        ),
+      ).toBe(true);
+      await page.mouse.click(x, y);
+      await expect(
+        page.getByRole("dialog", { name: "配置对象列" }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.mouse.move(0, 0);
+      await expect
+        .poll(() =>
+          table
+            .locator("table")
+            .evaluate((node) =>
+              node.style.getPropertyValue("--table-column-0-width"),
+            ),
+        )
+        .toMatch(/^\d+px$/);
+    } finally {
+      resume();
+    }
+  });
+}
+
+async function pauseTableAttributes(page: Page) {
+  let resume!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const endpoint = "**/api/catalog/table-attributes?*";
+  await page.route(endpoint, async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  return { endpoint, resume };
+}
+
+for (const lang of ["zh-CN", "en"]) {
+  test(`heroes: the category menu stays under the pointer while attributes load (${lang})`, async ({
+    page,
+  }) => {
+    const { endpoint, resume } = await pauseTableAttributes(page);
+    const table = page.locator("[data-entity-catalog-table]");
+    const heading = table.locator('thead th[data-catalog-column="category"]');
+    const menu = heading.locator("button[aria-haspopup]");
+    const growth = table.locator(
+      'thead th[data-catalog-column*="strength_gain"] button:not([aria-haspopup])',
+    );
+    try {
+      await Promise.all([
+        page.waitForRequest(endpoint),
+        page.goto(`/heroes?lang=${lang}&view=table&q=antimage`),
+      ]);
+      await expect(table.locator("thead th")).toHaveCount(27);
+      await expect(growth).toBeDisabled();
+      await heading.hover();
+      await menu.hover();
+      const before = await menu.boundingBox();
+      expect(before).not.toBeNull();
+      const title = await menu.getAttribute("aria-label");
+      expect(title).toBeTruthy();
+      await expect(table).toHaveAttribute("data-catalog-table-ready", "false");
+      const rows = await table.evaluateHandle((node) => [
+        ...node.querySelectorAll("tr[data-catalog-entity]"),
+      ]);
+      resume();
+      await expect(table).toHaveAttribute("data-catalog-table-ready", "true");
+      await expect(growth).toBeEnabled();
+      // Refreshing the fields must not replace rows the visitor already sees.
+      expect(
+        await rows.evaluate(
+          (initial) =>
+            initial.length > 0 && initial.every((row) => row.isConnected),
+        ),
+      ).toBe(true);
+      expect(await menu.boundingBox()).toEqual(before);
+      await page.mouse.click(
+        before!.x + before!.width / 2,
+        before!.y + before!.height / 2,
+      );
+      await expect(page.getByRole("dialog", { name: title! })).toBeVisible();
+    } finally {
+      resume();
+    }
+  });
+}
+
+test("abilities: page loading and retry keep the table header in place", async ({
+  page,
+}) => {
+  let resume!: () => void;
+  const first = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  let pages = 0;
+  await page.route("**/api/catalog/replica", (route) => route.abort());
+  await page.route("**/api/catalog/abilities?*", async (route) => {
+    if (
+      new URL(route.request().url()).searchParams.has("after") &&
+      ++pages === 1
+    ) {
+      await first;
+      await route.fulfill({ status: 503, json: { message: "retry" } });
+    } else await route.fallback();
+  });
+  const heading = page.locator('thead th[data-catalog-column="entity"]');
+  const sort = heading.getByRole("button", { name: /按对象.*排序/ });
+  const top = () => heading.evaluate((th) => th.getBoundingClientRect().top);
+  try {
+    await page.goto("/abilities?lang=zh-CN&view=table");
+    await expect.poll(() => pages).toBe(1);
+    const status = page
+      .getByRole("status")
+      .filter({ hasText: "加载表格后可排序" });
+    await expect(status).toBeInViewport();
+    await expect(status).toHaveCSS("pointer-events", "none");
+    await expect(sort).toBeDisabled();
+    const initialTop = await top();
+    resume();
+    const retry = page.getByRole("alert").getByRole("button", { name: "重试" });
+    await expect(retry).toBeInViewport();
+    await expect(sort).toBeDisabled();
+    expect(await top()).toBe(initialTop);
+    await retry.click();
+    await expect(sort).toBeEnabled();
+    await expect(retry).toHaveCount(0);
+    await expect(status).toHaveCount(0);
+    expect(await top()).toBe(initialTop);
+    expect(pages).toBeGreaterThan(1);
+  } finally {
+    resume();
+  }
+});
+
 async function usesCatalogFixture(request: APIRequestContext) {
   const response = await request.get("/api/releases");
   expect(response.ok()).toBe(true);
@@ -10,6 +187,42 @@ async function usesCatalogFixture(request: APIRequestContext) {
   const selected = index.releases.find((r) => r.id === index.defaultRelease);
   expect(selected).toBeTruthy();
   return selected!.catalogClient?.startsWith("fixture-") ?? false;
+}
+
+for (const entity of ["items", "units"]) {
+  test(`${entity}: incoming attributes retain the visible rows and keyboard focus`, async ({
+    page,
+    request,
+  }) => {
+    test.skip(await usesCatalogFixture(request), "Requires the full catalog.");
+    const { endpoint, resume } = await pauseTableAttributes(page);
+    const table = page.locator("[data-entity-catalog-table]");
+    const chunk = table.locator("tbody[data-infinite-list-chunk]").first();
+    const link = chunk.locator(`a[href^="/${entity}/"]`).first();
+    try {
+      await Promise.all([
+        page.waitForRequest(endpoint),
+        page.goto(`/${entity}?lang=zh-CN&view=table`),
+      ]);
+      await link.focus();
+      await expect(link).toBeFocused();
+      await expect(table).toHaveAttribute("data-catalog-table-ready", "false");
+      const rows = await chunk.evaluateHandle((node) => [
+        ...node.querySelectorAll("tr[data-catalog-entity]"),
+      ]);
+      resume();
+      await expect(table).toHaveAttribute("data-catalog-table-ready", "true");
+      expect(
+        await rows.evaluate(
+          (initial) =>
+            initial.length > 0 && initial.every((row) => row.isConnected),
+        ),
+      ).toBe(true);
+      await expect(link).toBeFocused();
+    } finally {
+      resume();
+    }
+  });
 }
 
 async function expectMissingFixtureSource(page: Page, entity: string) {

@@ -1,27 +1,37 @@
 "use client";
 import type { Translator } from "@/i18n/messages";
 import { useTranslations } from "@/i18n/provider";
-import { EntityCatalogTable } from "./entity-catalog-table";
+import {
+  EntityCatalogTable,
+  type AbilityTableMode,
+} from "./entity-catalog-table";
 import { abilityTableEntry } from "./catalog-table-projections";
 import { useLocale } from "@/i18n/provider";
 import { memo, useCallback } from "react";
 import type { AbilityCardRow } from "@/server/repositories/abilities";
 import type { VersionedListSlice } from "@/domain/infinite-list";
 import { AbilityCard } from "./ability-card";
+import type { PurposeFilter } from "@/domain/ability-purpose/filter";
 import { InfiniteList, type InfiniteListMessages } from "./infinite-list";
 export interface InfiniteAbilityCatalogProps {
+  tableMode?: AbilityTableMode;
+  purposeFilter?: PurposeFilter;
   initialSlice: VersionedListSlice<AbilityCardRow>;
   endpoint: string;
   local?: boolean;
   paused?: boolean;
+  preferReplica?: boolean;
   view?: "grid" | "table";
   lang: "en" | "zh-CN";
 }
 export const InfiniteAbilityCatalog = memo(function InfiniteAbilityCatalog({
+  tableMode,
+  purposeFilter,
   initialSlice,
   endpoint,
   local = false,
   paused = false,
+  preferReplica,
   lang,
   view = "grid",
 }: InfiniteAbilityCatalogProps) {
@@ -29,20 +39,28 @@ export const InfiniteAbilityCatalog = memo(function InfiniteAbilityCatalog({
   const locale = useLocale();
   const project = useCallback(
     (item: AbilityCardRow) =>
-      abilityTableEntry(item, initialSlice.assetDatasetVersionId, locale, t),
-    [initialSlice.assetDatasetVersionId, locale, t],
+      abilityTableEntry(
+        item,
+        initialSlice.assetDatasetVersionId,
+        locale,
+        t,
+        purposeFilter,
+      ),
+    [initialSlice.assetDatasetVersionId, locale, t, purposeFilter],
   );
   if (view === "table")
     return (
       <EntityCatalogTable
         kind="ability"
+        abilityTableMode={tableMode}
+        purposeFilter={purposeFilter}
         source={
           local
             ? {
                 kind: "local",
                 items: initialSlice.items,
                 chunkSize: 8,
-                identity: `${endpoint}:table:local`,
+                identity: endpoint,
               }
             : { kind: "remote", endpoint, initialSlice }
         }
@@ -64,7 +82,7 @@ export const InfiniteAbilityCatalog = memo(function InfiniteAbilityCatalog({
               chunkSize: 48,
               identity: `${endpoint}:local`,
             }
-          : { kind: "remote", endpoint, initialSlice }
+          : { kind: "remote", endpoint, initialSlice, preferReplica }
       }
       showComplete
       getKey={abilityKey}
@@ -86,6 +104,7 @@ export const InfiniteAbilityCatalog = memo(function InfiniteAbilityCatalog({
             >
               <AbilityCard
                 ability={ability}
+                purposeFilter={purposeFilter}
                 assetVersion={initialSlice.assetDatasetVersionId}
                 lang={lang}
               />

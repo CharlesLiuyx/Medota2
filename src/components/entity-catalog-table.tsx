@@ -1,6 +1,21 @@
 "use client";
 
 import {
+  damageTypeColumn,
+  abilityTablePlan,
+  pendingAbilityColumns,
+  prioritizeAbilityColumns,
+} from "@/presentation/ability-table-columns";
+import type { PurposeFilter } from "@/domain/ability-purpose/filter";
+import { abilityTableStat } from "./ability-table-stat";
+import { abilityRatingField, AbilityRatingInfo } from "./ability-rating";
+import {
+  calcKey,
+  isCalculatedColumn,
+  isOutputColumn,
+} from "@/domain/ability-purpose/ratings";
+import { DamageType } from "./damage-type";
+import {
   memo,
   useCallback,
   useEffect,
@@ -11,10 +26,13 @@ import {
 import { parseStatFilters } from "@/domain/search/catalog";
 import { SearchInput } from "./ui/search-input";
 import { TextWidthSample } from "./ui/text-width-sample";
-import { ArrowUpDown } from "lucide-react";
 import { HERO_ROLES } from "@/domain/heroes";
 import { labels } from "@/presentation/dota";
-import { HERO_DEFAULT_TABLE_COLUMNS } from "@/presentation/catalog-table-columns";
+import {
+  HERO_DEFAULT_TABLE_COLUMNS,
+  currentColumnKey,
+  pendingHeroColumns,
+} from "@/presentation/catalog-table-columns";
 import { CatalogTableHeader } from "./catalog-table-header";
 import headerStyles from "./catalog-table-header.module.css";
 import { useSearchParams } from "next/navigation";
@@ -42,6 +60,7 @@ import {
 } from "./entity-reference";
 import { GroupedTable, type GroupedTableColumn } from "./ui/grouped-table";
 import {
+  isCompleteCatalogSlice,
   loadCompleteList,
   type InfiniteListSource,
   type RemoteCursorListSource,
@@ -49,6 +68,7 @@ import {
 
 export interface CatalogTableEntry {
   entity: EntityPreview;
+  preview?: ReactNode;
   category: string;
   fields: Array<{
     key: string;
@@ -56,11 +76,16 @@ export interface CatalogTableEntry {
     value: ReactNode;
     renderValue?: (decimals?: number) => ReactNode;
     sortValue: CatalogSortValue;
+    sortGroup?: string;
+    samples?: string[];
     attributeKey?: string;
   }>;
 }
+export type AbilityTableMode = "raw" | "comparisons" | "ratings";
 interface CatalogTableProps<T> {
   kind: AttributeOwnerKind;
+  abilityTableMode?: AbilityTableMode;
+  purposeFilter?: PurposeFilter;
   columnItems?: readonly T[];
   source: InfiniteListSource<T>;
   getKey: (item: T) => string | number;
@@ -77,6 +102,8 @@ export function EntityCatalogTable<T>(props: CatalogTableProps<T>) {
 /** Sorting requires the complete filtered result, including when IndexedDB is unavailable. */
 function ResolvedCatalogTable<T>({
   kind,
+  abilityTableMode,
+  purposeFilter,
   columnItems,
   attributes,
   source,
@@ -91,6 +118,10 @@ function ResolvedCatalogTable<T>({
   const remote = source.kind === "remote" ? source : undefined;
   const endpoint = remote?.endpoint ?? "";
   const initialSlice = remote?.initialSlice;
+  const wholePage = useMemo(
+    () => initialSlice && isCompleteCatalogSlice(initialSlice, getKey),
+    [initialSlice, getKey],
+  );
   const [result, setResult] = useState<{
     initial: RemoteCursorListSource<T>["initialSlice"];
     items: T[];
@@ -99,7 +130,7 @@ function ResolvedCatalogTable<T>({
   const error = Boolean(initialSlice && errorSource === initialSlice);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (paused || !initialSlice) return;
+    if (paused || !initialSlice || wholePage) return;
     const controller = new AbortController();
     void loadCompleteList(
       { kind: "remote", endpoint, initialSlice },
@@ -114,23 +145,52 @@ function ResolvedCatalogTable<T>({
         if (!controller.signal.aborted) setErrorSource(initialSlice);
       });
     return () => controller.abort();
-  }, [endpoint, initialSlice, getKey, paused, attempt]);
-  const complete =
-    source.kind === "local" ||
-    Boolean(result && result.initial === initialSlice);
+  }, [endpoint, initialSlice, getKey, paused, attempt, wholePage]);
+  const loaded =
+    result && result.initial === initialSlice ? result.items : undefined;
+  const complete = source.kind === "local" || Boolean(wholePage || loaded);
   return (
     <>
+      <CatalogRows
+        kind={kind}
+        abilityTableMode={abilityTableMode}
+        purposeFilter={purposeFilter}
+        columnItems={columnItems}
+        attributes={attributes}
+        items={
+          source.kind === "local"
+            ? source.items
+            : (loaded ?? source.initialSlice.items)
+        }
+        project={project}
+        identity={
+          source.kind === "local"
+            ? (source.identity ?? "catalog")
+            : `${endpoint}:${complete}`
+        }
+        windowIdentity={
+          source.kind === "local"
+            ? source.identity
+            : kind === "ability"
+              ? source.endpoint
+              : undefined
+        }
+        label={label}
+        ready={complete}
+      />
+      {/* Loading more pages must not move the sort and menu targets. */}
       {!complete && (
         <p
           role={error ? "alert" : "status"}
-          className="mb-2 text-xs text-[var(--text-muted)]"
+          className="pointer-events-none sticky bottom-2 z-10 mx-auto w-fit rounded bg-[var(--surface-elevated)] px-3 py-1 text-xs text-[var(--text-secondary)] shadow"
         >
           {error
             ? t("表格资料加载失败。")
             : t("正在准备完整表格，完成后可排序…")}
           {error && (
             <button
-              className="ml-2 underline"
+              type="button"
+              className="pointer-events-auto ml-2 underline"
               onClick={() => {
                 setErrorSource(undefined);
                 setAttempt(attempt + 1);
@@ -141,26 +201,6 @@ function ResolvedCatalogTable<T>({
           )}
         </p>
       )}
-      <CatalogRows
-        kind={kind}
-        columnItems={columnItems}
-        attributes={attributes}
-        items={
-          source.kind === "local"
-            ? source.items
-            : complete
-              ? result!.items
-              : source.initialSlice.items
-        }
-        project={project}
-        identity={
-          source.kind === "local"
-            ? (source.identity ?? "catalog")
-            : `${endpoint}:${complete}`
-        }
-        label={label}
-        ready={complete}
-      />
     </>
   );
 }
@@ -189,45 +229,70 @@ const CatalogField = memo(function CatalogField({
   );
 });
 type TableGroup = { key: string; rows: TableRow[] };
+// Replica searches return the same immutable rows. Keep their projections
+// only while this table uses the same locale and asset-aware projector.
+function createRowProjector<T>(project: (item: T) => CatalogTableEntry) {
+  const rows = new WeakMap<object, TableRow>();
+  return (item: T) => {
+    const key = item && typeof item === "object" ? item : null;
+    const previous = key && rows.get(key);
+    if (previous) return previous;
+    const entry = project(item);
+    const row = {
+      ...entry,
+      fieldsByKey: new Map(entry.fields.map((field) => [field.key, field])),
+    };
+    if (key) rows.set(key, row);
+    return row;
+  };
+}
+
+const rowKey = (entry: TableRow) => entry.entity.key;
+const rowProps = (entry: TableRow) => ({
+  "data-catalog-entity": entry.entity.key,
+});
 function CatalogRows<T>({
   kind,
+  abilityTableMode,
+  purposeFilter,
   columnItems,
   attributes,
   items,
   project,
   identity,
+  windowIdentity,
   label,
   ready = true,
 }: {
   kind: AttributeOwnerKind;
+  abilityTableMode?: AbilityTableMode;
+  purposeFilter?: PurposeFilter;
   columnItems?: readonly T[];
   attributes: ReturnType<typeof useCatalogTableAttributes>;
   items: readonly T[];
   project: (item: T) => CatalogTableEntry;
   identity: string;
+  windowIdentity?: string;
   label: string;
   ready?: boolean;
 }) {
   const t = useTranslations();
   const locale = useLocale();
   const params = useSearchParams();
-  const sortKey = params.get("sort") ?? (kind === "hero" ? "category" : "");
+  const sortKey = currentColumnKey(
+    kind,
+    params.get("sort") ?? (kind === "hero" ? "category" : ""),
+  );
   const direction = params.get("order") === "desc" ? "desc" : "asc";
-  const preferences = useCatalogColumns(kind);
+  const allItems = columnItems ?? items;
+  const projectRow = useMemo(() => createRowProjector(project), [project]);
   const projectedItems = useMemo(
-    () => new Map((columnItems ?? items).map((item) => [item, project(item)])),
-    [columnItems, items, project],
+    () => allItems.map(projectRow),
+    [allItems, projectRow],
   );
   const basicEntries = useMemo(
-    () =>
-      items.map((item) => {
-        const entry = projectedItems.get(item) ?? project(item);
-        return {
-          ...entry,
-          fieldsByKey: new Map(entry.fields.map((field) => [field.key, field])),
-        };
-      }),
-    [items, project, projectedItems],
+    () => (allItems === items ? projectedItems : items.map(projectRow)),
+    [allItems, items, projectedItems, projectRow],
   );
   const baseFields = useMemo(() => {
     const all = new Map<string, string>();
@@ -246,6 +311,12 @@ function CatalogRows<T>({
           }
         : kind === "ability"
           ? {
+              ...(projectedItems.some((entry) =>
+                entry.fieldsByKey.has("strength"),
+              )
+                ? { strength: "强度" }
+                : {}),
+              purpose: "作用",
               owners: "所属英雄",
               description: "效果说明",
               behavior: "施法方式",
@@ -256,7 +327,7 @@ function CatalogRows<T>({
           : {};
     for (const [key, name] of Object.entries(fixed)) all.set(key, t(name));
     const attributeKeys = new Set<string>();
-    for (const entry of projectedItems.values())
+    for (const entry of projectedItems)
       for (const field of entry.fields) {
         if (!all.has(field.key)) all.set(field.key, field.label);
         if (field.attributeKey) attributeKeys.add(field.attributeKey);
@@ -268,38 +339,103 @@ function CatalogRows<T>({
   }, [kind, projectedItems, t]);
   const extraFields = useMemo(
     () =>
-      (attributes.data?.columns ?? []).filter(
-        (field) =>
+      (
+        attributes.data?.columns ??
+        (attributes.loading && kind === "ability"
+          ? pendingAbilityColumns
+          : attributes.loading && kind === "hero"
+            ? pendingHeroColumns
+            : [])
+      ).filter((field) => {
+        // The server already knows which sets of columns are available.
+        // Avoid inserting a temporary rating toolbar on an unreviewed release.
+        if (!attributes.data && "comparison" in field) {
+          if (!abilityTableMode || abilityTableMode === "raw") return false;
+          if (abilityTableMode !== "ratings" && isCalculatedColumn(field.key))
+            return false;
+        }
+        return (
           !baseFields.attributeKeys.has(field.key) &&
-          !baseFields.fields.some((base) => base.key === field.field),
-      ),
-    [attributes.data, baseFields],
+          !baseFields.fields.some((base) => base.key === field.field)
+        );
+      }),
+    [attributes.data, attributes.loading, baseFields, kind, abilityTableMode],
+  );
+  const ranked =
+    kind === "ability" &&
+    baseFields.fields.some((field) => field.key === "strength");
+  const abilityPlan = useMemo(
+    () =>
+      kind === "ability" ? abilityTablePlan(purposeFilter, ranked) : undefined,
+    [kind, purposeFilter, ranked],
   );
   const defaultKeys = useMemo(
     () =>
       kind === "hero"
         ? HERO_DEFAULT_TABLE_COLUMNS
-        : [
+        : (abilityPlan?.defaults ?? [
             "entity",
             "category",
             ...baseFields.fields.map((field) => field.key),
-          ],
-    [kind, baseFields],
+          ]),
+    [kind, baseFields, abilityPlan],
   );
-  const selected = preferences.selected ?? defaultKeys;
+  const preferences = useCatalogColumns(kind, ranked, abilityPlan?.profile);
+  const selected = useMemo(() => {
+    const keys = preferences.selected ?? defaultKeys;
+    // A saved custom view predating the first ranked query has no metric column.
+    if (
+      kind !== "ability" ||
+      preferences.strengthHidden ||
+      !defaultKeys.includes("strength") ||
+      keys.includes("strength")
+    )
+      return keys;
+    const visible = [...keys];
+    visible.splice(1, 0, "strength");
+    return visible;
+  }, [preferences.selected, preferences.strengthHidden, defaultKeys, kind]);
   const visible = useMemo(() => new Set(selected), [selected]);
   const extraNames = useMemo(
     () =>
       extraFields.map((field) => ({
         key: field.key,
-        name: locale === "en" ? field.en : field.zh,
-        detail: [locale === "en" ? field.ownerEn : field.ownerZh, field.field]
-          .filter(Boolean)
-          .join(" · "),
+        name:
+          kind === "ability" &&
+          field.key === damageTypeColumn &&
+          visible.has(calcKey("effectiveDps"))
+            ? t("标注伤害类型")
+            : locale === "en"
+              ? field.en
+              : field.zh,
+        detail: isCalculatedColumn(field.key)
+          ? t("按技能等级计算")
+          : "comparison" in field
+            ? t("按技能作用匹配")
+            : [locale === "en" ? field.ownerEn : field.ownerZh, field.field]
+                .filter(Boolean)
+                .join(" · "),
         search: `${field.zh} ${field.en} ${field.ownerZh ?? ""} ${field.ownerEn ?? ""} ${field.field}`,
       })),
-    [extraFields, locale],
+    [extraFields, kind, locale, t, visible],
   );
+  const options = useMemo(() => {
+    const all = [
+      { key: "entity", name: t("对象") },
+      { key: "category", name: t("分类") },
+      ...baseFields.fields.map((field) => ({
+        ...field,
+        detail: field.key.startsWith("role:") ? t("角色") : undefined,
+      })),
+      ...extraNames,
+    ];
+    return abilityPlan
+      ? prioritizeAbilityColumns(all, selected, [
+          ...defaultKeys,
+          ...abilityPlan.related,
+        ])
+      : all;
+  }, [t, baseFields, extraNames, abilityPlan, selected, defaultKeys]);
   const fields = useMemo(
     () =>
       [...baseFields.fields, ...extraNames].filter((field) =>
@@ -311,9 +447,17 @@ function CatalogRows<T>({
     () => extraFields.filter((field) => visible.has(field.key)),
     [extraFields, visible],
   );
+  // Keep the virtual window stable while the manifest arrives. The resource
+  // hook omits the basis for catalogs that only support fixed values.
+  const basis =
+    kind === "ability" && params.get("basis") === "fixed"
+      ? "fixed"
+      : "standard";
   const attributeValues = useCatalogAttributeValues(
     attributes.data,
     selectedExtraFields.map((field) => field.key),
+    purposeFilter?.level,
+    basis,
   );
   const columnReady = useCallback(
     (key: string) =>
@@ -324,46 +468,105 @@ function CatalogRows<T>({
   );
   const entries = useMemo(
     () =>
-      basicEntries.map((entry) => {
-        const fieldsByKey = new Map(entry.fieldsByKey);
-        for (const field of selectedExtraFields) {
-          const values =
-            attributeValues.values?.[field.key]?.[entry.entity.key];
-          if (!values?.length) continue;
-          const name = locale === "en" ? field.en : field.zh;
-          fieldsByKey.set(field.key, {
-            key: field.key,
-            label: name,
-            value: values.join(" / "),
-            renderValue: (decimals) => (
-              <EntityReference
-                entity={{
-                  kind: "attribute",
-                  key: field.attributeId,
-                  name,
-                  href: `/attributes/${encodeURIComponent(field.attributeId)}`,
-                  attributeValue: values.join(" / "),
-                  attributeField: field.field,
-                }}
-                inline
-                icon={false}
-              >
-                {values
-                  .map((value) =>
-                    formatCatalogNumberText(
-                      t(formatAttributeEnum(value, field.enumValues, locale)),
-                      decimals,
-                    ),
-                  )
-                  .join("\n")}
-              </EntityReference>
-            ),
-            sortValue: catalogNumericValue(values.join(" / ")),
-          });
-        }
-        return { ...entry, fieldsByKey };
-      }),
-    [basicEntries, selectedExtraFields, attributeValues.values, locale, t],
+      !selectedExtraFields.length || !attributeValues.loaded?.size
+        ? basicEntries
+        : basicEntries.map((entry) => {
+            const fieldsByKey = new Map(entry.fieldsByKey);
+            for (const field of selectedExtraFields) {
+              const values =
+                attributeValues.values?.[field.key]?.[entry.entity.key];
+              if (!values) continue;
+              const name = locale === "en" ? field.en : field.zh;
+              if (!Array.isArray(values)) {
+                if ("role" in values && isCalculatedColumn(field.key))
+                  fieldsByKey.set(
+                    field.key,
+                    abilityRatingField(field.key, name, values),
+                  );
+                else if (
+                  "comparison" in field &&
+                  "parts" in values &&
+                  values.parts.length
+                )
+                  fieldsByKey.set(
+                    field.key,
+                    abilityTableStat(field.key, name, values, locale),
+                  );
+                continue;
+              }
+              if (!values.length || !field.attributeId) continue;
+              if (
+                kind === "ability" &&
+                values.every((value) => value === "未提供")
+              )
+                continue;
+              const attributeId = field.attributeId;
+              fieldsByKey.set(field.key, {
+                key: field.key,
+                label: name,
+                value: values.join(" / "),
+                ...(kind === "ability" && field.enumValues
+                  ? {
+                      samples: values.map((value) =>
+                        t(formatAttributeEnum(value, field.enumValues, locale)),
+                      ),
+                    }
+                  : {}),
+                renderValue: (decimals) => (
+                  <EntityReference
+                    entity={{
+                      kind: "attribute",
+                      key: attributeId,
+                      name,
+                      href: `/attributes/${encodeURIComponent(field.attributeId)}`,
+                      attributeValue: values.join(" / "),
+                      attributeField: field.field,
+                    }}
+                    inline
+                    icon={false}
+                  >
+                    {field.attributeId === "damage-type"
+                      ? values.map((value, i) => (
+                          <DamageType code={value} key={i}>
+                            {t(
+                              formatAttributeEnum(
+                                value,
+                                field.enumValues,
+                                locale,
+                              ),
+                            )}
+                          </DamageType>
+                        ))
+                      : values
+                          .map((value) =>
+                            formatCatalogNumberText(
+                              t(
+                                formatAttributeEnum(
+                                  value,
+                                  field.enumValues,
+                                  locale,
+                                ),
+                              ),
+                              decimals,
+                            ),
+                          )
+                          .join("\n")}
+                  </EntityReference>
+                ),
+                sortValue: catalogNumericValue(values.join(" / ")),
+              });
+            }
+            return { ...entry, fieldsByKey };
+          }),
+    [
+      basicEntries,
+      selectedExtraFields,
+      attributeValues.loaded,
+      attributeValues.values,
+      locale,
+      t,
+      kind,
+    ],
   );
   const resetSort = () => {
     const url = new URL(window.location.href);
@@ -418,6 +621,9 @@ function CatalogRows<T>({
                 : (entry.fieldsByKey.get(activeSort)?.sortValue ?? null),
           direction,
           locale,
+          activeSort.startsWith("effect:")
+            ? (entry) => entry.fieldsByKey.get(activeSort)?.sortGroup
+            : undefined,
         )
       : filtered;
     // A small hero roster can move keyed rows within one tbody on sort.
@@ -432,19 +638,71 @@ function CatalogRows<T>({
       });
     return blocks;
   }, [filtered, activeSort, direction, locale, stableRows]);
-  const columns = useMemo<GroupedTableColumn<TableGroup, TableRow>[]>(() => {
+  // A shop has hundreds of possible columns, but each item has only a few
+  // values. Gather measurements from real cells in one pass. A column that
+  // is absent on any row also needs a single sample of the missing value.
+  const samples = useMemo(() => {
+    const byKey = new Map<
+      string,
+      { texts: Set<string>; count: number; numeric: boolean; scored: number }
+    >();
+    for (const entry of entries) {
+      for (const [key, field] of entry.fieldsByKey) {
+        if (!visible.has(key)) continue;
+        let sample = byKey.get(key);
+        if (!sample) {
+          sample = { texts: new Set(), count: 0, numeric: false, scored: 0 };
+          byKey.set(key, sample);
+        }
+        sample.count++;
+        const value = field.sortValue;
+        if (typeof value === "number") sample.scored++;
+        sample.numeric ||= typeof value === "number" || Array.isArray(value);
+        const text =
+          typeof field.value === "string" || typeof field.value === "number"
+            ? String(field.value)
+            : Array.isArray(value)
+              ? value.join(" / ")
+              : String(value ?? "—");
+        for (const candidate of field.samples ?? [text])
+          sample.texts.add(
+            formatCatalogNumberText(candidate, preferences.decimals[key]),
+          );
+      }
+    }
+    for (const sample of byKey.values())
+      if (sample.count < entries.length) sample.texts.add("—");
+    return byKey;
+  }, [entries, visible, preferences.decimals]);
+  // A saved column can be absent in this release or only available when ranked.
+  const ordered = useMemo(() => {
     const available = new Set([
       "entity",
       "category",
       ...fields.map((field) => field.key),
     ]);
-    const ordered = selected.filter((key) => available.has(key));
+    return selected.filter((key) => available.has(key));
+  }, [fields, selected]);
+  const frozenCount =
+    preferences.frozenThrough === null
+      ? 0
+      : Math.max(0, ordered.indexOf(preferences.frozenThrough ?? ordered[0])) +
+        1;
+  const columns = useMemo<GroupedTableColumn<TableGroup, TableRow>[]>(() => {
+    // The sort icon (size-3) and gap-1 occupy four spacing units together.
     const headerSample = (name: string) => (
-      <span className="inline-flex items-center gap-1">
-        <span>{name}</span>
-        <ArrowUpDown aria-hidden className="size-3 shrink-0" />
-      </span>
+      <span className="inline-block pr-4">{name}</span>
     );
+    const compactDamage =
+      kind === "ability" && selected.includes(calcKey("effectiveDps"));
+    const compactNames: Record<string, string> = compactDamage
+      ? {
+          [calcKey("damage")]: t("输出分"),
+          [calcKey("dps")]: "DPS",
+          [calcKey("effectiveDps")]: t("净 DPS"),
+          [calcKey("totalDamage")]: locale === "en" ? t("总量") : t("总伤害"),
+        }
+      : {};
     const header = (key: string, name: string) => {
       const active = key === activeSort;
       const index = ordered.indexOf(key);
@@ -462,24 +720,17 @@ function CatalogRows<T>({
         <CatalogTableHeader
           columnKey={key}
           name={name}
+          compactName={
+            compactNames[key] === name ? undefined : compactNames[key]
+          }
+          descendingFirst={kind === "ability" && isCalculatedColumn(key)}
           active={active}
           direction={direction}
           ready={columnReady(key)}
-          frozen={
-            selected.indexOf(key) <=
-            (preferences.frozenThrough === null
-              ? -1
-              : Math.max(
-                  0,
-                  selected.indexOf(preferences.frozenThrough ?? selected[0]),
-                ))
-          }
+          frozen={index < frozenCount}
           onFreeze={() => preferences.setFrozenThrough(key)}
           onUnfreeze={() => preferences.setFrozenThrough(null)}
-          numeric={entries.some((entry) => {
-            const value = entry.fieldsByKey.get(key)?.sortValue;
-            return typeof value === "number" || Array.isArray(value);
-          })}
+          numeric={samples.get(key)?.numeric ?? false}
           decimals={preferences.decimals[key]}
           canMoveLeft={index > 0}
           canMoveRight={index < ordered.length - 1}
@@ -523,10 +774,14 @@ function CatalogRows<T>({
         },
         width: 180,
         widthSample: entries[0] && (
-          <EntityReferenceWidthSample
-            entity={entries[0].entity}
-            names={entries.map((entry) => entry.entity.name)}
-          />
+          <span
+            className={compactDamage ? "block max-sm:max-w-20" : "contents"}
+          >
+            <EntityReferenceWidthSample
+              entity={entries[0].entity}
+              names={entries.map((entry) => entry.entity.name)}
+            />
+          </span>
         ),
         fitContent: true,
         maxContentWidth: 220,
@@ -548,7 +803,11 @@ function CatalogRows<T>({
                 }}
               />
             )}
-            <EntityReference entity={entry.entity} inline />
+            <EntityReference
+              entity={entry.entity}
+              preview={entry.preview}
+              inline
+            />
           </>
         ),
       },
@@ -577,7 +836,8 @@ function CatalogRows<T>({
       },
       ...fields.map(({ key, name }) => ({
         key,
-        header: header(key, name),
+        header: name,
+        renderHeader: () => header(key, name),
         headerGroup:
           kind === "hero" && key.startsWith("role:")
             ? { key: "roles", label: t("角色") }
@@ -597,37 +857,57 @@ function CatalogRows<T>({
           entry.fieldsByKey.has(key)
             ? undefined
             : `${columnReady(key) ? "missing" : "pending"}:${entry.entity.key}`,
-        widthSample: (
-          <TextWidthSample
-            tabular
-            texts={[
-              ...new Set(
-                entries.map((entry) => {
-                  const field = entry.fieldsByKey.get(key);
-                  if (!field) return "—";
-                  if (
-                    typeof field.value === "string" ||
-                    typeof field.value === "number"
-                  )
-                    return formatCatalogNumberText(
-                      String(field.value),
-                      preferences.decimals[key],
-                    );
-                  const value = field.sortValue;
-                  return formatCatalogNumberText(
-                    Array.isArray(value)
-                      ? value.join(" / ")
-                      : String(value ?? "—"),
-                    preferences.decimals[key],
-                  );
-                }),
-              ),
-            ]}
-          />
-        ),
-        fitContent: true,
-        maxContentWidth:
-          key === "description"
+        widthSample:
+          key === "purpose" ||
+          key === "strength" ||
+          (kind === "ability" &&
+            !columnReady(key)) ? undefined : isCalculatedColumn(key) ? (
+            <>
+              <span
+                className={
+                  compactNames[key]
+                    ? "block pr-4 text-[10px] font-medium max-sm:max-w-12"
+                    : "block pr-4 text-[10px] font-medium"
+                }
+              >
+                {name}
+              </span>
+              <span
+                className={
+                  key === calcKey("effectiveDps") ? "block sm:pr-9" : "contents"
+                }
+              >
+                <TextWidthSample
+                  tabular
+                  texts={Array.from(samples.get(key)?.texts ?? ["—"])}
+                />
+              </span>
+            </>
+          ) : key === damageTypeColumn ||
+            (kind === "ability" && key === "owners") ? (
+            <span
+              className={
+                key === "owners"
+                  ? "inline-block pr-6"
+                  : compactDamage
+                    ? "inline-block min-w-20 pr-8"
+                    : "inline-block pr-8"
+              }
+            >
+              <TextWidthSample
+                texts={Array.from(samples.get(key)?.texts ?? ["—"])}
+              />
+            </span>
+          ) : (
+            <TextWidthSample
+              tabular
+              texts={Array.from(samples.get(key)?.texts ?? ["—"])}
+            />
+          ),
+        fitContent: key !== "purpose" && key !== "strength",
+        maxContentWidth: key.startsWith("effect:")
+          ? 152
+          : key === "description"
             ? 360
             : key === "owners" || key === "roles"
               ? 480
@@ -635,9 +915,11 @@ function CatalogRows<T>({
         width:
           key === "description"
             ? 360
-            : key === "roles" || key === "owners"
-              ? 240
-              : 120,
+            : key === "purpose" || key === "strength"
+              ? 164
+              : key === "roles" || key === "owners"
+                ? 240
+                : 120,
         render: (entry: TableRow) => (
           <CatalogField
             field={entry.fieldsByKey.get(key)}
@@ -654,7 +936,11 @@ function CatalogRows<T>({
     });
   }, [
     entries,
+    locale,
+    samples,
     fields,
+    ordered,
+    frozenCount,
     kind,
     activeSort,
     direction,
@@ -665,6 +951,16 @@ function CatalogRows<T>({
     pinned,
     columnReady,
   ]);
+  const rowOrder = stableRows
+    ? "roster"
+    : JSON.stringify([activeSort, direction, condition, pinned, onlyPinned]);
+  const tableLayout = `${rowOrder}:${basis}:${selected.join("|")}`;
+  // A small roster is one keyed block. Refresh its cells in place when the
+  // manifest or values arrive, keeping both SSR rows and in-progress batches.
+  const rowWindow = stableRows ? `${identity}:${locale}` : windowIdentity;
+  const scores = ordered.filter(
+    (key) => isCalculatedColumn(key) && !isOutputColumn(key),
+  );
   return (
     <div
       data-entity-catalog-table=""
@@ -678,15 +974,8 @@ function CatalogRows<T>({
     >
       <CatalogTableColumnSettings
         kind={kind}
-        options={[
-          { key: "entity", name: t("对象") },
-          { key: "category", name: t("分类") },
-          ...baseFields.fields.map((field) => ({
-            ...field,
-            detail: field.key.startsWith("role:") ? t("角色") : undefined,
-          })),
-          ...extraNames,
-        ]}
+        options={options}
+        scoped={Boolean(abilityPlan?.profile)}
         selected={selected}
         loading={attributes.loading}
         failed={attributes.failed || attributeValues.failed}
@@ -705,6 +994,32 @@ function CatalogRows<T>({
           resetSort();
         }}
       />
+      {kind === "ability" &&
+        selectedExtraFields.some((field) => isCalculatedColumn(field.key)) && (
+          <AbilityRatingInfo
+            basis={attributes.data?.benchmark ? basis : undefined}
+            onBasis={(next) => {
+              const url = new URL(window.location.href);
+              if (next === "fixed") url.searchParams.set("basis", next);
+              else url.searchParams.delete("basis");
+              window.history.replaceState(
+                null,
+                "",
+                url.pathname + url.search + url.hash,
+              );
+            }}
+            level={purposeFilter?.level ?? "max"}
+            columns={ordered}
+            coverage={
+              scores.length === 1 && columnReady(scores[0])
+                ? {
+                    count: samples.get(scores[0])?.scored ?? 0,
+                    total: entries.length,
+                  }
+                : undefined
+            }
+          />
+        )}
       {kind === "hero" && (
         <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
           <SearchInput
@@ -750,25 +1065,20 @@ function CatalogRows<T>({
         </div>
       )}
       <GroupedTable
+        key={abilityPlan?.profile}
         liveBlock={stableRows}
+        windowIdentity={rowWindow && `${rowWindow}:${tableLayout}`}
         groups={groups}
         columns={columns}
-        identity={`${identity}:${stableRows ? "roster" : JSON.stringify([activeSort, direction, condition, pinned, onlyPinned])}:${selected.join("|")}:${attributes.data?.resourceId ?? "attributes-loading"}:${[...(attributeValues.loaded ?? [])].join("|")}`}
+        identity={`${identity}:${tableLayout}:${attributes.data?.resourceId ?? "attributes-loading"}:${[...(attributeValues.loaded ?? [])].join("|")}`}
         rowHeightIdentity={`${identity}:${selected.join("|")}`}
         label={label}
-        rowKey={(entry) => entry.entity.key}
-        rowProps={(entry) => ({ "data-catalog-entity": entry.entity.key })}
+        rowKey={rowKey}
+        rowProps={rowProps}
         fitWidth
         windowColumns
         focusedColumn={activeSort}
-        frozenCount={
-          preferences.frozenThrough === null
-            ? 0
-            : Math.max(
-                0,
-                selected.indexOf(preferences.frozenThrough ?? selected[0]),
-              ) + 1
-        }
+        frozenCount={frozenCount}
         empty={
           <p className="py-16 text-center text-sm text-[var(--text-muted)]">
             {t("没有符合条件的结果。")}

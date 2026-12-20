@@ -25,6 +25,18 @@ import {
   attributeParameterProvenance,
 } from "@/domain/attribute-parameter-labels";
 const commit = "f4c45719314754567cb4ef4fe343bbc790a311f4";
+it("names AbilityBehavior independently from the AbilityType field", () => {
+  const id = attributeId(
+    "ability",
+    "alchemist_chemical_rage",
+    "AbilityBehavior",
+  );
+  expect(id).toBe("ability-behavior");
+  expect(ATTRIBUTES.find((entry) => entry.id === id)?.zh).toBe(
+    "施放方式与行为",
+  );
+});
+
 it("names raw fields in Chinese within their audited kind, owner and pinned version", () => {
   for (const source of [commit, "991daaf6fc24b08445209d9ce8767e145bab107e"]) {
     expect(
@@ -206,8 +218,45 @@ it("calculates documented examples including negative armor, zero armor and atta
 
 import {
   attributeSlice,
+  catalogAttributeEntries,
+  enumRelationCounts,
+  initialAttributeDefinitions,
   parseAttributeQuery,
 } from "@/server/services/attribute-catalog";
+it("exposes the same first definition links without inventing counts, cursors or matches", () => {
+  const query = { q: "", scope: "common" } as const;
+  const start = initialAttributeDefinitions(commit, "test", query);
+  const complete = attributeSlice(
+    catalogAttributeEntries(commit, []).map((entry) => ({
+      ...entry,
+      owner: "",
+      count: 0,
+      kinds: [],
+      searchText: "",
+    })),
+    "test",
+    query,
+  );
+  expect(start.items).toEqual(
+    complete.items.map(({ id, zh, en, summary, owner }) => ({
+      id,
+      zh,
+      en,
+      summary,
+      owner,
+    })),
+  );
+  expect(start.items.slice(0, 3).map((item) => item.id)).toEqual([
+    "strength",
+    "agility",
+    "intelligence",
+  ]);
+  expect(start.nextCursor).toBeNull();
+  expect(start.items[0]).not.toHaveProperty("count");
+  expect(
+    initialAttributeDefinitions(commit, "test", { ...query, q: "hujia" }).items,
+  ).toEqual([]);
+});
 it("pages all parameters in both directions and rejects cursors from another version or filter", () => {
   const entries = Array.from({ length: 110 }, (_, index) => ({
     id: `item~a~${index}`,
@@ -298,6 +347,15 @@ import {
   enumAttributeFields,
   formatAttributeEnum,
 } from "@/domain/attribute-enums";
+it("counts a flag once per relation and keeps unfamiliar enum values", () => {
+  const counts = enumRelationCounts([
+    { value: "A | A | B" },
+    { value: " A | NEW_FLAG | " },
+    { value: "" },
+  ]);
+  expect(Object.fromEntries(counts)).toEqual({ A: 2, B: 1, NEW_FLAG: 1 });
+});
+
 it("keeps enum alternatives, combined flags and unknown values without inventing defaults", () => {
   const fields = enumAttributeFields({
     entries: [

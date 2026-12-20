@@ -21,6 +21,7 @@ export function BuildComparison({
     build,
     inventory,
     inventoryCatalog,
+    inventoryPending,
     statStages,
     talents,
     draftKey,
@@ -35,6 +36,7 @@ export function BuildComparison({
   const persisted = useSyncExternalStore(
     onHydrate,
     () => {
+      if (inventoryPending) return null;
       try {
         return sessionStorage.getItem(draftKey);
       } catch {
@@ -51,6 +53,7 @@ export function BuildComparison({
   const saved = useMemo(() => (raw ? readDraft(raw) : null), [raw, readDraft]);
   useEffect(() => {
     if (
+      !inventoryPending &&
       raw &&
       !saved &&
       !statusCatalogLoaded &&
@@ -60,6 +63,7 @@ export function BuildComparison({
       void loadStatusCatalog();
   }, [
     raw,
+    inventoryPending,
     saved,
     statusCatalogLoaded,
     statusCatalogLoading,
@@ -136,7 +140,7 @@ export function BuildComparison({
       {(failed || persisted === undefined) && (
         <p role="alert">{t("浏览器存储不可用，刷新后请重新核对基线。")}</p>
       )}
-      {raw && !saved && (
+      {raw && !saved && !inventoryPending && (
         <p role="status">
           {t(
             statusCatalogLoading ? "正在核对状态…" : "基线不可用，请重新保存。",

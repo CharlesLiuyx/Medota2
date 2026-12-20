@@ -6,6 +6,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { ValueBounds } from "./value-bounds";
+import { statModifierInputs } from "@/presentation/ability-value-effects";
+import { ValueChanges, ValueScopeNote, ValueSources } from "./value-effects";
 import { CalculatedAttributeIcon } from "./attribute-icon";
 import { useLocale, useTranslations } from "@/i18n/provider";
 import {
@@ -25,17 +28,20 @@ import { heroStatLabels } from "@/presentation/hero-stat-labels";
 export { heroStatLabels } from "@/presentation/hero-stat-labels";
 const Context = createContext<{
   calculations: HeroStatCalculations;
+  hero?: Record<string, unknown>;
   active: string | null;
   setActive: React.Dispatch<React.SetStateAction<string | null>>;
   dependencies: Record<string, string[]>;
   contributions?: HeroStatContributions;
 } | null>(null);
 export function HeroCalculationScope({
+  hero,
   calculations,
   contributions,
   children,
 }: {
   calculations: HeroStatCalculations;
+  hero?: Record<string, unknown>;
   contributions?: HeroStatContributions;
   children: ReactNode;
 }) {
@@ -57,7 +63,14 @@ export function HeroCalculationScope({
   );
   return (
     <Context
-      value={{ calculations, active, setActive, dependencies, contributions }}
+      value={{
+        hero,
+        calculations,
+        active,
+        setActive,
+        dependencies,
+        contributions,
+      }}
     >
       {children}
     </Context>
@@ -110,6 +123,58 @@ export function HeroStatRelation({
     </div>
   );
 }
+const percentages = new Set([
+  "magicResistance",
+  "evasion",
+  "cooldownReduction",
+  "lifesteal",
+  "spellLifesteal",
+  "spellAmplification",
+  "manaCostReduction",
+  "slowResistance",
+  "knockbackResistance",
+  "statusResistance",
+  "debuffAmplification",
+  "incomingDamage",
+  "castSpeed",
+  "healingAmplification",
+  "outgoingDamage",
+  "castRangePercent",
+  "spellArea",
+]);
+
+export function StatValueDetail({ stat }: { stat: string }) {
+  const t = useTranslations();
+  const unit = percentages.has(stat)
+    ? "%"
+    : stat === "baseAttackTime"
+      ? t(" 秒")
+      : "";
+  const context = useContext(Context);
+  const key = stat as keyof HeroStatCalculations;
+  const from = context?.contributions?.base?.[key]?.value;
+  const to = context?.calculations[key]?.value;
+  if (from == null || to == null) return null;
+  const steps =
+    context?.contributions?.sources.flatMap((s) =>
+      s.changes[key] ? [{ ...s, values: [s.changes[key].after] }] : [],
+    ) ?? [];
+  return (
+    <>
+      <ValueChanges base={[from]} values={[to]} steps={steps} unit={unit} />
+      {context?.hero && (
+        <>
+          <ValueBounds target={{ hero: context.hero, stat: key }} unit={unit} />
+          <ValueSources
+            inputs={statModifierInputs(context.calculations[key], key)}
+            steps={steps}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
 export function CalculatedStat({
   stat,
   children,
@@ -145,7 +210,7 @@ export function CalculatedStat({
           "aria-label": `${label ?? name(stat)} · ${t("计算方法")}`,
         }}
         onOpenChange={(open) => context.setActive(open ? stat : null)}
-        content={
+        content={() => (
           <div
             className="max-w-[min(30rem,85vw)] text-xs"
             data-calculation-card={stat}
@@ -168,13 +233,14 @@ export function CalculatedStat({
               return (
                 <div key={key} className="mt-2 space-y-2">
                   {keys.length > 1 && <p>{name(key)}</p>}
+                  <StatValueDetail stat={key} />
                   {calculation !== result && formula !== calculation && (
                     <p className="break-words leading-relaxed">{formula}</p>
                   )}
                   <p className="break-words tabular-nums leading-relaxed text-[#e4c584]">
                     {calculation === result ? formula : calculation} = {result}
                   </p>
-                  <details>
+                  <details data-calculation-inputs>
                     <summary className="cursor-pointer text-[var(--text-secondary)]">
                       {t("输入值与精度")}
                     </summary>
@@ -214,8 +280,9 @@ export function CalculatedStat({
                 </div>
               );
             })}
+            <ValueScopeNote />
           </div>
-        }
+        )}
       >
         <CalculatedAttributeIcon stat={stat} size="1em" aria-hidden="true" />
         <span>{children}</span>
@@ -307,7 +374,7 @@ export function HeroStatSegments({
   const segments = [
     {
       id: "base",
-      name: t("基础（等级、天赋、技能）"),
+      name: t("同等级基础值"),
       before: 0,
       after: base,
       amount: base,

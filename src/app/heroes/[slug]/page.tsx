@@ -1,14 +1,37 @@
-import { HeroRankValue } from "@/components/hero-stat-rankings";
 import {
+  AbilityTooltip,
+  HeroAbilityLink,
+  HeroBuildProvider,
+  HeroOverview,
+  HeroRankValue,
   HeroReferenceProvider,
   HeroReferenceText,
-} from "@/components/hero-reference-text";
-import { HeroStatRelation } from "@/components/hero-stats-relations";
+  HeroSectionNav,
+  HeroSkillGrid,
+  HeroStatRelation,
+  HeroUpgradeChoice,
+  InlineAbilityName,
+  OwnerAttributeList,
+  ShadowrazeCard,
+} from "@/components/hero-detail-controls";
+import {
+  abilityProse,
+  abilityReferences,
+} from "@/presentation/ability-references";
+import { AbilityText } from "@/components/ability-text";
+import {
+  firstSkillImages,
+  HERO_SKILL_ROW_SIZE,
+} from "@/domain/viewport-assets";
+import { valveImageProps } from "@/components/valve-asset-image-loader";
+import { preload } from "react-dom";
 import { Fragment } from "react";
-import { getHeroInventoryCatalog } from "@/server/services/hero-inventory";
+import { headers } from "next/headers";
+import { heroInventorySource } from "@/server/services/hero-inventory";
+import { getItemOverview } from "@/server/repositories/items";
 import { adaptHeroTalents } from "@/presentation/hero-talents";
 import { HERO_STATS_FIELDS } from "@/presentation/hero-stats";
-import { OwnerAttributeList } from "@/components/owner-attribute-list";
+import { packHeroRankings } from "@/presentation/hero-stat-rankings";
 import { AttributeLink } from "@/components/attribute-link";
 import { SourceLanguageNotice } from "@/i18n/provider";
 import { getRequestGameLocale } from "@/i18n/server";
@@ -17,18 +40,13 @@ import { Message } from "@/i18n/provider";
 import { getRequestLocale } from "@/i18n/server";
 import { resolvePageRelease } from "@/server/services/releases";
 import { MissingReleaseCoverage } from "@/components/release-navigation";
-import {
-  HeroBuildProvider,
-  HeroUpgradeChoice,
-} from "@/components/hero-build-provider";
-import { HeroOverview } from "@/components/hero-overview";
+import { HeroFacetSection } from "@/components/hero-facet-section";
 import { PageInfoTooltip } from "@/components/ui/page-info-tooltip";
-import { HeroSectionNav } from "@/components/hero-section-nav";
 import type { Metadata } from "next";
 import Link from "@/components/version-link";
+import { TabLink } from "@/components/hero-tab-cache";
 import { notFound } from "next/navigation";
 import { HeroCrest } from "@/components/hero-crest";
-import { AbilityTooltip } from "@/components/ability-tooltip";
 import {
   abilityWithUpgrades,
   heroUpgradeTargets,
@@ -37,13 +55,16 @@ import {
   upgradeKinds,
   upgradeTextValues,
 } from "@/presentation/ability-upgrades";
-import { ShadowrazeCard } from "@/components/shadowraze-card";
 import {
+  getCatalogMeta,
   getHeroProfile,
   getHeroRankingRows,
 } from "@/server/repositories/heroes";
 import { getHeroSpellbook } from "@/server/repositories/abilities";
-import { getGameLocalization } from "@/server/services/game-localization";
+import {
+  abilityTooltipTokens,
+  getGameLocalization,
+} from "@/server/services/game-localization";
 import {
   displayName,
   gameText,
@@ -98,7 +119,16 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
   );
   if (selected && !selected.catalogId)
     return <MissingReleaseCoverage kind={t("英雄")} />;
-  const detail = await getHeroProfile(slug, selected?.catalogId ?? undefined);
+  const catalogId = selected?.catalogId ?? undefined;
+  const admitted = await getCatalogMeta(catalogId);
+  if (!admitted) notFound();
+  const { datasetVersionId, sourceCommit } = admitted;
+  const [detail, spellbook, tokens, rankingHeroes] = await Promise.all([
+    getHeroProfile(slug, catalogId),
+    getHeroSpellbook(admitted, slug, lang),
+    getGameLocalization(datasetVersionId, sourceCommit, lang),
+    getHeroRankingRows(datasetVersionId, lang),
+  ]);
   if (!detail) notFound();
   const { hero, meta } = detail;
   const local =
@@ -110,20 +140,17 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
     undefined,
     locale,
   );
-  const [spellbook, tokens, inventory, rankingHeroes] = await Promise.all([
-    getHeroSpellbook(
-      meta.datasetVersionId,
-      hero.hero_id,
-      lang,
-      meta.sourceCommit,
-    ),
-    getGameLocalization(meta.datasetVersionId, meta.sourceCommit, lang),
-    getHeroInventoryCatalog(
-      meta.datasetVersionId,
-      String(hero.primary_attribute),
-    ),
-    getHeroRankingRows(meta.datasetVersionId, lang),
-  ]);
+  // Item links and equipment use the same snapshot. Neither must delay the
+  // hero name, controls, stats or spellbook during a client navigation.
+  const itemOverview = getItemOverview(datasetVersionId, false);
+  const inventory = Promise.all([headers(), itemOverview]).then(
+    ([request, items]) =>
+      heroInventorySource(
+        items,
+        String(hero.primary_attribute),
+        request.get("sec-fetch-dest"),
+      ),
+  );
   // Keep the original slot order when a skill has several current bindings.
   const byName = new Map<string, (typeof spellbook)[number]>();
   for (const skill of spellbook) {
@@ -134,12 +161,15 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
   const unique = [...byName.values()];
   const skills = unique.filter(
     (a) =>
+      a.purpose?.status !== "retired" &&
+      a.purpose?.status !== "unverified" &&
       a.internal_name !== "generic_hidden" &&
       (a.relation_kind !== "declared_in_hero_file" ||
         !a.is_hidden ||
         a.is_granted_by_scepter ||
         a.is_granted_by_shard),
   );
+  const cardTokens = abilityTooltipTokens(tokens, skills);
   const shadowrazes = [1, 2, 3].map((range) =>
     skills.find(
       (ability) => ability.internal_name === `nevermore_shadowraze${range}`,
@@ -155,6 +185,13 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
           ),
       )
     : skills;
+  // Emit hints with the page data so the first visible icons need not wait
+  // for hydration. Match the shortcuts and skill cards, including on retina.
+  const firstRow = firstSkillImages(visibleSkills, meta.assetDatasetVersionId);
+  for (const asset of firstRow) {
+    const { src, srcSet, sizes } = valveImageProps(asset);
+    preload(src, { as: "image", imageSrcSet: srcSet, imageSizes: sizes });
+  }
   const talents = [
     ...new Map(
       spellbook
@@ -222,7 +259,7 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
   return (
     <main className="hero-detail mx-auto max-w-[var(--content-max)] px-4 py-3 sm:px-6">
       <div className="flex justify-between text-xs text-[var(--text-secondary)]">
-        <Link href="/heroes">{t("← 全部英雄")}</Link>
+        <TabLink href="/heroes">{t("← 全部英雄")}</TabLink>
         <Link
           prefetch={false}
           href={
@@ -234,7 +271,25 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
       </div>
       <HeroReferenceProvider
         abilities={skills}
-        tokens={tokens}
+        firstSkillSources={firstRow.map(({ src }) => src)}
+        {...abilityReferences(
+          abilityProse(spellbook, cardTokens) +
+            "\n" +
+            facets
+              .map(
+                (f) =>
+                  tokens[
+                    `dota_tooltip_facet_${f.facet_key}_description`.toLowerCase()
+                  ],
+              )
+              .join("\n")
+              .toLowerCase(),
+          rankingHeroes,
+          meta.assetDatasetVersionId,
+          itemOverview,
+          locale,
+        )}
+        tokens={cardTokens}
         assetVersion={meta.assetDatasetVersionId}
       >
         <HeroBuildProvider
@@ -244,8 +299,7 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
           catalogVersion={meta.datasetVersionId}
           heroSlug={slug}
           abilityImageVersion={meta.assetDatasetVersionId}
-          inventoryCatalog={inventory.catalog}
-          itemImageVersion={inventory.imageVersion}
+          inventoryRequest={inventory}
           attackType={String(hero.attack_type)}
           talents={adaptHeroTalents(
             talents,
@@ -255,6 +309,7 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
           )}
         >
           <HeroSectionNav
+            hasActiveFacets={facets.some((facet) => !facet.deprecated)}
             assetVersion={meta.assetDatasetVersionId}
             skills={visibleSkills.map((ability) => ({
               internalName: ability.internal_name,
@@ -267,7 +322,7 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
             }))}
           />
           <HeroOverview
-            rankingHeroes={rankingHeroes}
+            rankingHeroes={packHeroRankings(rankingHeroes)}
             heroName={name}
             sourceCommit={meta.sourceCommit}
             hero={Object.fromEntries(
@@ -402,18 +457,23 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
                       {scepter ? t("阿哈利姆神杖") : t("阿哈利姆魔晶")}
                     </Link>
                     {targets.map((skill) => (
-                      <a
+                      <HeroAbilityLink
                         key={skill.internal_name}
                         className="text-[#a5d3ff] hover:underline"
-                        href={`#skill-${skill.internal_name}`}
+                        internalName={skill.internal_name}
                       >
-                        {displayName(
-                          skill.display_name,
-                          undefined,
-                          undefined,
-                          locale,
-                        )}
-                      </a>
+                        <InlineAbilityName
+                          internalName={skill.internal_name}
+                          assetVersion={meta.assetDatasetVersionId}
+                        >
+                          {displayName(
+                            skill.display_name,
+                            undefined,
+                            undefined,
+                            locale,
+                          )}
+                        </InlineAbilityName>
+                      </HeroAbilityLink>
                     ))}
                     {Object.keys(options).length > 0 && (
                       <HeroUpgradeChoice kind={kind} options={options} />
@@ -440,19 +500,30 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
                               className="mt-1 whitespace-pre-line"
                             >
                               <strong>
-                                {displayName(
-                                  skill.display_name,
-                                  undefined,
+                                <HeroAbilityLink
+                                  internalName={skill.internal_name}
+                                >
+                                  <InlineAbilityName
+                                    internalName={skill.internal_name}
+                                    assetVersion={meta.assetDatasetVersionId}
+                                  >
+                                    {displayName(
+                                      skill.display_name,
+                                      undefined,
+                                      values,
+                                      locale,
+                                    )}
+                                  </InlineAbilityName>
+                                </HeroAbilityLink>
+                              </strong>
+                              {" · "}
+                              <AbilityText
+                                text={gameText(
+                                  upgradeDescription(skill, kind),
                                   values,
                                   locale,
                                 )}
-                              </strong>
-                              {" · "}
-                              {gameText(
-                                upgradeDescription(skill, kind),
-                                values,
-                                locale,
-                              )}
+                              />
                             </p>
                           );
                         })}
@@ -473,24 +544,19 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
                 "选择高阶技能会同步提高英雄等级；降低英雄等级会调整技能与天赋。",
               )}
             </p>
-            <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {visibleSkills.map((a) =>
+            <HeroSkillGrid>
+              {visibleSkills.map((a, index) =>
                 combinedShadowrazes &&
                 a.internal_name === "nevermore_shadowraze1" ? (
                   <ShadowrazeCard
                     key={a.internal_name}
+                    firstRow={index < HERO_SKILL_ROW_SIZE}
                     abilities={[
                       shadowrazes[0]!,
                       shadowrazes[1]!,
                       shadowrazes[2]!,
                     ]}
-                    tokens={Object.fromEntries(
-                      Object.entries(tokens).filter(([key]) =>
-                        /^dota_tooltip_ability_nevermore_shadowraze[123](?:_|$)/u.test(
-                          key,
-                        ),
-                      ),
-                    )}
+                    tokens={cardTokens}
                     assetVersion={meta.assetDatasetVersionId}
                     lang={lang}
                   />
@@ -498,94 +564,90 @@ export default async function HeroDetailPage({ params, searchParams }: Props) {
                   <AbilityTooltip
                     key={a.internal_name}
                     ability={a}
+                    firstRow={index < HERO_SKILL_ROW_SIZE}
                     adjustableLevel
-                    tokens={tokens}
+                    tokens={cardTokens}
                     assetVersion={meta.assetDatasetVersionId}
                     lang={lang}
                   />
                 ),
               )}
-            </div>
+            </HeroSkillGrid>
           </section>
-          <section id="facets" className="mt-5">
-            <h2 className="game-heading">{t("命石")}</h2>
-            <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {facets.map((facet, index) => {
-                const prefix =
-                  `dota_tooltip_facet_${facet.facet_key}`.toLowerCase();
-                return (
-                  <article key={facet.facet_key} className="facet-panel">
-                    <h3 className="text-sm font-medium text-[#e2c184]">
-                      {facet.deprecated && (
-                        <span className="mr-2 text-xs text-[var(--text-muted)]">
-                          {t("历史命石 · 已移除")}
-                        </span>
-                      )}
-                      ◈{" "}
-                      {displayName(
-                        tokens[prefix],
-                        t("命石 {value0} · 名称待补充", {
-                          value0: index + 1,
-                        }),
-                        undefined,
-                        locale,
-                      )}
-                    </h3>
-                    <p className="game-description mt-2">
-                      <HeroReferenceText
-                        text={
-                          gameText(
-                            tokens[`${prefix}_description`],
-                            undefined,
-                            locale,
-                          ) || t("此命石的效果说明暂未提供。")
-                        }
-                      />
-                    </p>
-                    {skills
-                      .filter(
-                        (a) =>
-                          tokens[
-                            `dota_tooltip_ability_${a.internal_name}_facet_${facet.facet_key}`.toLowerCase()
-                          ],
-                      )
-                      .map((a) => (
-                        <p
-                          key={a.internal_name}
-                          className="game-description mt-2"
-                        >
-                          <strong className="text-[#cbb27c]">
-                            <HeroReferenceText
-                              text={displayName(
-                                a.display_name,
-                                undefined,
-                                undefined,
-                                locale,
-                              )}
-                            />
-                            ：
-                          </strong>
+          <HeroFacetSection
+            key={`${datasetVersionId}:${slug}`}
+            facets={facets}
+            locale={locale}
+            renderFacet={(facet, index) => {
+              const prefix =
+                `dota_tooltip_facet_${facet.facet_key}`.toLowerCase();
+              return (
+                <article key={facet.facet_key} className="facet-panel">
+                  <h3 className="text-sm font-medium text-[#e2c184]">
+                    {facet.deprecated && (
+                      <span className="mr-2 text-xs text-[var(--text-muted)]">
+                        {t("历史命石 · 已移除")}
+                      </span>
+                    )}
+                    ◈{" "}
+                    {displayName(
+                      tokens[prefix],
+                      t("命石 {value0} · 名称待补充", {
+                        value0: index + 1,
+                      }),
+                      undefined,
+                      locale,
+                    )}
+                  </h3>
+                  <p className="game-description mt-2">
+                    <HeroReferenceText
+                      text={
+                        gameText(
+                          tokens[`${prefix}_description`],
+                          undefined,
+                          locale,
+                        ) || t("此命石的效果说明暂未提供。")
+                      }
+                    />
+                  </p>
+                  {skills
+                    .filter(
+                      (a) =>
+                        tokens[
+                          `dota_tooltip_ability_${a.internal_name}_facet_${facet.facet_key}`.toLowerCase()
+                        ],
+                    )
+                    .map((a) => (
+                      <p
+                        key={a.internal_name}
+                        className="game-description mt-2"
+                      >
+                        <strong className="text-[#cbb27c]">
                           <HeroReferenceText
-                            text={gameText(
-                              tokens[
-                                `dota_tooltip_ability_${a.internal_name}_facet_${facet.facet_key}`.toLowerCase()
-                              ],
-                              textValues(a.values, a, locale),
+                            text={displayName(
+                              a.display_name,
+                              undefined,
+                              undefined,
                               locale,
                             )}
                           />
-                        </p>
-                      ))}
-                  </article>
-                );
-              })}
-              {!facets.length && (
-                <p className="dota-panel text-sm text-[var(--text-muted)]">
-                  {t("当前版本暂无命石说明。")}
-                </p>
-              )}
-            </div>
-          </section>
+                          ：
+                        </strong>
+                        <HeroReferenceText
+                          text={gameText(
+                            tokens[
+                              `dota_tooltip_ability_${a.internal_name}_facet_${facet.facet_key}`.toLowerCase()
+                            ],
+                            textValues(a.values, a, locale),
+                            locale,
+                          )}
+                        />
+                      </p>
+                    ))}
+                </article>
+              );
+            }}
+          />
         </HeroBuildProvider>
       </HeroReferenceProvider>
       <section id="lore" className="mt-5">
