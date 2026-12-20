@@ -2,6 +2,8 @@
 
 ## 当前已实现
 
+首屏把同版单位、头像绑定和搜索文本作为一份 JSON 传给目录。组件按内容复用解析结果，网格与表格共用行对象。筛选和追加分块时复用已读取的目录。
+
 顶栏第三个实体为「单位」，入口 `/units`，详情 `/units/[internal-name]`。目录采用既有紧凑深色样式、头像和即时悬停，支持中文、英文、拼音及首字母搜索、分类、语言切换、URL 恢复、清空及空结果提示。列表、悬停与详情共用头像；关联技能图标带“技能”标记，小地图用途图带“地图”标记，缺图明确显示待补充。
 
 详情显示基础属性和同一 Catalog 中可解析的技能链接。兵线强化、塔级别／分路、继承变体等级保留，召唤、守卫和信使的阵营以所属者为准。数值是基础定义，并不模拟时间成长、召唤技能或对局效果。
@@ -12,7 +14,7 @@
 
 按[可见版本](entity-versions.md#版本可见性)选择 Catalog，从其[固定来源](../architecture/data-flow.md#固定来源读取)读取 `scripts/npc/npc_units.txt`、`resource/localization/abilities_schinese.txt` 和 `abilities_english.txt`。独立资产导入会写入数据库。无匹配来源时明确显示资料未接入，解析错误进入错误页。
 
-这是按所选 Catalog 绑定的只读补充模型，尚未成为独立 PostgreSQL Unit Dataset。服务器保留两份以内的解析缓存、完整单位 KV 对象（含未知键）、文件 checksum，以及 `source_repository`、`source_commit`、`source_path`、`client_version`、`imported_at`、适配器版本和 schema 版本。此处 imported_at 表示只读模型构建时间，缓存随进程结束释放；原始定义由固定 Git commit 保留。首次读取只加载上述文件，不扫描完整来源目录。
+这是按所选 Catalog 绑定的只读补充模型，尚未成为独立 PostgreSQL Unit Dataset。在确认所选版本后并行读取单位快照和同版头像绑定，单位技能名与相应的中英文词典同时读取。服务器在 48MiB 内最多保留四份解析缓存，供一个目标版本和三个起始版本交替比较。快照记录完整单位 KV 对象（含未知键）、文件 checksum，以及 `source_repository`、`source_commit`、`source_path`、`client_version`、`imported_at`、适配器版本和 schema 版本。此处 imported_at 表示只读模型构建时间，缓存随进程结束释放；原始定义由固定 Git commit 保留。首次读取只加载上述文件，不扫描完整来源目录。
 
 适配器按 `npc_dota_units_base → include_keys_from 递归父定义 → 本条目` 解析标量字段。重复实体身份、缺失父定义和循环继承直接报错；BaseClass 是引擎类，不当作继承引用。名称优先本条目的同版本本地化，继承变体可使用明确父条目的名称并标明等级；动态占位符和缺失文本显示待补充。不能解析的数值显示待确认，未知字段不抛弃。
 

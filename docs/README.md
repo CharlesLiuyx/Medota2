@@ -45,6 +45,7 @@
 | 任务                  | 追加读取                                                                                                                                                                      | 验证入口                                      |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
 | 图鉴UI                | [语义UI](specs/semantic-game-ui.md)、[设计系统](design-system.md)；涉及加载时读[列表](specs/infinite-lists.md)和[缓存](specs/browser-catalog-cache.md)                        | 对应组件及图鉴浏览流程                        |
+| 技能作用和强度榜      | [技能作用](specs/ability-purpose.md)、[逐条复核](operations/catalog-refresh.md#逐条复核技能作用)                                                                              | 主色、效果、合法配置、排名、重做和更新复核    |
 | 对局研究              | [推演与观测](specs/strategy-research.md)、[属性](specs/attribute-catalog.md)、[地图](specs/map-explorer.md)                                                                   | 推演已知答案、详情入口与观测复算              |
 | 地图／寻路            | [地图](specs/map-explorer.md)、[本机来源](repositories/local-dota-map.md)或[公开来源](repositories/sloppy-map.md)                                                             | 已有地图算法、导入、组件用例；核对Dataset版本 |
 | 属性图鉴              | [属性](specs/attribute-catalog.md)、[语义UI](specs/semantic-game-ui.md)、[实体版本](specs/entity-versions.md)；机制缺项见[Windows核验](work/attribute-engine-verification.md) | 属性映射、枚举、来源覆盖、公式与浏览流程      |
@@ -72,6 +73,7 @@
 | [工程入口与交接验证](history/2026-12-12-engineering-handoff.md)             | reference  | 默认读取量、图谱交互、临时 Git 同步与来源核验      |
 | [开发目录与测试附件验收](history/2026-12-12-development-storage.md)         | reference  | 快速重启、测试附件、历史证据恢复与占用实测         |
 | [前端搜索与配装验收](history/2026-12-12-frontend-audit.md)                  | reference  | 跨图鉴查询、版本对照、配装恢复与排序实测           |
+| [全站交互与首屏速度](history/2026-12-19-interaction-latency.md)             | reference  | 全英雄和跨目录交互的计时、复测与冷启动边界         |
 | [发布耗时分析与优化方案](work/publication-timing-plan-20261019.md)          | reference  | 原发布关键路径、收益估算与最终实测入口             |
 | [CI准备与模块增量验收](history/2026-10-20-ci-incremental.md)                | reference  | 安装／准备／测试拆解、同范围对照与模块映射         |
 | [发布检查优化验收](history/2026-10-20-publication-optimization.md)          | reference  | 读取恢复、取消回收、本机六轮对照与Linux发布实测    |
@@ -100,6 +102,7 @@
 | [i18n实施](work/global-i18n.md)                                             | active     | 国际化迁移范围、状态与验证                         |
 | [i18n验证](history/2026-10-07-global-i18n.md)                               | historical | 双语实现、本机验证与复跑边界                       |
 | [语义图鉴](specs/semantic-game-ui.md)                                       | active     | 玩家页面、搜索、游戏文本                           |
+| [技能作用与分项强度](specs/ability-purpose.md)                              | active     | 主作用、条件标签、筛选与排名，逐版复核和准入       |
 | [缺失名称补充验收](history/2026-10-07-name-enrichment.md)                   | reference  | 名称身份盘点、公开来源、用途名及固定版本验证       |
 | [无限列表](specs/infinite-lists.md)                                         | active     | 连续加载与分块渲染                                 |
 | [浏览器目录缓存](specs/browser-catalog-cache.md)                            | active     | 派生快照、同步与失效                               |

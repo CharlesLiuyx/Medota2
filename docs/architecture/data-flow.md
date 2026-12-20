@@ -19,6 +19,12 @@ flowchart TD
     U --> T
     E[固定提交机制文本与审阅公式] --> T
     T --> W
+    C --> PR[两端目录差异与技能依赖]
+    U --> PR
+    PN[固定公告与逐条结论] --> PR
+    PR --> PI[逐版核验技能作用索引]
+    PI --> W
+    PI --> PG[完整发布检查]
     N[按固定commit审阅的名称与证据] --> U
     N --> W
     P[核验后的图片来源] --> A[独立 Asset Dataset 与 head]
@@ -47,6 +53,10 @@ flowchart TD
 | 名称研究补充               | 代码内审阅资源：实体身份、双语名称、证据URL／commit／文件SHA、用途名标记                    | 文本服务与单位／物品只读模型填补缺名，不写业务表      | 只适用声明的source commit；同版文本优先，历史来源不能提供当前玩法 |
 | 地图                       | 所选Dataset文件及provenance；Collection声明版本与默认项                                     | 提取／导入Worker生成新目录，地图服务只读              | 每份底图、实体、地形和来源哈希核对；与Catalog版本独立             |
 | 内存／IndexedDB            | 已验证业务版本的派生副本                                                                    | 服务端投影、浏览器同步与筛选                          | 按版本与摘要复用，损坏可重建，不能回写规范值                      |
+
+### 技能作用与更新
+
+[版本复核](../operations/catalog-refresh.md#逐条复核技能作用)读取前后目录、固定单位与物品和公告摘要。审阅者在[版本索引](../../src/data/ability-purposes/index.ts)登记增量，在[复核登记表](../../src/data/ability-purposes/reviews/index.ts)保存结论。展示只读取目录身份和完整摘要相符的标注。卡片、在线查询与缓存副本共享[作用与强度规则](../specs/ability-purpose.md)。原始公告和工作草稿留在本机。
 
 ## 固定来源读取
 

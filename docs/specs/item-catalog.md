@@ -2,6 +2,8 @@
 
 ## 页面与交互
 
+首屏将所选版本的完整目录投影编码为单个 JSON 字符串。组件按该字符串复用解析结果，搜索、表格、悬停和后续分块使用同一批行。可选字段缺失时仍按缺项处理。
+
 目录传输使用独立轻投影，保留搜索、双语名称、效果与表格所需全部数值及标签；不携带目录不消费的配方关系、原始行号和修饰结构。详情仍读取完整固定来源模型。投影与拼音按已核验的源快照复用，不建立新的业务版本。
 
 顶栏顺序为英雄、技能、单位、物品、属性、地图、变化。物品入口 `/items`，详情 `/items/[internal-name]`，激活态覆盖目录和详情。沿用全局Release与紧凑深色样式；搜索、分类、语言、详情及配方链接保留版本参数。
@@ -18,7 +20,9 @@
 
 按[可见版本](entity-versions.md#版本可见性)选择 Catalog，从其[固定来源](../architecture/data-flow.md#固定来源读取)读取 `scripts/npc/items.txt` 和双语技能本地化。按 Git 树查找同提交的 `scripts/npc/` 下 `neutral_items.txt`、`npc_ability_ids.txt`、`npc_popular_items.txt`。记录文件摘要和缺项。编号只认 ItemAbilities/Locked，重复身份或编号报错。保留原始推荐表供核对，其中可含历史条目。Note 与 Lore 只进入详情，按段回退语言。效果文本还解析充能次数、充能时间、生命消耗和持续施法时间。
 
-物品是独立领域实体及只读模型，定义暂未持久化独立Item Dataset，图片另有独立资产批次。`item-snapshot.ts`最多缓存两版，保留完整原始KV、未知字段、文件hash、source_repository、source_commit、source_path、client_version、imported_at、导入器及schema版本；imported_at表示只读模型构建时间。重复身份、异常定义和空定义直接报错，不能被伪装成空目录。
+列举同一提交的可选文件名与核对 `steam.inf` 并行。只有来源校验通过，才读取定义、双语词典和清单中存在的文件。读取失败时放弃该来源，不能把已存在的文件当成缺项。物品与单位复用双语词典的条件见[缓存合同](browser-catalog-cache.md)。
+
+物品是独立领域实体及只读模型，定义暂未持久化独立Item Dataset，图片另有独立资产批次。`item-snapshot.ts`在 48MiB 内最多缓存四版，供切换比较端点时使用，保留完整原始KV、未知字段、文件hash、source_repository、source_commit、source_path、client_version、imported_at、导入器及schema版本；imported_at表示只读模型构建时间。重复身份、异常定义和空定义直接报错，不能被伪装成空目录。
 
 名称识别来源中的`:n`键；仍缺失的历史、图纸和辅助名称使用按source commit限定的审阅资源，并将资源ID／内容摘要记入provenance。[7.41e／7.41f 名称盘点](../history/2026-10-07-name-enrichment.md)记录了这两版的补充结果，同版效果与数值仍由原定义提供。来源优先、证据与非正式名称规则见[名称补充](semantic-game-ui.md#经过审阅的名称补充)。
 

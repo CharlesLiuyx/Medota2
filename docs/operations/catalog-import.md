@@ -22,6 +22,8 @@ pnpm data:import:catalog
 
 受管来源缓存按固定commit浅获取，工作树仅展开NPC、版本文件及中英本地化；固定Git对象仍可读取完整该版文件树。首次获取需要网络，已缓存提交的再次准备可离线完成。旧缓存有未提交修改时拒绝收缩；先保存并核对，不自动覆盖。现有用户配置的外部来源仓库保持只读。
 
+更新英雄数值规则前，设置 `DOTA_VPK_UPDATES_PATH` 指向固定提交的只读 checkout，运行 `pnpm data:audit:catalog --value-effects`。比较前后两版的 `sourceCommit`、`valueEffects.rulesSha256`、分类计数、`review` 候选和 `unsupportedModifiers`。候选包含名称相似的参数，须回看来源定义和同版本地化。复核装备唯一组、状态等级、升级与天赋覆盖后补充 `tests/unit/value-effects.test.ts`，在 `supportsValueEffects` 登记已核对的提交。新版本默认关闭未核对的投影。
+
 ## 英雄与技能图标
 
 如果本机有 Dota 2 VPK 和 [Source 2 Viewer CLI](https://github.com/ValveResourceFormat/ValveResourceFormat/blob/master/docs/guides/command-line.md)，配置只读输入与新的版本化输出目录：
@@ -82,6 +84,8 @@ pnpm data:import:item-assets
 ## 完整版本收录
 
 按[完整发布条件](../specs/entity-versions.md#存储导入与同步)核对候选。补图时始终指定同一 Catalog，保留原有肖像来源参数，另行准备[同补丁地图集合](../specs/map-explorer.md#建立可选择的版本集合)。
+
+每次导入后查看 `abilityPurposes`。依照[逐条复核技能作用](catalog-refresh.md#逐条复核技能作用)处理新技能、重做、升级与全局机制。目录已经写入但作用复核未通过时，直接使用原候选 ID 修正和复验。
 
 ```bash
 pnpm data:import:unit-assets --catalog-version <dataset-version-id> --reuse-portraits
