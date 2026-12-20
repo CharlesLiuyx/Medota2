@@ -70,6 +70,71 @@ it("prunes local snapshots and nested releases while retaining runtime dependenc
   }
 });
 
+it("preserves the hash and symlink of each surviving Turbopack file", async () => {
+  const projectDir = await mkdtemp(resolve(tmpdir(), "medota2-build-trace-"));
+  try {
+    const distDir = resolve(projectDir, ".next-release");
+    await mkdir(distDir);
+    const file = resolve(distDir, "route.js.nft.json");
+    const trace = {
+      version: 1,
+      entryHash: "route",
+      files: [
+        "runtime.js",
+        "../.medota2/old",
+        "node_modules/sharp",
+        "../.env.local",
+        "chunks/route.js",
+        "linked",
+      ],
+      fileHashes: ["runtime", "old", "sharp", "local", "chunk", "linked"],
+      symlinks: [
+        [1, "../.medota2/target"],
+        [2, "../node_modules/sharp"],
+        [5, "external.js", 0],
+      ],
+      additionalRoots: [
+        {
+          name: "shared",
+          path: "..",
+          files: [".cache/previous", "external.js", "link"],
+          fileHashes: ["previous", "external", "link"],
+          symlinks: [[2, "runtime.js", -1]],
+        },
+      ],
+    };
+    await writeFile(file, JSON.stringify(trace));
+    expect(await pruneBuildTraces({ projectDir, distDir })).toEqual({
+      traces: 1,
+      removed: 3,
+    });
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+      ...trace,
+      files: ["runtime.js", "node_modules/sharp", "chunks/route.js", "linked"],
+      fileHashes: ["runtime", "sharp", "chunk", "linked"],
+      symlinks: [
+        [1, "../node_modules/sharp"],
+        [3, "external.js", 0],
+      ],
+      additionalRoots: [
+        {
+          name: "shared",
+          path: "..",
+          files: ["external.js", "link"],
+          fileHashes: ["external", "link"],
+          symlinks: [[1, "runtime.js", -1]],
+        },
+      ],
+    });
+    expect(await pruneBuildTraces({ projectDir, distDir })).toEqual({
+      traces: 1,
+      removed: 0,
+    });
+  } finally {
+    await rm(projectDir, { recursive: true, force: true });
+  }
+});
+
 it("handles both separators and retains an active build under local state", () => {
   expect(
     isLocalBuildPath(

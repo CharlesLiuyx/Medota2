@@ -23,6 +23,31 @@ export function isLocalBuildPath(file, dist) {
   );
 }
 
+// Turbopack hashes are parallel to files. A symlink stores a file index
+// followed by its target and, optionally, the target root's index.
+function pruneTraceList(list, directory, projectDir, dist) {
+  const kept = new Map();
+  const files = list.files.filter((dependency, index) => {
+    const path = relative(projectDir, resolve(directory, dependency));
+    if (isLocalBuildPath(path, dist)) return false;
+    kept.set(index, kept.size);
+    return true;
+  });
+  const removed = list.files.length - files.length;
+  if (!removed) return 0;
+  if (list.fileHashes) {
+    if (list.fileHashes.length !== list.files.length)
+      throw new Error("Turbopack file hashes do not match the traced files.");
+    list.fileHashes = list.fileHashes.filter((_, index) => kept.has(index));
+  }
+  if (list.symlinks)
+    list.symlinks = list.symlinks
+      .filter(([index]) => kept.has(index))
+      .map(([index, ...target]) => [kept.get(index), ...target]);
+  list.files = files;
+  return removed;
+}
+
 /** Guard native Windows paths independently of upstream glob matching. */
 export async function pruneBuildTraces({ projectDir, distDir }) {
   const dist = slash(relative(projectDir, distDir));
@@ -39,17 +64,17 @@ export async function pruneBuildTraces({ projectDir, distDir }) {
       if (entry.isDirectory()) await visit(file);
       else if (entry.isFile() && entry.name.endsWith(".nft.json")) {
         const trace = JSON.parse(await readFile(file, "utf8"));
-        const retained = trace.files.filter(
-          (dependency) =>
-            !isLocalBuildPath(
-              relative(projectDir, resolve(directory, dependency)),
-              dist,
-            ),
-        );
+        let count = pruneTraceList(trace, directory, projectDir, dist);
+        for (const root of trace.additionalRoots ?? [])
+          count += pruneTraceList(
+            root,
+            resolve(directory, root.path),
+            projectDir,
+            dist,
+          );
         traces++;
-        removed += trace.files.length - retained.length;
-        if (retained.length !== trace.files.length)
-          await writeFile(file, JSON.stringify({ ...trace, files: retained }));
+        removed += count;
+        if (count) await writeFile(file, JSON.stringify(trace));
       }
     }
   }
